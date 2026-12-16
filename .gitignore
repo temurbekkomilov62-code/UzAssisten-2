@@ -9,3 +9,7 @@ build/
 .cxx
 *.jks
 *.keystore
+*.apk
+*.aab
+/public/
+/output/
