@@ -14,3 +14,4 @@ build/
 /public/
 /output/
 /.build-outputs/
+/.aistudio/

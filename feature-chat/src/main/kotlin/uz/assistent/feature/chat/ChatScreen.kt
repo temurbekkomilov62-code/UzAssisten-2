@@ -858,13 +858,17 @@ private fun UserBubble(text: String, attachments: List<Attachment>) {
             }
         }
         Surface(
-            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 6.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 4.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
             modifier = Modifier.widthIn(max = 560.dp),
         ) {
-            Text(text, modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp))
+            Text(
+                text,
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
+            )
         }
     }
 }
@@ -1303,6 +1307,7 @@ private fun SourcesRow(sources: List<Source>) {
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .width(188.dp)
+                        .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(16.dp))
                         .clickable { runCatching { uriHandler.openUri(s.url) } },
                 ) {

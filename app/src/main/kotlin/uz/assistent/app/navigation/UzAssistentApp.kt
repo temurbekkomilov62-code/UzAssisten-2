@@ -3,9 +3,15 @@ package uz.assistent.app.navigation
 import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -226,8 +232,8 @@ private fun FloatingNavDock(
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.9f)),
-        shadowElevation = 14.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)),
+        shadowElevation = 16.dp,
         tonalElevation = 6.dp,
         modifier = modifier,
     ) {
@@ -238,12 +244,23 @@ private fun FloatingNavDock(
         ) {
             TopDestination.entries.forEach { dest ->
                 val selected = currentRoute == dest.route
+                val scale by animateFloatAsState(
+                    targetValue = if (selected) 1.04f else 1.0f,
+                    animationSpec = spring(
+                        dampingRatio = 0.75f,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                    label = "dock_scale_${dest.route}",
+                )
                 Surface(
                     shape = CircleShape,
                     color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                     modifier = Modifier
+                        .scale(scale)
+                        .minimumInteractiveComponentSize()
                         .height(48.dp)
                         .clip(CircleShape)
+                        .testTag("nav_tab_${dest.route}")
                         .clickable { onSelect(dest.route) },
                 ) {
                     Row(
@@ -255,7 +272,7 @@ private fun FloatingNavDock(
                             imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
                             contentDescription = stringResource(dest.label),
                             tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(21.dp),
+                            modifier = Modifier.size(22.dp),
                         )
                         AnimatedVisibility(visible = selected) {
                             Row {

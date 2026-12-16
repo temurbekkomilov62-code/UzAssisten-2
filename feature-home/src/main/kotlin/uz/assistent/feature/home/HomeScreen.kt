@@ -8,6 +8,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -38,6 +43,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -49,10 +55,9 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -92,6 +97,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.util.Calendar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -118,6 +124,21 @@ fun HomeScreen(
     var focus by rememberSaveable { mutableStateOf(Focus.ALL) }
     val attachments = remember { mutableStateListOf<Attachment>() }
     var showModeSheet by remember { mutableStateOf(false) }
+
+    val currentHour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
+    val timeGreeting = when (currentHour) {
+        in 5..11 -> "Xayrli tong"
+        in 12..17 -> "Xayrli kun"
+        else -> "Xayrli oqshom"
+    }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "hero_aura")
+    val auraScale by infiniteTransition.animateFloat(
+        initialValue = 0.90f,
+        targetValue = 1.14f,
+        animationSpec = infiniteRepeatable(tween(2600), RepeatMode.Reverse),
+        label = "aura_pulse",
+    )
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -166,20 +187,20 @@ fun HomeScreen(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(primaryGlow.copy(alpha = 0.16f), Color.Transparent),
-                        center = Offset(size.width * 0.5f, size.height * 0.22f),
-                        radius = size.maxDimension * 0.52f,
+                        center = Offset(size.width * 0.5f, size.height * 0.20f),
+                        radius = size.maxDimension * 0.54f * auraScale,
                     ),
-                    radius = size.maxDimension * 0.52f,
-                    center = Offset(size.width * 0.5f, size.height * 0.22f),
+                    radius = size.maxDimension * 0.54f * auraScale,
+                    center = Offset(size.width * 0.5f, size.height * 0.20f),
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(goldGlow.copy(alpha = 0.08f), Color.Transparent),
-                        center = Offset(size.width * 0.85f, size.height * 0.12f),
-                        radius = size.maxDimension * 0.35f,
+                        center = Offset(size.width * 0.85f, size.height * 0.10f),
+                        radius = size.maxDimension * 0.36f,
                     ),
-                    radius = size.maxDimension * 0.35f,
-                    center = Offset(size.width * 0.85f, size.height * 0.12f),
+                    radius = size.maxDimension * 0.36f,
+                    center = Offset(size.width * 0.85f, size.height * 0.10f),
                 )
             }
             .statusBarsPadding()
@@ -192,7 +213,7 @@ fun HomeScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 96.dp),
+                .padding(bottom = 112.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(8.dp))
@@ -205,12 +226,12 @@ fun HomeScreen(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.88f),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .height(40.dp)
-                        .widthIn(max = 250.dp)
+                        .height(38.dp)
+                        .widthIn(max = 240.dp)
                         .clip(CircleShape)
                         .testTag("provider_status_chip")
                         .clickable(onClick = onOpenSettings),
@@ -249,14 +270,14 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(48.dp))
+            Spacer(Modifier.height(36.dp))
 
-            // Subtle Glowing AI Emblem + Editorial Display Greeting
+            // Glowing AI Emblem & Time-Sensitive Editorial Greeting
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                modifier = Modifier.size(56.dp),
+                modifier = Modifier.size(60.dp),
             ) {
                 Image(
                     painter = painterResource(CoreR.drawable.img_ai_emblem),
@@ -267,23 +288,78 @@ fun HomeScreen(
                         .clip(CircleShape),
                 )
             }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
             Text(
-                stringResource(CoreR.string.home_title),
+                "$timeGreeting!",
                 style = MaterialTheme.typography.displaySmall,
                 color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center,
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
                 stringResource(CoreR.string.home_subtitle),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 12.dp),
+                modifier = Modifier.padding(horizontal = 16.dp),
             )
 
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(24.dp))
+
+            // 4 Flagship AI Touch Bento Cards (Thumb Zone)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                MobileHeroTile(
+                    icon = Icons.Default.GraphicEq,
+                    title = "Jonli Ovoz",
+                    subtitle = "Real vaqtda erkin suhbat",
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    onClick = onOpenVoiceCall,
+                    modifier = Modifier.weight(1f),
+                )
+                MobileHeroTile(
+                    icon = Icons.Default.Description,
+                    title = "Fayl yaratish",
+                    subtitle = "PDF, Word, Excel jadvallar",
+                    accentColor = MaterialTheme.colorScheme.tertiary,
+                    onClick = {
+                        query = "Menga hisobot.pdf faylini yaratib ber: "
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                MobileHeroTile(
+                    icon = Icons.Default.AutoAwesome,
+                    title = "AI Rasm",
+                    subtitle = "DALL-E va FLUX studiyasi",
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    onClick = {
+                        query = "AI rasm chizib ber: "
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                MobileHeroTile(
+                    icon = Icons.Default.Public,
+                    title = "Deep Research",
+                    subtitle = "Ko'p manbali chuqur izlanish",
+                    accentColor = MaterialTheme.colorScheme.secondary,
+                    onClick = {
+                        mode = SearchMode.DEEP
+                        focus = Focus.ACADEMIC
+                        query = "Chuqur ilmiy tahlil qilib ber: "
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            Spacer(Modifier.height(24.dp))
 
             if (attachments.isNotEmpty()) {
                 Row(
@@ -310,33 +386,33 @@ fun HomeScreen(
                 }
             }
 
-            // Single-Piece Unified Floating Capsule Composer (no box-inside-box!)
+            // Flagship Mobile Floating Capsule Composer
             val capsuleBorder = Brush.linearGradient(
                 listOf(
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.42f),
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
                     MaterialTheme.colorScheme.outlineVariant,
-                    MaterialTheme.colorScheme.tertiary.copy(alpha = 0.25f),
+                    MaterialTheme.colorScheme.tertiary.copy(alpha = 0.28f),
                 ),
             )
             Surface(
-                shape = RoundedCornerShape(28.dp),
+                shape = RoundedCornerShape(26.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 border = BorderStroke(1.dp, capsuleBorder),
-                shadowElevation = 6.dp,
+                shadowElevation = 8.dp,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(Modifier.padding(start = 18.dp, end = 10.dp, top = 16.dp, bottom = 10.dp)) {
+                Column(Modifier.padding(start = 16.dp, end = 10.dp, top = 14.dp, bottom = 8.dp)) {
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 52.dp)
-                            .padding(end = 8.dp),
+                            .heightIn(min = 48.dp)
+                            .padding(end = 6.dp),
                     ) {
                         if (query.isEmpty()) {
                             Text(
                                 stringResource(CoreR.string.home_hint),
                                 style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                             )
                         }
                         BasicTextField(
@@ -355,7 +431,7 @@ fun HomeScreen(
                         )
                     }
 
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
 
                     Row(
                         Modifier.fillMaxWidth(),
@@ -393,12 +469,12 @@ fun HomeScreen(
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .height(36.dp)
+                                    .height(34.dp)
                                     .clip(CircleShape)
                                     .clickable { showModeSheet = true },
                             ) {
                                 Row(
-                                    Modifier.padding(horizontal = 12.dp),
+                                    Modifier.padding(horizontal = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
@@ -406,18 +482,18 @@ fun HomeScreen(
                                         Icons.Default.Tune,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(14.dp),
+                                        modifier = Modifier.size(13.dp),
                                     )
                                     Text(
                                         stringResource(mode.labelRes()),
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     Icon(
                                         Icons.Default.ExpandMore,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(14.dp),
+                                        modifier = Modifier.size(13.dp),
                                     )
                                 }
                             }
@@ -454,7 +530,7 @@ fun HomeScreen(
                                     Icons.Default.GraphicEq,
                                     contentDescription = stringResource(CoreR.string.voice_call_button),
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp),
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
 
@@ -472,7 +548,7 @@ fun HomeScreen(
                                         Icons.AutoMirrored.Filled.Send,
                                         contentDescription = stringResource(CoreR.string.home_send),
                                         tint = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(19.dp),
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
                             }
@@ -481,9 +557,9 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(18.dp))
 
-            // Clean Minimalist Prompt Starter Pills
+            // Quick Prompt Suggestions (One-tap pills)
             FlowRow(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -553,6 +629,66 @@ fun HomeScreen(
 }
 
 @Composable
+private fun MobileHeroTile(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    accentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Column(
+            Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = accentColor.copy(alpha = 0.14f),
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(20.dp))
+                    }
+                }
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
 private fun StarterPill(
     icon: ImageVector,
     label: String,
@@ -564,7 +700,7 @@ private fun StarterPill(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .minimumInteractiveComponentSize()
-            .height(40.dp)
+            .height(38.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),
     ) {
