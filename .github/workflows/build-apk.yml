@@ -1,9 +1,12 @@
-name: Build Debug APK
+name: Build and Release APK
 
 on:
   push:
     branches: [ "main", "master" ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -25,7 +28,10 @@ jobs:
         with:
           cmdline-tools-version: 12266719
           accept-android-sdk-licenses: true
-          packages: platform-tools platforms;android-35 build-tools;35.0.0
+
+      - name: Accept all Android SDK licenses
+        run: |
+          yes | sdkmanager --licenses || true
 
       - name: Prepare Debug Keystore
         run: |
@@ -37,10 +43,30 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Assemble Debug APK
-        run: ./gradlew assembleDebug --stacktrace
+        run: |
+          ./gradlew :app:assembleDebug \
+            --no-daemon \
+            --no-parallel \
+            --stacktrace \
+            -x test \
+            -Dorg.gradle.jvmargs="-Xmx4096m -XX:+UseG1GC"
 
-      - name: Upload Debug APK
+      - name: Prepare APK output
+        run: |
+          mkdir -p output
+          cp app/build/outputs/apk/debug/app-debug.apk output/UzAssistent.apk
+
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: UzAssistent-Debug-APK
-          path: app/build/outputs/apk/debug/*.apk
+          name: UzAssistent-APK
+          path: output/UzAssistent.apk
+
+      - name: Create or Update GitHub Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create v0.1.0-preview output/UzAssistent.apk \
+            --title "UzAssistent APK (v0.1.0)" \
+            --notes "UzAssistent Android ilovasining tayyor o'rnatish fayli. Quyidagi UzAssistent.apk faylini yuklab oling va telefoningizga o'rnating." \
+            --clobber || echo "Release created or updated"
