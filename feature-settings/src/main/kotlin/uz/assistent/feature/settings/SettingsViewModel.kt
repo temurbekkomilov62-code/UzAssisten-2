@@ -176,6 +176,10 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { repository.setWebSearchFallbackEnabled(enabled) }
     }
 
+    fun setStreamAnimationsEnabled(enabled: Boolean) {
+        viewModelScope.launch { repository.setStreamAnimationsEnabled(enabled) }
+    }
+
     fun addMemory(fact: String) {
         if (fact.isBlank()) return
         viewModelScope.launch { memoryRepository.add(fact) }

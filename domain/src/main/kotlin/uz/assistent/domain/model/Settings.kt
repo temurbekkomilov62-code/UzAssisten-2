@@ -23,4 +23,5 @@ data class AppSettings(
     val language: AppLanguage = AppLanguage.SYSTEM,
     val agentToolsEnabled: Boolean = true,
     val webSearchFallbackEnabled: Boolean = true,
+    val streamAnimationsEnabled: Boolean = true,
 )

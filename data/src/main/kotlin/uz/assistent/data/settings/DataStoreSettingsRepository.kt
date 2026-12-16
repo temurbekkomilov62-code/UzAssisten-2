@@ -31,6 +31,7 @@ class DataStoreSettingsRepository @Inject constructor(
         val language = stringPreferencesKey("language")
         val agentTools = booleanPreferencesKey("agent_tools_enabled")
         val webFallback = booleanPreferencesKey("web_search_fallback_enabled")
+        val streamAnimations = booleanPreferencesKey("stream_animations_enabled")
     }
 
     override val settings: Flow<AppSettings> = context.settingsStore.data.map { it.toSettings() }
@@ -55,12 +56,17 @@ class DataStoreSettingsRepository @Inject constructor(
         context.settingsStore.edit { it[Keys.webFallback] = enabled }
     }
 
+    override suspend fun setStreamAnimationsEnabled(enabled: Boolean) {
+        context.settingsStore.edit { it[Keys.streamAnimations] = enabled }
+    }
+
     private fun Preferences.toSettings() = AppSettings(
         themeStyle = enumOrDefault(this[Keys.theme], ThemeStyle.TEAL),
         darkMode = enumOrDefault(this[Keys.dark], DarkMode.SYSTEM),
         language = enumOrDefault(this[Keys.language], AppLanguage.SYSTEM),
         agentToolsEnabled = this[Keys.agentTools] ?: true,
         webSearchFallbackEnabled = this[Keys.webFallback] ?: true,
+        streamAnimationsEnabled = this[Keys.streamAnimations] ?: true,
     )
 }
 

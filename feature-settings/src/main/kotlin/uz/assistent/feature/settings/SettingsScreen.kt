@@ -228,6 +228,11 @@ fun SettingsScreen(
                                 checked = s.webSearchFallbackEnabled,
                                 onCheckedChange = viewModel::setWebSearchFallbackEnabled,
                             )
+                            ToggleRow(
+                                label = stringResource(CoreR.string.toggle_stream_animations),
+                                checked = s.streamAnimationsEnabled,
+                                onCheckedChange = viewModel::setStreamAnimationsEnabled,
+                            )
                         }
                     }
                     Section(stringResource(CoreR.string.settings_memory)) {

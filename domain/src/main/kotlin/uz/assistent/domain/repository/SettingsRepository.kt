@@ -13,4 +13,5 @@ interface SettingsRepository {
     suspend fun setLanguage(value: AppLanguage)
     suspend fun setAgentToolsEnabled(enabled: Boolean)
     suspend fun setWebSearchFallbackEnabled(enabled: Boolean)
+    suspend fun setStreamAnimationsEnabled(enabled: Boolean)
 }

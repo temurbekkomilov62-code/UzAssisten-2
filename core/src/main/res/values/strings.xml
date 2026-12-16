@@ -173,4 +173,5 @@
     <string name="discover_spotlight_title">Kompyuter darajasidagi AI Agent</string>
     <string name="discover_spotlight_desc">PDF va Word yaratish, rasm chizish, GitHub, kod va aqlli eslatmalar — bir tegishda ishga tushiring</string>
     <string name="mode_and_focus">Qidiruv va Fokus</string>
+    <string name="toggle_stream_animations">Javob matni yozilish animatsiyasi</string>
 </resources>
