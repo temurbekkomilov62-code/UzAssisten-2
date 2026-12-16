@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Qidiruv lupasi ichida uchqun (spark). Xavfsiz zona: 21..87 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Lupa halqasi -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M67,50a17,17 0,1 0,-34 0a17,17 0,1 0,34 0"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="5" />
+    <!-- Lupa dastasi -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M62.5,62.5L76,76"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="6" />
+    <!-- Uchqun -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M50,41C51,47 53,49 59,50C53,51 51,53 50,59C49,53 47,51 41,50C47,49 49,47 50,41Z" />
+</vector>

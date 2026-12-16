@@ -1,0 +1,181 @@
+package uz.assistent.data.db
+
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.Insert
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.RoomDatabase
+import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.coroutines.flow.Flow
+
+@Entity(tableName = "conversations")
+data class ConversationEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val pinned: Boolean = false,
+    val updatedAt: Long,
+    val spaceId: Long? = null,
+)
+
+@Entity(
+    tableName = "messages",
+    foreignKeys = [
+        ForeignKey(
+            entity = ConversationEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["conversationId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("conversationId")],
+)
+data class MessageEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val conversationId: Long,
+    val role: String,
+    val content: String,
+    val sourcesJson: String = "[]",
+    val relatedJson: String = "[]",
+    val attachmentsJson: String = "[]",
+    val toolStepsJson: String = "[]",
+    val createdAt: Long,
+)
+
+@Entity(tableName = "spaces")
+data class SpaceEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val description: String,
+    val instructions: String,
+    val defaultFocus: String = "ALL",
+    val iconKey: String = "spark",
+    val isBuiltin: Boolean = false,
+    val updatedAt: Long,
+)
+
+@Entity(tableName = "memory_facts")
+data class MemoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val fact: String,
+    val createdAt: Long,
+)
+
+@Dao
+interface ChatDao {
+    @Query("SELECT * FROM conversations ORDER BY pinned DESC, updatedAt DESC")
+    fun observeConversations(): Flow<List<ConversationEntity>>
+
+    @Query("SELECT * FROM messages WHERE conversationId = :id ORDER BY id")
+    fun observeMessages(id: Long): Flow<List<MessageEntity>>
+
+    @Query("SELECT * FROM messages WHERE conversationId = :id ORDER BY id")
+    suspend fun messages(id: Long): List<MessageEntity>
+
+    @Insert
+    suspend fun insertConversation(entity: ConversationEntity): Long
+
+    @Insert
+    suspend fun insertMessage(entity: MessageEntity): Long
+
+    @Query("UPDATE conversations SET title = :title WHERE id = :id")
+    suspend fun setTitle(id: Long, title: String)
+
+    @Query("UPDATE conversations SET pinned = :pinned WHERE id = :id")
+    suspend fun setPinned(id: Long, pinned: Boolean)
+
+    @Query("UPDATE conversations SET updatedAt = :time WHERE id = :id")
+    suspend fun touch(id: Long, time: Long)
+
+    @Query("DELETE FROM conversations WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+@Dao
+interface SpaceDao {
+    @Query("SELECT * FROM spaces ORDER BY isBuiltin DESC, updatedAt DESC")
+    fun observeSpaces(): Flow<List<SpaceEntity>>
+
+    @Query("SELECT COUNT(*) FROM spaces")
+    suspend fun count(): Int
+
+    @Query("SELECT * FROM spaces WHERE id = :id")
+    suspend fun getById(id: Long): SpaceEntity?
+
+    @Insert
+    suspend fun insert(entity: SpaceEntity): Long
+
+    @Insert
+    suspend fun insertAll(entities: List<SpaceEntity>)
+
+    @Update
+    suspend fun update(entity: SpaceEntity)
+
+    @Query("DELETE FROM spaces WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+@Dao
+interface MemoryDao {
+    @Query("SELECT * FROM memory_facts ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<MemoryEntity>>
+
+    @Query("SELECT * FROM memory_facts ORDER BY createdAt DESC LIMIT 30")
+    suspend fun snapshot(): List<MemoryEntity>
+
+    @Insert
+    suspend fun insert(entity: MemoryEntity): Long
+
+    @Query("DELETE FROM memory_facts WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("DELETE FROM memory_facts")
+    suspend fun clear()
+}
+
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE conversations ADD COLUMN spaceId INTEGER")
+        db.execSQL("ALTER TABLE messages ADD COLUMN attachmentsJson TEXT NOT NULL DEFAULT '[]'")
+        db.execSQL("ALTER TABLE messages ADD COLUMN toolStepsJson TEXT NOT NULL DEFAULT '[]'")
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS spaces (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                name TEXT NOT NULL,
+                description TEXT NOT NULL,
+                instructions TEXT NOT NULL,
+                defaultFocus TEXT NOT NULL DEFAULT 'ALL',
+                iconKey TEXT NOT NULL DEFAULT 'spark',
+                isBuiltin INTEGER NOT NULL DEFAULT 0,
+                updatedAt INTEGER NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS memory_facts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                fact TEXT NOT NULL,
+                createdAt INTEGER NOT NULL
+            )
+            """.trimIndent(),
+        )
+    }
+}
+
+@Database(
+    entities = [ConversationEntity::class, MessageEntity::class, SpaceEntity::class, MemoryEntity::class],
+    version = 2,
+    exportSchema = false,
+)
+abstract class AppDatabase : RoomDatabase() {
+    abstract fun chatDao(): ChatDao
+    abstract fun spaceDao(): SpaceDao
+    abstract fun memoryDao(): MemoryDao
+}

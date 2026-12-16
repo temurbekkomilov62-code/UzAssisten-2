@@ -1,0 +1,315 @@
+package uz.assistent.feature.chat
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import uz.assistent.domain.ai.AiException
+import uz.assistent.domain.ai.ConfigRepository
+import uz.assistent.domain.ai.ConversationRepository
+import uz.assistent.domain.ai.DraftPromptRepository
+import uz.assistent.domain.ai.MemoryRepository
+import uz.assistent.domain.ai.PipelineFactory
+import uz.assistent.domain.ai.SpaceRepository
+import uz.assistent.domain.ai.SpeechTranscriptionEngine
+import uz.assistent.domain.ai.VoiceSynthesisEngine
+import uz.assistent.domain.model.AiConfig
+import uz.assistent.domain.model.Attachment
+import uz.assistent.domain.model.AttachmentKind
+import uz.assistent.domain.model.ChatMessage
+import uz.assistent.domain.model.Focus
+import uz.assistent.domain.model.ModelProfile
+import uz.assistent.domain.model.PromptContext
+import uz.assistent.domain.model.PromptLang
+import uz.assistent.domain.model.Role
+import uz.assistent.domain.model.SearchMode
+import uz.assistent.domain.model.Source
+import uz.assistent.domain.model.Space
+import uz.assistent.domain.model.ToolStep
+import uz.assistent.domain.pipeline.PipelineEvent
+import uz.assistent.domain.tools.DocumentRag
+
+enum class ChatError { NOT_CONFIGURED, AUTH, RATE_LIMIT, NETWORK, UNKNOWN }
+
+data class StreamingState(
+    val text: String = "",
+    val sources: List<Source> = emptyList(),
+    val toolSteps: List<ToolStep> = emptyList(),
+    val step: PipelineEvent.Step? = null,
+)
+
+data class ChatUiState(
+    val messages: List<ChatMessage> = emptyList(),
+    val streaming: StreamingState? = null,
+    val error: ChatError? = null,
+    val errorDetail: String = "",
+    val activeSpace: Space? = null,
+    val focus: Focus = Focus.ALL,
+)
+
+@HiltViewModel
+class ChatViewModel @Inject constructor(
+    private val savedState: SavedStateHandle,
+    private val conversations: ConversationRepository,
+    private val spaces: SpaceRepository,
+    private val memory: MemoryRepository,
+    private val draftPrompt: DraftPromptRepository,
+    private val factory: PipelineFactory,
+    private val config: ConfigRepository,
+    private val speechEngine: SpeechTranscriptionEngine,
+    val voiceEngine: VoiceSynthesisEngine,
+) : ViewModel() {
+
+    val activeModel: StateFlow<AiConfig> = config.ai
+    val modelProfiles: StateFlow<List<ModelProfile>> = config.modelProfiles
+    val isCloudSttAvailable: StateFlow<Boolean> = combine(
+        config.stt,
+        config.ai,
+        config.modelProfiles,
+    ) { _, _, _ -> speechEngine.isCloudAvailable() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), speechEngine.isCloudAvailable())
+
+    private val _isTranscribing = MutableStateFlow(false)
+    val isTranscribing: StateFlow<Boolean> = _isTranscribing.asStateFlow()
+
+    private val conversationId = MutableStateFlow(savedState.get<Long>("id") ?: -1L)
+    private val streaming = MutableStateFlow<StreamingState?>(null)
+    private val error = MutableStateFlow<Pair<ChatError, String>?>(null)
+    private val activeSpace = MutableStateFlow<Space?>(null)
+    private val focusState = MutableStateFlow(Focus.ALL)
+    private var job: Job? = null
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val state: StateFlow<ChatUiState> = combine(
+        conversationId.flatMapLatest { if (it < 0) flowOf(emptyList()) else conversations.messages(it) },
+        streaming,
+        error,
+        activeSpace,
+        focusState,
+    ) { messages, stream, err, space, focus ->
+        ChatUiState(
+            messages = messages,
+            streaming = stream,
+            error = err?.first,
+            errorDetail = err?.second.orEmpty(),
+            activeSpace = space,
+            focus = focus,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChatUiState())
+
+    init {
+        val pending = draftPrompt.consumePending()
+        val routeSpaceId = savedState.get<Long>("spaceId")?.takeIf { it > 0L } ?: pending.spaceId
+        val routeFocus = savedState.get<String>("focus")?.let { name -> Focus.entries.firstOrNull { it.name == name } }
+        focusState.value = when {
+            pending.focus != Focus.ALL -> pending.focus
+            routeFocus != null && routeFocus != Focus.ALL -> routeFocus
+            else -> Focus.ALL
+        }
+
+        if (routeSpaceId != null) {
+            viewModelScope.launch {
+                val sp = spaces.get(routeSpaceId)
+                activeSpace.value = sp
+                if (sp != null && focusState.value == Focus.ALL) {
+                    focusState.value = sp.defaultFocus
+                }
+            }
+        }
+
+        val q = savedState.get<String>("q")
+        val started = savedState.get<Boolean>("started") ?: false
+        if (!q.isNullOrBlank() && !started) {
+            savedState["started"] = true
+            val mode = runCatching { SearchMode.valueOf(savedState.get<String>("mode") ?: "QUICK") }
+                .getOrDefault(SearchMode.QUICK)
+            send(q, mode, pending.attachments)
+        }
+    }
+
+    fun setFocus(focus: Focus) {
+        focusState.value = focus
+    }
+
+    fun selectModelProfile(id: String) {
+        config.activateModelProfile(id)
+    }
+
+    fun transcribeAudio(
+        audioBytes: ByteArray,
+        onResult: (String) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        if (_isTranscribing.value) return
+        viewModelScope.launch {
+            _isTranscribing.value = true
+            try {
+                val res = speechEngine.transcribe(audioBytes, "chat_voice.m4a")
+                res.fold(
+                    onSuccess = { text -> onResult(text) },
+                    onFailure = { err -> onError(err.message ?: "STT xatosi") },
+                )
+            } finally {
+                _isTranscribing.value = false
+            }
+        }
+    }
+
+    fun send(
+        text: String,
+        mode: SearchMode,
+        attachments: List<Attachment> = emptyList(),
+    ) {
+        val question = text.trim()
+        if ((question.isEmpty() && attachments.isEmpty()) || job?.isActive == true) return
+        val effectiveQuestion = question.ifEmpty { "Biriktirilgan fayl yoki rasmni tahlil qil" }
+        error.value = null
+        job = viewModelScope.launch {
+            val pipeline = factory.create()
+            if (pipeline == null) {
+                error.value = ChatError.NOT_CONFIGURED to ""
+                return@launch
+            }
+
+            val memoryText = memory.snapshot().joinToString("\n") { "- ${it.fact}" }
+            val docAttachments = attachments.filter { it.kind == AttachmentKind.DOCUMENT && it.textContent.isNotBlank() }
+            val perDocBudget = if (docAttachments.size > 1) 6_000 else 12_000
+            val fileText = docAttachments.joinToString("\n\n") {
+                val excerpt = DocumentRag.selectRelevantContext(it.textContent, effectiveQuestion, maxChars = perDocBudget)
+                "### ${it.name}\n$excerpt"
+            }
+            val space = activeSpace.value
+            val ctx = PromptContext(
+                date = today(),
+                language = promptLang(),
+                memory = memoryText,
+                spaceInstructions = space?.instructions.orEmpty(),
+                fileContext = fileText,
+                focus = focusState.value,
+            )
+
+            var id = conversationId.value
+            val isNew = id < 0
+            val history = if (isNew) emptyList() else conversations.history(id)
+            if (isNew) {
+                id = conversations.create(effectiveQuestion.take(40), spaceId = space?.id)
+                conversationId.value = id
+                savedState["id"] = id
+            }
+            conversations.addMessage(
+                id,
+                ChatMessage(role = Role.USER, content = effectiveQuestion, attachments = attachments),
+            )
+
+            val answer = StringBuilder()
+            var sources = emptyList<Source>()
+            var related = emptyList<String>()
+            val toolSteps = ArrayList<ToolStep>()
+            streaming.value = StreamingState()
+            try {
+                pipeline.run(history, effectiveQuestion, mode, ctx, attachments).collect { event ->
+                    when (event) {
+                        is PipelineEvent.Status -> streaming.update { it?.copy(step = event.step) }
+                        is PipelineEvent.ToolExecuted -> {
+                            toolSteps += event.step
+                            streaming.update { it?.copy(toolSteps = toolSteps.toList()) }
+                        }
+                        is PipelineEvent.SourcesFound -> {
+                            sources = event.sources
+                            streaming.update { it?.copy(sources = event.sources) }
+                        }
+                        is PipelineEvent.Token -> {
+                            answer.append(event.text)
+                            streaming.update { it?.copy(text = answer.toString()) }
+                        }
+                        is PipelineEvent.Related -> {
+                            related = event.questions
+                        }
+                    }
+                }
+                conversations.addMessage(
+                    id,
+                    ChatMessage(
+                        role = Role.ASSISTANT,
+                        content = answer.toString(),
+                        sources = sources,
+                        related = related,
+                        toolSteps = toolSteps,
+                    ),
+                )
+                if (isNew) {
+                    val convId = id
+                    launch {
+                        val title = pipeline.title(effectiveQuestion, ctx)
+                        if (title.isNotBlank()) conversations.rename(convId, title)
+                    }
+                }
+            } catch (e: CancellationException) {
+                if (answer.isNotEmpty()) {
+                    withContext(NonCancellable) {
+                        conversations.addMessage(
+                            id,
+                            ChatMessage(
+                                role = Role.ASSISTANT,
+                                content = answer.toString(),
+                                sources = sources,
+                                toolSteps = toolSteps,
+                            ),
+                        )
+                    }
+                }
+                throw e
+            } catch (e: AiException) {
+                error.value = mapHttp(e.httpCode) to e.message.orEmpty()
+            } catch (e: IOException) {
+                error.value = ChatError.NETWORK to e.message.orEmpty()
+            } catch (e: Exception) {
+                error.value = ChatError.UNKNOWN to e.message.orEmpty()
+            } finally {
+                streaming.value = null
+            }
+        }
+    }
+
+    fun stop() {
+        job?.cancel()
+    }
+
+    fun dismissError() {
+        error.value = null
+    }
+
+    private fun mapHttp(code: Int) = when (code) {
+        401, 403 -> ChatError.AUTH
+        402, 429 -> ChatError.RATE_LIMIT
+        else -> ChatError.UNKNOWN
+    }
+
+    private fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+    private fun promptLang(): PromptLang = when (Locale.getDefault().language) {
+        "ru" -> PromptLang.RU
+        "en" -> PromptLang.EN
+        else -> PromptLang.UZ
+    }
+}
