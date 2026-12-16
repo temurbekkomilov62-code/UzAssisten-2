@@ -23,8 +23,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -126,11 +128,13 @@ fun HomeScreen(
     var showModeSheet by remember { mutableStateOf(false) }
 
     val currentHour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
-    val timeGreeting = when (currentHour) {
-        in 5..11 -> "Xayrli tong"
-        in 12..17 -> "Xayrli kun"
-        else -> "Xayrli oqshom"
-    }
+    val timeGreeting = stringResource(
+        when (currentHour) {
+            in 5..11 -> CoreR.string.greeting_morning
+            in 12..17 -> CoreR.string.greeting_afternoon
+            else -> CoreR.string.greeting_evening
+        },
+    )
 
     val infiniteTransition = rememberInfiniteTransition(label = "hero_aura")
     val auraScale by infiniteTransition.animateFloat(
@@ -167,10 +171,17 @@ fun HomeScreen(
         }
     }
 
+    val fallbackAttachmentPrompt = stringResource(CoreR.string.prompt_analyze_attachment)
+    val createFilePrefix = stringResource(CoreR.string.prompt_create_file_prefix)
+    val aiImagePrefix = stringResource(CoreR.string.prompt_ai_image_prefix)
+    val deepResearchPrefix = stringResource(CoreR.string.prompt_deep_research_prefix)
+    val quickCodePrompt = stringResource(CoreR.string.prompt_quick_code)
+    val quickReminderPrompt = stringResource(CoreR.string.prompt_quick_reminder)
+
     val submit = {
         val text = query.trim()
         if (text.isNotEmpty() || attachments.isNotEmpty()) {
-            val finalPrompt = text.ifEmpty { "Biriktirilgan fayl yoki rasmni tahlil qil" }
+            val finalPrompt = text.ifEmpty { fallbackAttachmentPrompt }
             viewModel.prepareLaunch(attachments.toList(), focus)
             onSubmit(finalPrompt, mode)
         }
@@ -290,7 +301,7 @@ fun HomeScreen(
             }
             Spacer(Modifier.height(14.dp))
             Text(
-                "$timeGreeting!",
+                timeGreeting,
                 style = MaterialTheme.typography.displaySmall,
                 color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center,
@@ -304,58 +315,106 @@ fun HomeScreen(
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
 
+            if (model == null) {
+                Spacer(Modifier.height(16.dp))
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .testTag("home_setup_banner")
+                        .clickable(onClick = onOpenSettings),
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                stringResource(CoreR.string.home_setup_banner_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            )
+                            Text(
+                                stringResource(CoreR.string.home_setup_banner_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
+                            )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary,
+                        ) {
+                            Text(
+                                stringResource(CoreR.string.home_setup_banner_cta),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
             Spacer(Modifier.height(24.dp))
 
             // 4 Flagship AI Touch Bento Cards (Thumb Zone)
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 MobileHeroTile(
                     icon = Icons.Default.GraphicEq,
-                    title = "Jonli Ovoz",
-                    subtitle = "Real vaqtda erkin suhbat",
+                    title = stringResource(CoreR.string.tile_live_voice),
+                    subtitle = stringResource(CoreR.string.tile_live_voice_desc),
                     accentColor = MaterialTheme.colorScheme.primary,
                     onClick = onOpenVoiceCall,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
                 MobileHeroTile(
                     icon = Icons.Default.Description,
-                    title = "Fayl yaratish",
-                    subtitle = "PDF, Word, Excel jadvallar",
+                    title = stringResource(CoreR.string.tile_create_file),
+                    subtitle = stringResource(CoreR.string.tile_create_file_desc),
                     accentColor = MaterialTheme.colorScheme.tertiary,
                     onClick = {
-                        query = "Menga hisobot.pdf faylini yaratib ber: "
+                        query = createFilePrefix
                     },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
             }
             Spacer(Modifier.height(10.dp))
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 MobileHeroTile(
                     icon = Icons.Default.AutoAwesome,
-                    title = "AI Rasm",
-                    subtitle = "DALL-E va FLUX studiyasi",
+                    title = stringResource(CoreR.string.tile_ai_image),
+                    subtitle = stringResource(CoreR.string.tile_ai_image_desc),
                     accentColor = MaterialTheme.colorScheme.primary,
                     onClick = {
-                        query = "AI rasm chizib ber: "
+                        query = aiImagePrefix
                     },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
                 MobileHeroTile(
                     icon = Icons.Default.Public,
-                    title = "Deep Research",
-                    subtitle = "Ko'p manbali chuqur izlanish",
+                    title = stringResource(CoreR.string.mode_deep),
+                    subtitle = stringResource(CoreR.string.tile_deep_research_desc),
                     accentColor = MaterialTheme.colorScheme.secondary,
                     onClick = {
                         mode = SearchMode.DEEP
                         focus = Focus.ACADEMIC
-                        query = "Chuqur ilmiy tahlil qilib ber: "
+                        query = deepResearchPrefix
                     },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
             }
 
@@ -568,7 +627,7 @@ fun HomeScreen(
                 StarterPill(
                     icon = Icons.Default.Code,
                     label = stringResource(CoreR.string.quick_cap_code),
-                    onClick = { query = "Kotlin yoki Python kodi yozib ber: " },
+                    onClick = { query = quickCodePrompt },
                 )
                 StarterPill(
                     icon = Icons.Default.Image,
@@ -583,7 +642,7 @@ fun HomeScreen(
                 StarterPill(
                     icon = Icons.Default.NotificationsActive,
                     label = stringResource(CoreR.string.quick_cap_tools),
-                    onClick = { query = "15 daqiqadan keyin menga muhim eslatma bildirishnomasi qo'y" },
+                    onClick = { query = quickReminderPrompt },
                 )
             }
         }
@@ -598,7 +657,7 @@ fun HomeScreen(
                     .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text("Qidiruv va Fokus", style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(CoreR.string.mode_and_focus), style = MaterialTheme.typography.titleLarge)
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -681,7 +740,7 @@ private fun MobileHeroTile(
                 subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }

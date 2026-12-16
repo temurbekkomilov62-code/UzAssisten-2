@@ -141,7 +141,7 @@ fun VoiceCallScreen(
                 viewModel.setError(null)
                 viewModel.setPhase(VoicePhase.LISTENING)
             } else {
-                viewModel.setError("Mikrofon yozishni boshlay olmadi")
+                viewModel.setError(context.getString(CoreR.string.voice_mic_error))
             }
             return
         }
@@ -391,10 +391,12 @@ fun VoiceCallScreen(
             Spacer(Modifier.height(8.dp))
             val voiceBadge = when {
                 state.activeVoice.provider == TtsProviderType.ELEVENLABS && state.activeVoice.clonedVoiceName.isNotBlank() ->
-                    "Klon ovoz: ${state.activeVoice.clonedVoiceName}"
+                    stringResource(CoreR.string.voice_badge_cloned, state.activeVoice.clonedVoiceName)
                 state.activeVoice.isCloudReady ->
-                    "Neyro TTS: ${state.activeVoice.provider.name}"
-                else -> "Tizim ovozi • Klon TTS ulash"
+                    stringResource(CoreR.string.voice_badge_neural, state.activeVoice.provider.name)
+                state.activeVoice.provider == TtsProviderType.AUTO ->
+                    stringResource(CoreR.string.voice_badge_auto)
+                else -> stringResource(CoreR.string.voice_badge_system)
             }
             Surface(
                 shape = CircleShape,
@@ -574,7 +576,7 @@ fun VoiceCallScreen(
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                "Klon ovoz",
+                                stringResource(CoreR.string.voice_clone_chip),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
@@ -708,7 +710,7 @@ private fun VoiceCloneStudioSheet(
         ) {
             Text(stringResource(CoreR.string.voice_clone_studio), style = MaterialTheme.typography.titleLarge)
             Text(
-                "O'zbekcha tabiiy gapirish uchun 10-30 soniyalik ovoz namunangizni yozing yoki audio yuklang (ElevenLabs kaliti Sozlamalarda bo'lishi kerak).",
+                stringResource(CoreR.string.voice_clone_desc),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

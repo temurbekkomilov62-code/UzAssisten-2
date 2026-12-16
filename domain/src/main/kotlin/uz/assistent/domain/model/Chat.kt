@@ -94,10 +94,7 @@ data class AiConfig(
     val model: String = "gpt-4o-mini",
 ) {
     val isLocal: Boolean
-        get() {
-            val host = runCatching { java.net.URI(baseUrl).host }.getOrNull() ?: return false
-            return host == "localhost" || host == "127.0.0.1"
-        }
+        get() = VoiceConfig.isLocalUrl(baseUrl)
 
     /** Kalit bor yoki manzil lokal bo'lsa (kalit shart emas), so'rov yuborish mumkin. */
     val isUsable: Boolean get() = baseUrl.isNotBlank() && (apiKey.isNotBlank() || isLocal)
@@ -105,14 +102,14 @@ data class AiConfig(
 
 data class SearchConfig(val tavilyKey: String = "")
 
-enum class TtsProviderType { SYSTEM, ELEVENLABS, OPENAI_COMPAT }
+enum class TtsProviderType { AUTO, SYSTEM, ELEVENLABS, OPENAI_COMPAT }
 
 data class VoiceConfig(
-    val provider: TtsProviderType = TtsProviderType.SYSTEM,
-    val baseUrl: String = "https://api.elevenlabs.io/v1",
+    val provider: TtsProviderType = TtsProviderType.AUTO,
+    val baseUrl: String = "",
     val apiKey: String = "",
-    val voiceId: String = "JBFqnCBsd6RMkjVDRZzb",
-    val modelId: String = "eleven_multilingual_v2",
+    val voiceId: String = "alloy",
+    val modelId: String = "tts-1",
     val clonedVoiceName: String = "",
     val localSamplePath: String = "",
 ) {
@@ -123,8 +120,13 @@ data class VoiceConfig(
 
     companion object {
         fun isLocalUrl(url: String): Boolean {
-            val host = runCatching { java.net.URI(url).host }.getOrNull() ?: return false
-            return host == "localhost" || host == "127.0.0.1"
+            val host = runCatching { java.net.URI(url).host?.lowercase() }.getOrNull() ?: return false
+            if (host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2" || host.endsWith(".local")) {
+                return true
+            }
+            if (host.startsWith("192.168.") || host.startsWith("10.")) return true
+            val match172 = Regex("^172\\.(\\d+)\\..*").find(host)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            return match172 != null && match172 in 16..31
         }
     }
 }
@@ -169,3 +171,28 @@ data class ImageGenConfig(
     val hasExplicitEndpoint: Boolean
         get() = baseUrl.isNotBlank() && (apiKey.isNotBlank() || VoiceConfig.isLocalUrl(baseUrl))
 }
+
+data class DiscoveredModel(
+    val id: String,
+    val name: String = id,
+    val supportsVision: Boolean = false,
+    val supportsImageOutput: Boolean = false,
+    val isAudioStt: Boolean = false,
+    val isAudioTts: Boolean = false,
+    val supportsFileInput: Boolean = false,
+)
+
+data class ProviderCapabilities(
+    val tested: Boolean = false,
+    val isLoading: Boolean = false,
+    val reachable: Boolean = false,
+    val baseUrl: String = "",
+    val activeModel: String = "",
+    val visionSupported: Boolean = false,
+    val fileReadingSupported: Boolean = true,
+    val imageGenModel: String? = null,
+    val sttModel: String? = null,
+    val ttsModel: String? = null,
+    val models: List<DiscoveredModel> = emptyList(),
+    val errorMessage: String = "",
+)

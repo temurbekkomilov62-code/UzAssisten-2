@@ -14,6 +14,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import uz.assistent.domain.ai.ConfigRepository
+import uz.assistent.domain.ai.ProviderInspector
 import uz.assistent.domain.ai.SpeechTranscriptionEngine
 import uz.assistent.domain.model.SttMode
 
@@ -25,7 +26,10 @@ import uz.assistent.domain.model.SttMode
 class HttpSpeechTranscriptionEngine @Inject constructor(
     private val config: ConfigRepository,
     private val client: OkHttpClient,
+    private val inspector: ProviderInspector? = null,
 ) : SpeechTranscriptionEngine {
+
+    constructor(config: ConfigRepository, client: OkHttpClient) : this(config, client, null)
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -128,9 +132,24 @@ class HttpSpeechTranscriptionEngine @Inject constructor(
         val candidates = buildList {
             add(config.ai.value)
             config.modelProfiles.value.forEach { add(it.toAiConfig()) }
+        }.filter { it.isUsable }
+
+        val cached = inspector?.capabilities?.value
+        if (cached != null && !cached.sttModel.isNullOrBlank()) {
+            val matchedCached = candidates.firstOrNull {
+                it.baseUrl.trim().trimEnd('/').equals(cached.baseUrl, ignoreCase = true)
+            }
+            if (matchedCached != null) {
+                return ResolvedEndpoint(
+                    baseUrl = matchedCached.baseUrl.trimEnd('/'),
+                    apiKey = matchedCached.apiKey.trim(),
+                    model = cached.sttModel!!,
+                )
+            }
         }
+
         val matched = candidates.firstOrNull { cfg ->
-            cfg.isUsable && isWhisperHost(cfg.baseUrl)
+            isWhisperHost(cfg.baseUrl)
         } ?: return null
 
         return ResolvedEndpoint(

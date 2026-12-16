@@ -31,6 +31,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import uz.assistent.domain.ai.AgentTool
 import uz.assistent.domain.ai.ConfigRepository
 import uz.assistent.domain.ai.MemoryRepository
+import uz.assistent.domain.ai.ProviderInspector
 import uz.assistent.domain.ai.ToolResult
 import uz.assistent.domain.tools.MathEvaluator
 
@@ -40,6 +41,7 @@ class AgentToolRegistry @Inject constructor(
     private val client: OkHttpClient,
     private val memory: MemoryRepository,
     private val config: ConfigRepository,
+    private val inspector: ProviderInspector,
 ) {
     val allTools: List<AgentTool> by lazy {
         listOf(
@@ -56,7 +58,7 @@ class AgentToolRegistry @Inject constructor(
             GitHubReposTool(client, config),
             GitHubReadFileTool(client, config),
             GitHubCreateIssueTool(client, config),
-            GenerateImageTool(context, client, config),
+            GenerateImageTool(context, client, config, inspector),
             CreateFileTool(context),
             ScheduleReminderTool(context),
         )
@@ -438,11 +440,12 @@ private class GenerateImageTool(
     context: Context,
     client: OkHttpClient,
     config: ConfigRepository,
+    inspector: ProviderInspector,
 ) : AgentTool {
     override val name = "generate_image"
     override val description = "Matn tavsifi asosida yangi rasm chizish/yaratish (AI Image Generation)"
     override val parametersHint = "{\"prompt\": \"Detailed English prompt\", \"size\": \"1024x1024\"}"
-    private val generator = ImageGenerator(context, client, config)
+    private val generator = ImageGenerator(context, client, config, inspector)
 
     override suspend fun execute(args: Map<String, String>): ToolResult = withContext(Dispatchers.IO) {
         val prompt = (args["prompt"] ?: args.values.firstOrNull().orEmpty()).trim()

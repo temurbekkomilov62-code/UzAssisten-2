@@ -11,6 +11,7 @@ import dagger.hilt.components.SingletonComponent
 import java.util.concurrent.TimeUnit
 import javax.inject.Singleton
 import okhttp3.OkHttpClient
+import uz.assistent.data.ai.HttpProviderInspector
 import uz.assistent.data.chat.InMemoryDraftPromptRepository
 import uz.assistent.data.chat.PipelineFactoryImpl
 import uz.assistent.data.chat.RoomConversationRepository
@@ -30,6 +31,7 @@ import uz.assistent.domain.ai.ConversationRepository
 import uz.assistent.domain.ai.DraftPromptRepository
 import uz.assistent.domain.ai.MemoryRepository
 import uz.assistent.domain.ai.PipelineFactory
+import uz.assistent.domain.ai.ProviderInspector
 import uz.assistent.domain.ai.SpaceRepository
 import uz.assistent.domain.ai.SpeechTranscriptionEngine
 import uz.assistent.domain.ai.VoiceSynthesisEngine
@@ -40,6 +42,7 @@ import uz.assistent.domain.repository.SettingsRepository
 abstract class DataModule {
     @Binds abstract fun settings(impl: DataStoreSettingsRepository): SettingsRepository
     @Binds abstract fun config(impl: SecureConfigRepository): ConfigRepository
+    @Binds abstract fun providerInspector(impl: HttpProviderInspector): ProviderInspector
     @Binds abstract fun conversations(impl: RoomConversationRepository): ConversationRepository
     @Binds abstract fun spaces(impl: RoomSpaceRepository): SpaceRepository
     @Binds abstract fun memory(impl: RoomMemoryRepository): MemoryRepository
@@ -64,7 +67,6 @@ object ProvidesModule {
     fun database(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, "uzassistent.db")
             .addMigrations(MIGRATION_1_2)
-            .fallbackToDestructiveMigration()
             .build()
 
     @Provides

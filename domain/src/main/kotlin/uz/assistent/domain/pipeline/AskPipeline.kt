@@ -46,18 +46,28 @@ class AskPipeline(
             emit(PipelineEvent.Status(PipelineEvent.Step.USING_TOOLS))
             val toolMap = tools.associateBy { it.name }
             val scratch = StringBuilder()
-            repeat(3) {
+            val recentHistory = history.takeLast(4).map {
+                it.copy(
+                    content = it.content.take(500),
+                    attachments = emptyList(),
+                    sources = emptyList(),
+                    related = emptyList(),
+                    toolSteps = emptyList(),
+                )
+            }
+            for (stepIndex in 0 until 3) {
                 val prompt = buildList {
                     add(ChatMessage(role = Role.SYSTEM, content = SystemPrompts.toolPlanner(ctx.language, tools, ctx.date)))
+                    addAll(recentHistory)
                     val userPrompt = if (scratch.isEmpty()) question else "$question\n\nOldingi natijalar:\n$scratch"
                     add(ChatMessage(role = Role.USER, content = userPrompt))
                 }
                 val decisionRaw = safe { ai.complete(prompt) }.orEmpty()
                 when (val decision = JsonReplies.agentDecision(decisionRaw)) {
-                    AgentPlanDecision.Final -> return@repeat
+                    AgentPlanDecision.Final -> break
                     is AgentPlanDecision.UseTool -> {
-                        val tool = toolMap[decision.call.name] ?: return@repeat
-                        val result = safe { tool.execute(decision.call.arguments) } ?: return@repeat
+                        val tool = toolMap[decision.call.name] ?: break
+                        val result = safe { tool.execute(decision.call.arguments) } ?: break
                         val step = ToolStep(
                             toolName = tool.name,
                             inputSummary = result.displayInput.ifBlank { decision.call.arguments.values.joinToString(", ") },
@@ -91,8 +101,27 @@ class AskPipeline(
         emit(PipelineEvent.Status(PipelineEvent.Step.ANSWERING))
         val messages = buildList {
             add(ChatMessage(role = Role.SYSTEM, content = SystemPrompts.main(ctx, mode, sources, toolSteps)))
-            history.takeLast(12).forEach {
-                add(it.copy(sources = emptyList(), related = emptyList(), toolSteps = emptyList()))
+            history.takeLast(12).forEach { msg ->
+                val attachmentNote = msg.attachments
+                    .filter { it.textContent.isNotBlank() || it.name.isNotBlank() }
+                    .joinToString("\n") { att ->
+                        val body = att.textContent.take(800)
+                        if (body.isNotBlank()) "[${att.name}]: $body" else "[${att.name}]"
+                    }
+                val enriched = if (attachmentNote.isNotBlank()) {
+                    "${msg.content}\n\n$attachmentNote"
+                } else {
+                    msg.content
+                }
+                add(
+                    msg.copy(
+                        content = enriched,
+                        attachments = emptyList(),
+                        sources = emptyList(),
+                        related = emptyList(),
+                        toolSteps = emptyList(),
+                    ),
+                )
             }
             add(ChatMessage(role = Role.USER, content = question, attachments = attachments))
         }
@@ -101,8 +130,10 @@ class AskPipeline(
             answer.append(it)
             emit(PipelineEvent.Token(it))
         }
-        val related = safe { relatedQuestions(question, answer.toString(), ctx) }.orEmpty()
-        if (related.isNotEmpty()) emit(PipelineEvent.Related(related))
+        if (answer.isNotBlank()) {
+            val related = safe { relatedQuestions(question, answer.toString(), ctx) }.orEmpty()
+            if (related.isNotEmpty()) emit(PipelineEvent.Related(related))
+        }
     }
 
     /** Suhbat uchun 3-6 so'zli sarlavha. Xato bo'lsa savolning boshi. */

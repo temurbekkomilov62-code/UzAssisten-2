@@ -12,6 +12,7 @@ import uz.assistent.domain.model.GitHubConfig
 import uz.assistent.domain.model.ImageGenConfig
 import uz.assistent.domain.model.MemoryFact
 import uz.assistent.domain.model.ModelProfile
+import uz.assistent.domain.model.ProviderCapabilities
 import uz.assistent.domain.model.SearchConfig
 import uz.assistent.domain.model.Source
 import uz.assistent.domain.model.Space
@@ -51,6 +52,11 @@ interface AiProvider {
 
 interface SearchProvider {
     suspend fun search(query: String, limit: Int = 6): List<Source>
+}
+
+interface ProviderInspector {
+    val capabilities: StateFlow<ProviderCapabilities>
+    suspend fun inspect(config: AiConfig): ProviderCapabilities
 }
 
 interface PipelineFactory {

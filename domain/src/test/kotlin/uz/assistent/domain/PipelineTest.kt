@@ -134,4 +134,68 @@ class PipelineTest {
         assertEquals("calculate", toolEvent.step.toolName)
         assertEquals("180", toolEvent.step.outputSummary)
     }
+
+    @Test
+    fun toolPlannerReceivesHistoryAndPastAttachmentsStayInContext() = runBlocking {
+        val capturedComplete = mutableListOf<List<ChatMessage>>()
+        val ai = object : AiProvider {
+            override fun stream(messages: List<ChatMessage>): Flow<String> = flow {
+                capturedComplete.add(messages)
+                emit("Tayyor")
+            }
+
+            override suspend fun complete(messages: List<ChatMessage>): String {
+                capturedComplete.add(messages)
+                return if (messages.first().content.contains("agent", ignoreCase = true) ||
+                    messages.first().content.contains("rejalashtiruvchi", ignoreCase = true)
+                ) {
+                    """{"action":"final"}"""
+                } else {
+                    """{"related":[]}"""
+                }
+            }
+        }
+        val calcTool = object : uz.assistent.domain.ai.AgentTool {
+            override val name = "calculate"
+            override val description = "calc"
+            override val parametersHint = "{}"
+            override suspend fun execute(args: Map<String, String>) =
+                uz.assistent.domain.ai.ToolResult("0", "", "0")
+        }
+        val pastAttachment = uz.assistent.domain.model.Attachment(
+            id = "att1",
+            name = "hisobot.pdf",
+            mimeType = "application/pdf",
+            kind = uz.assistent.domain.model.AttachmentKind.DOCUMENT,
+            textContent = "Oylik daromad 12000 USD",
+        )
+        val history = listOf(
+            ChatMessage(
+                role = uz.assistent.domain.model.Role.USER,
+                content = "Mana fayl",
+                attachments = listOf(pastAttachment),
+            ),
+            ChatMessage(
+                role = uz.assistent.domain.model.Role.ASSISTANT,
+                content = "Faylni ko'rdim",
+            ),
+        )
+
+        AskPipeline(ai, null, listOf(calcTool)).run(history, "Shuni hisobla", SearchMode.QUICK, ctx).toList()
+
+        val plannerPrompt = capturedComplete.first()
+        assertTrue(plannerPrompt.any { it.content.contains("Faylni ko'rdim") })
+        val streamPrompt = capturedComplete[1]
+        assertTrue(streamPrompt.any { it.content.contains("hisobot.pdf") && it.content.contains("12000 USD") })
+    }
+
+    @Test
+    fun localEndpointDetectionSupportsLoopbackEmulatorAndLan() {
+        assertTrue(uz.assistent.domain.model.AiConfig(baseUrl = "http://127.0.0.1:11434/v1").isUsable)
+        assertTrue(uz.assistent.domain.model.AiConfig(baseUrl = "http://10.0.2.2:11434/v1").isUsable)
+        assertTrue(uz.assistent.domain.model.AiConfig(baseUrl = "http://192.168.1.42:11434/v1").isUsable)
+        assertTrue(uz.assistent.domain.model.AiConfig(baseUrl = "http://172.16.0.5:8000/v1").isUsable)
+        assertTrue(uz.assistent.domain.model.AiConfig(baseUrl = "http://ollama.local:11434/v1").isUsable)
+        assertFalse(uz.assistent.domain.model.AiConfig(baseUrl = "https://api.openai.com/v1").isUsable)
+    }
 }

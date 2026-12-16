@@ -45,7 +45,7 @@ for f in kt:
     for m in re.finditer(r"^import (uz\.assistent\.[\w.]+?)(?: as \w+)?$", txt, re.M):
         full = m.group(1)
         pkg, _, name = full.rpartition(".")
-        if pkg == "uz.assistent.core" and name == "R":
+        if pkg in ("uz.assistent.core", "uz.assistent.app") and name == "R":
             continue
         if (pkg, name) not in decl:
             errs.append(f"{rel}: import topilmadi {full}")

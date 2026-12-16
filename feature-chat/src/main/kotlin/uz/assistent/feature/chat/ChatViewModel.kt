@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -34,6 +35,7 @@ import uz.assistent.domain.ai.SpaceRepository
 import uz.assistent.domain.ai.SpeechTranscriptionEngine
 import uz.assistent.domain.ai.VoiceSynthesisEngine
 import uz.assistent.domain.model.AiConfig
+import uz.assistent.domain.model.AppLanguage
 import uz.assistent.domain.model.Attachment
 import uz.assistent.domain.model.AttachmentKind
 import uz.assistent.domain.model.ChatMessage
@@ -47,6 +49,7 @@ import uz.assistent.domain.model.Source
 import uz.assistent.domain.model.Space
 import uz.assistent.domain.model.ToolStep
 import uz.assistent.domain.pipeline.PipelineEvent
+import uz.assistent.domain.repository.SettingsRepository
 import uz.assistent.domain.tools.DocumentRag
 
 enum class ChatError { NOT_CONFIGURED, AUTH, RATE_LIMIT, NETWORK, UNKNOWN }
@@ -77,8 +80,13 @@ class ChatViewModel @Inject constructor(
     private val factory: PipelineFactory,
     private val config: ConfigRepository,
     private val speechEngine: SpeechTranscriptionEngine,
+    private val settingsRepository: SettingsRepository,
     val voiceEngine: VoiceSynthesisEngine,
 ) : ViewModel() {
+
+    val initialMode: SearchMode = runCatching {
+        SearchMode.valueOf(savedState.get<String>("mode") ?: "QUICK")
+    }.getOrDefault(SearchMode.QUICK)
 
     val activeModel: StateFlow<AiConfig> = config.ai
     val modelProfiles: StateFlow<List<ModelProfile>> = config.modelProfiles
@@ -182,9 +190,16 @@ class ChatViewModel @Inject constructor(
     ) {
         val question = text.trim()
         if ((question.isEmpty() && attachments.isEmpty()) || job?.isActive == true) return
-        val effectiveQuestion = question.ifEmpty { "Biriktirilgan fayl yoki rasmni tahlil qil" }
         error.value = null
         job = viewModelScope.launch {
+            val lang = promptLang()
+            val effectiveQuestion = question.ifEmpty {
+                when (lang) {
+                    PromptLang.RU -> "Проанализируй прикреплённый файл или изображение"
+                    PromptLang.EN -> "Analyze the attached file or image"
+                    PromptLang.UZ -> "Biriktirilgan fayl yoki rasmni tahlil qil"
+                }
+            }
             val pipeline = factory.create()
             if (pipeline == null) {
                 error.value = ChatError.NOT_CONFIGURED to ""
@@ -201,7 +216,7 @@ class ChatViewModel @Inject constructor(
             val space = activeSpace.value
             val ctx = PromptContext(
                 date = today(),
-                language = promptLang(),
+                language = lang,
                 memory = memoryText,
                 spaceInstructions = space?.instructions.orEmpty(),
                 fileContext = fileText,
@@ -307,9 +322,17 @@ class ChatViewModel @Inject constructor(
 
     private fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
-    private fun promptLang(): PromptLang = when (Locale.getDefault().language) {
-        "ru" -> PromptLang.RU
-        "en" -> PromptLang.EN
-        else -> PromptLang.UZ
+    private suspend fun promptLang(): PromptLang {
+        val selected = runCatching { settingsRepository.settings.first().language }.getOrDefault(AppLanguage.SYSTEM)
+        return when (selected) {
+            AppLanguage.UZ -> PromptLang.UZ
+            AppLanguage.RU -> PromptLang.RU
+            AppLanguage.EN -> PromptLang.EN
+            AppLanguage.SYSTEM -> when (Locale.getDefault().language) {
+                "ru" -> PromptLang.RU
+                "en" -> PromptLang.EN
+                else -> PromptLang.UZ
+            }
+        }
     }
 }

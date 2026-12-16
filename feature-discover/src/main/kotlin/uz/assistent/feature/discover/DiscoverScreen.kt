@@ -1,5 +1,6 @@
 package uz.assistent.feature.discover
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -65,12 +67,23 @@ import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
 import uz.assistent.domain.model.Focus
 import uz.assistent.domain.model.SearchMode
 
+private enum class DiscoverCategory(@StringRes val labelRes: Int) {
+    ALL(CoreR.string.cat_all),
+    AGENT(CoreR.string.cat_agent),
+    CREATIVE(CoreR.string.cat_creative),
+    CODE(CoreR.string.cat_code),
+    RESEARCH(CoreR.string.cat_research),
+    TEXT(CoreR.string.cat_text),
+    FINANCE(CoreR.string.cat_finance),
+    EDU(CoreR.string.cat_edu),
+}
+
 private data class DiscoverTemplate(
     val id: String,
-    val category: String,
-    val title: String,
-    val description: String,
-    val prompt: String,
+    val category: DiscoverCategory,
+    @StringRes val titleRes: Int,
+    @StringRes val descRes: Int,
+    @StringRes val promptRes: Int,
     val mode: SearchMode,
     val focus: Focus,
     val icon: ImageVector,
@@ -79,100 +92,100 @@ private data class DiscoverTemplate(
 private val Templates = listOf(
     DiscoverTemplate(
         id = "file_creator",
-        category = "Agent",
-        title = "Fayl yaratish (PDF, Excel, Word)",
-        description = "Rezyume, shartnoma yoki hisobotni haqiqiy PDF/CSV/DOC fayl qilib yaratadi",
-        prompt = "Menga chiroyli tuzilgan loyiha rejasi va xarajatlar jadvalini hisobot.pdf fayli qilib yaratib ber.",
+        category = DiscoverCategory.AGENT,
+        titleRes = CoreR.string.tpl_file_title,
+        descRes = CoreR.string.tpl_file_desc,
+        promptRes = CoreR.string.tpl_file_prompt,
         mode = SearchMode.QUICK,
         focus = Focus.ALL,
         icon = Icons.Default.NoteAdd,
     ),
     DiscoverTemplate(
         id = "image_gen",
-        category = "Ijod",
-        title = "AI Rasm yaratish",
-        description = "Matn tavsifi asosida yuqori sifatli rasm chizadi va galereyaga saqlaydi",
-        prompt = "Quyosh botayotgan Samarqand Registon maydonining zamonaviy illyustratsiya uslubidagi rasmini yaratib ber.",
+        category = DiscoverCategory.CREATIVE,
+        titleRes = CoreR.string.tpl_img_title,
+        descRes = CoreR.string.tpl_img_desc,
+        promptRes = CoreR.string.tpl_img_prompt,
         mode = SearchMode.QUICK,
         focus = Focus.ALL,
         icon = Icons.Default.AutoAwesome,
     ),
     DiscoverTemplate(
         id = "reminder_planner",
-        category = "Agent",
-        title = "Aqlli eslatma",
-        description = "Istalgan vaqtga bildirishnoma eslatmasini aniq rejalashtiradi",
-        prompt = "10 daqiqadan keyin menga \"Suv ichish va tanaffus\" deb aqlli bildirishnoma eslatmasini o'rnatib ber.",
+        category = DiscoverCategory.AGENT,
+        titleRes = CoreR.string.tpl_rem_title,
+        descRes = CoreR.string.tpl_rem_desc,
+        promptRes = CoreR.string.tpl_rem_prompt,
         mode = SearchMode.QUICK,
         focus = Focus.ALL,
         icon = Icons.Default.NotificationsActive,
     ),
     DiscoverTemplate(
         id = "code_arch",
-        category = "Kod",
-        title = "Kod va Arxitektura",
-        description = "Python, Kotlin, TypeScript yoki SQL kodini noldan yozish va debug",
-        prompt = "Menga toza va ishlaydigan Kotlin yoki Python yechimi kerak. Avval vazifani so'ra va arxitektura rejasini tuz.",
+        category = DiscoverCategory.CODE,
+        titleRes = CoreR.string.tpl_code_title,
+        descRes = CoreR.string.tpl_code_desc,
+        promptRes = CoreR.string.tpl_code_prompt,
         mode = SearchMode.PRO,
         focus = Focus.ALL,
         icon = Icons.Default.Code,
     ),
     DiscoverTemplate(
         id = "deep_research",
-        category = "Tadqiqot",
-        title = "Chuqur tahlil",
-        description = "Ko'p manbali izlanish, taqqoslash jadvali va manbali hisobot",
-        prompt = "2026-yilda sun'iy intellekt agentlari va lokal LLMlar bo'yicha eng muhim yangiliklar va imkoniyatlarni chuqur tahlil qilib ber.",
+        category = DiscoverCategory.RESEARCH,
+        titleRes = CoreR.string.tpl_deep_title,
+        descRes = CoreR.string.tpl_deep_desc,
+        promptRes = CoreR.string.tpl_deep_prompt,
         mode = SearchMode.DEEP,
         focus = Focus.ACADEMIC,
         icon = Icons.Default.Public,
     ),
     DiscoverTemplate(
         id = "web_reader",
-        category = "Tadqiqot",
-        title = "URL tahlilchisi",
-        description = "Veb-sahifa havolasini o'qib, asosiy xulosalarni chiqarib beradi",
-        prompt = "https://uz.wikipedia.org/wiki/Toshkent sahifasini o'qib, 5 ta eng muhim faktni qisqa ro'yxat qilib ber.",
+        category = DiscoverCategory.RESEARCH,
+        titleRes = CoreR.string.tpl_url_title,
+        descRes = CoreR.string.tpl_url_desc,
+        promptRes = CoreR.string.tpl_url_prompt,
         mode = SearchMode.QUICK,
         focus = Focus.ALL,
         icon = Icons.Default.Language,
     ),
     DiscoverTemplate(
         id = "phone_agent",
-        category = "Agent",
-        title = "Telefon agent",
-        description = "Budilnik, taymer, aniq hisob-kitob, batareya holati va xotira",
-        prompt = "Hozirgi qurilma holati va vaqtni tekshir, shuningdek (1250000 * 0.15) + 45000 ni aniq hisoblab ber.",
+        category = DiscoverCategory.AGENT,
+        titleRes = CoreR.string.tpl_phone_title,
+        descRes = CoreR.string.tpl_phone_desc,
+        promptRes = CoreR.string.tpl_phone_prompt,
         mode = SearchMode.QUICK,
         focus = Focus.ALL,
         icon = Icons.Default.Alarm,
     ),
     DiscoverTemplate(
         id = "translator",
-        category = "Matn",
-        title = "Pro tarjimon",
-        description = "O'zbek, rus va ingliz tillariga uslubni saqlagan holda tarjima",
-        prompt = "Quyidagi matnni tabiiy ingliz va rus tillariga tarjima qil hamda uslubini yaxshila: ",
+        category = DiscoverCategory.TEXT,
+        titleRes = CoreR.string.tpl_trans_title,
+        descRes = CoreR.string.tpl_trans_desc,
+        promptRes = CoreR.string.tpl_trans_prompt,
         mode = SearchMode.QUICK,
         focus = Focus.ALL,
         icon = Icons.Default.Translate,
     ),
     DiscoverTemplate(
         id = "finance",
-        category = "Moliya",
-        title = "Bozor va moliya",
-        description = "Valyuta kurslari, texnologiya bozori va iqtisodiy ko'rsatkichlar",
-        prompt = "O'zbekiston va jahon IT hamda moliya bozoridagi asosiy trendlarni jadval ko'rinishida tahlil qil.",
+        category = DiscoverCategory.FINANCE,
+        titleRes = CoreR.string.tpl_fin_title,
+        descRes = CoreR.string.tpl_fin_desc,
+        promptRes = CoreR.string.tpl_fin_prompt,
         mode = SearchMode.PRO,
         focus = Focus.FINANCE,
         icon = Icons.Default.Analytics,
     ),
     DiscoverTemplate(
         id = "study",
-        category = "Ta'lim",
-        title = "7 kunlik reja",
-        description = "Yangi ko'nikma yoki fanni amaliy reja asosida tez o'rganish",
-        prompt = "Menga 7 kun ichida Python va ma'lumotlar tahlilini boshlash uchun kunlik amaliy o'quv rejasi tuzib ber.",
+        category = DiscoverCategory.EDU,
+        titleRes = CoreR.string.tpl_study_title,
+        descRes = CoreR.string.tpl_study_desc,
+        promptRes = CoreR.string.tpl_study_prompt,
         mode = SearchMode.PRO,
         focus = Focus.ACADEMIC,
         icon = Icons.Default.School,
@@ -184,9 +197,12 @@ fun DiscoverScreen(
     modifier: Modifier = Modifier,
     onRunWorkflow: (query: String, mode: SearchMode, focus: Focus) -> Unit = { _, _, _ -> },
 ) {
-    val categories = rememberCategories()
-    var selectedCategory by rememberSaveable { mutableStateOf("Barchasi") }
-    val filtered = if (selectedCategory == "Barchasi") Templates else Templates.filter { it.category == selectedCategory }
+    var selectedCategory by rememberSaveable { mutableStateOf(DiscoverCategory.ALL) }
+    val filtered = if (selectedCategory == DiscoverCategory.ALL) {
+        Templates
+    } else {
+        Templates.filter { it.category == selectedCategory }
+    }
     val primaryGlow = MaterialTheme.colorScheme.primary
 
     Box(
@@ -234,7 +250,7 @@ fun DiscoverScreen(
                     .padding(horizontal = 20.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                categories.forEach { cat ->
+                DiscoverCategory.entries.forEach { cat ->
                     val selected = selectedCategory == cat
                     Surface(
                         shape = CircleShape,
@@ -251,7 +267,7 @@ fun DiscoverScreen(
                     ) {
                         Box(Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
                             Text(
-                                cat,
+                                stringResource(cat.labelRes),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
@@ -278,6 +294,8 @@ fun DiscoverScreen(
                             MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f),
                         ),
                     )
+                    val spotlightItem = Templates.first()
+                    val spotlightPrompt = stringResource(spotlightItem.promptRes)
                     Surface(
                         shape = RoundedCornerShape(24.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -286,8 +304,7 @@ fun DiscoverScreen(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(24.dp))
                             .clickable {
-                                val first = Templates.first()
-                                onRunWorkflow(first.prompt, first.mode, first.focus)
+                                onRunWorkflow(spotlightPrompt, spotlightItem.mode, spotlightItem.focus)
                             },
                     ) {
                         Row(
@@ -334,15 +351,18 @@ fun DiscoverScreen(
                 }
 
                 items(filtered, key = { it.id }) { item ->
+                    val promptText = stringResource(item.promptRes)
+                    val categoryLabel = stringResource(item.category.labelRes)
                     Surface(
                         shape = RoundedCornerShape(22.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 168.dp)
                             .clip(RoundedCornerShape(22.dp))
                             .testTag("discover_card_${item.id}")
-                            .clickable { onRunWorkflow(item.prompt, item.mode, item.focus) },
+                            .clickable { onRunWorkflow(promptText, item.mode, item.focus) },
                     ) {
                         Column(
                             Modifier.padding(16.dp),
@@ -368,20 +388,20 @@ fun DiscoverScreen(
                                     }
                                 }
                                 Text(
-                                    item.category.uppercase(),
+                                    categoryLabel.uppercase(),
                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             Text(
-                                item.title,
+                                stringResource(item.titleRes),
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                item.description,
+                                stringResource(item.descRes),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 3,
@@ -394,7 +414,4 @@ fun DiscoverScreen(
         }
     }
 }
-
-@Composable
-private fun rememberCategories(): List<String> = listOf("Barchasi", "Agent", "Ijod", "Kod", "Tadqiqot", "Matn", "Moliya", "Ta'lim")
 

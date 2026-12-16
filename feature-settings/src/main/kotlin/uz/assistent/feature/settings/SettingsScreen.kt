@@ -1,5 +1,7 @@
 package uz.assistent.feature.settings
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,9 +11,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -43,6 +49,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -58,15 +68,15 @@ import uz.assistent.domain.model.SttMode
 import uz.assistent.domain.model.ThemeStyle
 import uz.assistent.domain.model.TtsProviderType
 
-private enum class SettingsTab(val label: String) {
-    GENERAL("Asosiy"),
-    AI_MODELS("AI & Modellar"),
-    VOICE_MEDIA("Ovoz & Media"),
-    GITHUB("GitHub"),
+private enum class SettingsTab(val labelRes: Int) {
+    GENERAL(CoreR.string.tab_general),
+    AI_MODELS(CoreR.string.tab_ai_models),
+    VOICE_MEDIA(CoreR.string.tab_voice_media),
+    GITHUB(CoreR.string.tab_github),
 }
 
 private data class AiPreset(val label: String, val baseUrl: String, val model: String)
-private data class VoicePreset(val label: String, val type: TtsProviderType, val baseUrl: String, val voiceId: String, val modelId: String)
+private data class VoicePreset(val labelRes: Int?, val label: String, val type: TtsProviderType, val baseUrl: String, val voiceId: String, val modelId: String)
 private data class SttPreset(val label: String, val baseUrl: String, val model: String)
 private data class ImagePreset(val label: String, val baseUrl: String, val model: String)
 
@@ -80,10 +90,11 @@ private val Presets = listOf(
 )
 
 private val VoicePresets = listOf(
-    VoicePreset("ElevenLabs (O'zbek/Klon)", TtsProviderType.ELEVENLABS, "https://api.elevenlabs.io/v1", "JBFqnCBsd6RMkjVDRZzb", "eleven_multilingual_v2"),
-    VoicePreset("OpenAI TTS", TtsProviderType.OPENAI_COMPAT, "https://api.openai.com/v1", "alloy", "tts-1"),
-    VoicePreset("Lokal XTTS / Kokoro", TtsProviderType.OPENAI_COMPAT, "http://127.0.0.1:8880/v1", "uzbek_clone", "xtts-v2"),
-    VoicePreset("Tizim TTS", TtsProviderType.SYSTEM, "", "", ""),
+    VoicePreset(CoreR.string.voice_preset_auto, "", TtsProviderType.AUTO, "", "alloy", "tts-1"),
+    VoicePreset(null, "ElevenLabs (O'zbek/Klon)", TtsProviderType.ELEVENLABS, "https://api.elevenlabs.io/v1", "JBFqnCBsd6RMkjVDRZzb", "eleven_multilingual_v2"),
+    VoicePreset(null, "OpenAI TTS", TtsProviderType.OPENAI_COMPAT, "https://api.openai.com/v1", "alloy", "tts-1"),
+    VoicePreset(null, "Lokal XTTS / Kokoro", TtsProviderType.OPENAI_COMPAT, "http://127.0.0.1:8880/v1", "uzbek_clone", "xtts-v2"),
+    VoicePreset(null, "Tizim TTS", TtsProviderType.SYSTEM, "", "", ""),
 )
 
 private val SttPresets = listOf(
@@ -107,6 +118,7 @@ fun SettingsScreen(
 ) {
     val s by viewModel.settings.collectAsStateWithLifecycle()
     val ai by viewModel.ai.collectAsStateWithLifecycle()
+    val capabilities by viewModel.capabilities.collectAsStateWithLifecycle()
     val modelProfiles by viewModel.modelProfiles.collectAsStateWithLifecycle()
     val search by viewModel.search.collectAsStateWithLifecycle()
     val voice by viewModel.voice.collectAsStateWithLifecycle()
@@ -145,6 +157,7 @@ fun SettingsScreen(
     var saved by remember { mutableStateOf(false) }
     var newMemory by remember { mutableStateOf("") }
     var showAddModelDialog by remember { mutableStateOf(false) }
+    var showModelPickerDialog by remember { mutableStateOf(false) }
 
     val saveAll = {
         viewModel.saveAi(baseUrl, model, apiKey)
@@ -156,7 +169,27 @@ fun SettingsScreen(
         saved = true
     }
 
-    Box(modifier.fillMaxSize().statusBarsPadding(), contentAlignment = Alignment.TopCenter) {
+    val primaryGlow = MaterialTheme.colorScheme.primary
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(primaryGlow.copy(alpha = 0.10f), Color.Transparent),
+                        center = Offset(size.width * 0.86f, size.height * 0.08f),
+                        radius = size.maxDimension * 0.42f,
+                    ),
+                    radius = size.maxDimension * 0.42f,
+                    center = Offset(size.width * 0.86f, size.height * 0.08f),
+                )
+            }
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
         Column(
             Modifier
                 .widthIn(max = 680.dp)
@@ -164,7 +197,7 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp),
         ) {
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -174,12 +207,19 @@ fun SettingsScreen(
                     IconButton(onClick = onBack, modifier = Modifier.testTag("settings_back_button")) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(CoreR.string.back))
                     }
-                    Text(stringResource(CoreR.string.settings), style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(CoreR.string.settings), style = MaterialTheme.typography.headlineSmall)
                 }
                 Button(
                     onClick = saveAll,
-                    modifier = Modifier.testTag("settings_save_button"),
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_save_button"),
                 ) {
+                    if (saved) {
+                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                    }
                     Text(stringResource(if (saved) CoreR.string.saved else CoreR.string.save))
                 }
             }
@@ -198,7 +238,7 @@ fun SettingsScreen(
                     FilterChip(
                         selected = selected,
                         onClick = { activeTab = tab },
-                        label = { Text(tab.label) },
+                        label = { Text(stringResource(tab.labelRes)) },
                     )
                 }
             }
@@ -264,8 +304,9 @@ fun SettingsScreen(
                             } else {
                                 memories.forEach { fact ->
                                     Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
                                         Row(
@@ -327,6 +368,14 @@ fun SettingsScreen(
                                 label = { Text(stringResource(CoreR.string.field_api_key)) },
                                 visualTransformation = PasswordVisualTransformation(),
                             )
+                            val canDetect = baseUrl.isNotBlank() &&
+                                (apiKey.isNotBlank() || uz.assistent.domain.model.VoiceConfig.isLocalUrl(baseUrl))
+                            ProviderCapabilitiesCard(
+                                capabilities = capabilities,
+                                isConfigured = canDetect,
+                                onDetect = { viewModel.detectCapabilities(baseUrl, model, apiKey) },
+                                onOpenPicker = { showModelPickerDialog = true },
+                            )
                         }
                     }
 
@@ -381,20 +430,32 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 VoicePresets.forEach { vp ->
+                                    val presetSelected = when (vp.type) {
+                                        TtsProviderType.AUTO -> voiceProvider == TtsProviderType.AUTO
+                                        TtsProviderType.SYSTEM -> voiceProvider == TtsProviderType.SYSTEM
+                                        else -> voiceProvider == vp.type && voiceUrl.contains(vp.baseUrl.take(18))
+                                    }
+                                    val chipLabel = vp.labelRes?.let { stringResource(it) } ?: vp.label
                                     FilterChip(
-                                        selected = voiceProvider == vp.type && (vp.type == TtsProviderType.SYSTEM || voiceUrl.contains(vp.baseUrl.take(18))),
+                                        selected = presetSelected,
                                         onClick = {
                                             voiceProvider = vp.type
-                                            if (vp.baseUrl.isNotEmpty()) voiceUrl = vp.baseUrl
+                                            voiceUrl = vp.baseUrl
                                             if (vp.voiceId.isNotEmpty()) voiceId = vp.voiceId
                                             if (vp.modelId.isNotEmpty()) voiceModel = vp.modelId
                                             saved = false
                                         },
-                                        label = { Text(vp.label) },
+                                        label = { Text(chipLabel) },
                                     )
                                 }
                             }
-                            if (voiceProvider != TtsProviderType.SYSTEM) {
+                            if (voiceProvider == TtsProviderType.AUTO) {
+                                Text(
+                                    stringResource(CoreR.string.voice_auto_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else if (voiceProvider != TtsProviderType.SYSTEM) {
                                 OutlinedTextField(
                                     voiceUrl,
                                     { voiceUrl = it; saved = false },
@@ -450,6 +511,13 @@ fun SettingsScreen(
                                     )
                                 }
                             }
+                            if (sttMode == SttMode.AUTO) {
+                                Text(
+                                    stringResource(CoreR.string.stt_auto_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                             if (sttMode != SttMode.SYSTEM) {
                                 Row(
                                     Modifier.horizontalScroll(rememberScrollState()),
@@ -502,6 +570,11 @@ fun SettingsScreen(
 
                     Section(stringResource(CoreR.string.settings_image_gen)) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                stringResource(CoreR.string.img_auto_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                             Row(
                                 Modifier.horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -573,7 +646,7 @@ fun SettingsScreen(
                 }
             }
 
-            Spacer(Modifier.height(32.dp).navigationBarsPadding())
+            Spacer(Modifier.height(32.dp))
         }
     }
 
@@ -584,6 +657,20 @@ fun SettingsScreen(
                 viewModel.saveModelProfile(pName, pUrl, pModel, pKey, pFallback)
                 showAddModelDialog = false
             },
+        )
+    }
+
+    if (showModelPickerDialog) {
+        DiscoveredModelPickerDialog(
+            models = capabilities.models,
+            currentModel = model,
+            onSelect = { picked ->
+                model = picked.id
+                saved = false
+                showModelPickerDialog = false
+                viewModel.detectCapabilities(baseUrl, picked.id, apiKey)
+            },
+            onDismiss = { showModelPickerDialog = false },
         )
     }
 }
@@ -597,12 +684,16 @@ private fun ModelProfileCard(
     onDelete: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         color = if (isActive) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
         } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
+            MaterialTheme.colorScheme.surfaceContainerHigh
         },
+        border = BorderStroke(
+            1.dp,
+            if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+        ),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -779,10 +870,23 @@ private fun ToggleRow(
 
 @Composable
 private fun Section(title: String, content: @Composable () -> Unit) {
-    Spacer(Modifier.height(18.dp))
-    Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-    Spacer(Modifier.height(8.dp))
-    content()
+    Spacer(Modifier.height(16.dp))
+    Text(
+        title,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+    )
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Box(Modifier.padding(14.dp)) {
+            content()
+        }
+    }
 }
 
 @Composable

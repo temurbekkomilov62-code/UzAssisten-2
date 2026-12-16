@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import uz.assistent.domain.ai.ConfigRepository
 import uz.assistent.domain.ai.MemoryRepository
+import uz.assistent.domain.ai.ProviderInspector
 import uz.assistent.domain.model.AiConfig
 import uz.assistent.domain.model.AppLanguage
 import uz.assistent.domain.model.AppSettings
@@ -21,6 +22,7 @@ import uz.assistent.domain.model.GitHubConfig
 import uz.assistent.domain.model.ImageGenConfig
 import uz.assistent.domain.model.MemoryFact
 import uz.assistent.domain.model.ModelProfile
+import uz.assistent.domain.model.ProviderCapabilities
 import uz.assistent.domain.model.SearchConfig
 import uz.assistent.domain.model.SttConfig
 import uz.assistent.domain.model.SttMode
@@ -34,12 +36,14 @@ class SettingsViewModel @Inject constructor(
     private val repository: SettingsRepository,
     private val config: ConfigRepository,
     private val memoryRepository: MemoryRepository,
+    private val inspector: ProviderInspector,
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = repository.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
 
     val ai: StateFlow<AiConfig> = config.ai
+    val capabilities: StateFlow<ProviderCapabilities> = inspector.capabilities
     val modelProfiles: StateFlow<List<ModelProfile>> = config.modelProfiles
     val search: StateFlow<SearchConfig> = config.search
     val voice: StateFlow<VoiceConfig> = config.voice
@@ -50,8 +54,23 @@ class SettingsViewModel @Inject constructor(
     val memoryFacts: StateFlow<List<MemoryFact>> = memoryRepository.facts()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    init {
+        if (config.ai.value.isUsable && !inspector.capabilities.value.tested) {
+            viewModelScope.launch { inspector.inspect(config.ai.value) }
+        }
+    }
+
     fun saveAi(baseUrl: String, model: String, apiKey: String) {
-        config.saveAi(AiConfig(baseUrl.trim(), apiKey.trim(), model.trim()))
+        val next = AiConfig(baseUrl.trim(), apiKey.trim(), model.trim())
+        config.saveAi(next)
+        if (next.isUsable) {
+            viewModelScope.launch { inspector.inspect(next) }
+        }
+    }
+
+    fun detectCapabilities(baseUrl: String, model: String, apiKey: String) {
+        val target = AiConfig(baseUrl.trim(), apiKey.trim(), model.trim())
+        viewModelScope.launch { inspector.inspect(target) }
     }
 
     fun saveModelProfile(
@@ -83,6 +102,10 @@ class SettingsViewModel @Inject constructor(
 
     fun activateModelProfile(id: String) {
         config.activateModelProfile(id)
+        val active = config.ai.value
+        if (active.isUsable) {
+            viewModelScope.launch { inspector.inspect(active) }
+        }
     }
 
     fun deleteModelProfile(id: String) {
