@@ -653,12 +653,14 @@ fun ChatScreen(
                             Surface(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.errorContainer,
+                                modifier = Modifier.size(44.dp),
                             ) {
-                                IconButton(onClick = viewModel::stop, modifier = Modifier.testTag("chat_stop_button")) {
+                                IconButton(onClick = viewModel::stop, modifier = Modifier.size(44.dp).testTag("chat_stop_button")) {
                                     Icon(
                                         Icons.Default.Stop,
                                         contentDescription = stringResource(CoreR.string.chat_stop),
                                         tint = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.size(22.dp),
                                     )
                                 }
                             }
@@ -667,6 +669,7 @@ fun ChatScreen(
                             Surface(
                                 shape = CircleShape,
                                 color = if (canSend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                modifier = Modifier.size(44.dp),
                             ) {
                                 IconButton(
                                     onClick = {
@@ -675,13 +678,13 @@ fun ChatScreen(
                                         attachments.clear()
                                     },
                                     enabled = canSend,
-                                    modifier = Modifier.testTag("chat_send_button"),
+                                    modifier = Modifier.size(44.dp).testTag("chat_send_button"),
                                 ) {
                                     Icon(
                                         Icons.AutoMirrored.Filled.Send,
                                         contentDescription = stringResource(CoreR.string.home_send),
                                         tint = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(19.dp),
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
                             }
