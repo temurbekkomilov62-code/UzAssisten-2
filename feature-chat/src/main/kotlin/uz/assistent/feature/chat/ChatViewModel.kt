@@ -402,6 +402,12 @@ class ChatViewModel @Inject constructor(
 
     private fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
+    fun deleteMessage(id: Long) {
+        viewModelScope.launch {
+            conversations.deleteMessage(id)
+        }
+    }
+
     private suspend fun promptLang(): PromptLang {
         val selected = runCatching { settingsRepository.settings.first().language }.getOrDefault(AppLanguage.SYSTEM)
         return when (selected) {

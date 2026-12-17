@@ -389,7 +389,12 @@ fun ChatScreen(
             ) {
                 items(state.messages, key = { it.id }) { msg ->
                     if (msg.role == Role.USER) {
-                        UserBubble(msg.content, msg.attachments)
+                        UserBubble(
+                            text = msg.content,
+                            attachments = msg.attachments,
+                            onCopy = { copyToClipboard(context, msg.content) },
+                            onDelete = { viewModel.deleteMessage(msg.id) },
+                        )
                     } else {
                         AssistantMessage(
                             text = msg.content,

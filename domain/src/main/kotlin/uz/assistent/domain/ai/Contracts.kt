@@ -115,6 +115,7 @@ interface ConversationRepository {
     suspend fun rename(id: Long, title: String)
     suspend fun setPinned(id: Long, pinned: Boolean)
     suspend fun delete(id: Long)
+    suspend fun deleteMessage(id: Long)
 }
 
 interface SpaceRepository {

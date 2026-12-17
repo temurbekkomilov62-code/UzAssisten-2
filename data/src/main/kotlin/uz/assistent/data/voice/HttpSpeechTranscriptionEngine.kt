@@ -17,6 +17,8 @@ import uz.assistent.domain.ai.ConfigRepository
 import uz.assistent.domain.ai.ProviderInspector
 import uz.assistent.domain.ai.SpeechTranscriptionEngine
 import uz.assistent.domain.model.SttMode
+import uz.assistent.domain.model.VoiceConfig
+import uz.assistent.domain.model.VoiceConfig
 
 /**
  * OpenAI-mos /audio/transcriptions (Groq Whisper, OpenAI Whisper yoki lokal Whisper serveri)
@@ -129,33 +131,37 @@ class HttpSpeechTranscriptionEngine @Inject constructor(
     }
 
     private fun autoFromAiOrProfiles(): ResolvedEndpoint? {
+        val stt = config.stt.value
+        val effectiveBaseUrl = stt.baseUrl.ifBlank { config.ai.value.baseUrl }.trimEnd('/')
+        val effectiveApiKey = stt.apiKey.ifBlank { config.ai.value.apiKey }.trim()
+
+        if (effectiveBaseUrl.isNotBlank() && (effectiveApiKey.isNotBlank() || VoiceConfig.isLocalUrl(effectiveBaseUrl))) {
+            val cached = inspector?.capabilities?.value
+            val modelToUse = stt.model.takeIf { it.isNotBlank() }
+                ?: cached?.sttModel
+                ?: defaultModelFor(effectiveBaseUrl)
+            return ResolvedEndpoint(
+                baseUrl = effectiveBaseUrl,
+                apiKey = effectiveApiKey,
+                model = modelToUse,
+            )
+        }
+
         val candidates = buildList {
             add(config.ai.value)
             config.modelProfiles.value.forEach { add(it.toAiConfig()) }
         }.filter { it.isUsable }
 
+        val best = candidates.firstOrNull() ?: return null
         val cached = inspector?.capabilities?.value
-        if (cached != null && !cached.sttModel.isNullOrBlank()) {
-            val matchedCached = candidates.firstOrNull {
-                it.baseUrl.trim().trimEnd('/').equals(cached.baseUrl, ignoreCase = true)
-            }
-            if (matchedCached != null) {
-                return ResolvedEndpoint(
-                    baseUrl = matchedCached.baseUrl.trimEnd('/'),
-                    apiKey = matchedCached.apiKey.trim(),
-                    model = cached.sttModel!!,
-                )
-            }
-        }
-
-        val matched = candidates.firstOrNull { cfg ->
-            isWhisperHost(cfg.baseUrl)
-        } ?: return null
+        val modelToUse = stt.model.takeIf { it.isNotBlank() }
+            ?: cached?.sttModel
+            ?: defaultModelFor(best.baseUrl)
 
         return ResolvedEndpoint(
-            baseUrl = matched.baseUrl.trimEnd('/'),
-            apiKey = matched.apiKey.trim(),
-            model = defaultModelFor(matched.baseUrl),
+            baseUrl = best.baseUrl.trimEnd('/'),
+            apiKey = best.apiKey.trim(),
+            model = modelToUse,
         )
     }
 

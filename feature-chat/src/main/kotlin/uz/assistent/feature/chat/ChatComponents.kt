@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.AccountBalanceWallet
@@ -160,12 +161,17 @@ internal fun ChatEmptyState(
 }
 
 @Composable
-internal fun UserBubble(text: String, attachments: List<Attachment>) {
+internal fun UserBubble(
+    text: String,
+    attachments: List<Attachment>,
+    onCopy: () -> Unit,
+    onDelete: () -> Unit,
+) {
     val context = LocalContext.current
     Column(
         Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (attachments.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -202,6 +208,27 @@ internal fun UserBubble(text: String, attachments: List<Attachment>) {
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
             )
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onCopy, modifier = Modifier.size(32.dp).testTag("copy_user_message")) {
+                Icon(
+                    Icons.Default.ContentCopy,
+                    contentDescription = stringResource(CoreR.string.action_copy),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+            IconButton(onClick = onDelete, modifier = Modifier.size(32.dp).testTag("delete_user_message")) {
+                Icon(
+                    Icons.Default.Delete,
+                    contentDescription = stringResource(CoreR.string.delete),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
         }
     }
 }
