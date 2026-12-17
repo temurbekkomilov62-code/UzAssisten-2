@@ -7,6 +7,7 @@ import uz.assistent.domain.model.AiConfig
 import uz.assistent.domain.model.Attachment
 import uz.assistent.domain.model.ChatMessage
 import uz.assistent.domain.model.Conversation
+import uz.assistent.domain.model.DetectedProvider
 import uz.assistent.domain.model.Focus
 import uz.assistent.domain.model.GitHubConfig
 import uz.assistent.domain.model.ImageGenConfig
@@ -57,6 +58,8 @@ interface SearchProvider {
 interface ProviderInspector {
     val capabilities: StateFlow<ProviderCapabilities>
     suspend fun inspect(config: AiConfig): ProviderCapabilities
+    fun detectByKey(apiKey: String): DetectedProvider? = null
+    fun displayNameForUrl(baseUrl: String): String = ""
 }
 
 interface PipelineFactory {

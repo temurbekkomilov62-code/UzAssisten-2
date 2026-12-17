@@ -182,12 +182,20 @@ data class DiscoveredModel(
     val supportsFileInput: Boolean = false,
 )
 
+data class DetectedProvider(
+    val name: String,
+    val baseUrl: String,
+    val defaultModel: String,
+)
+
 data class ProviderCapabilities(
     val tested: Boolean = false,
     val isLoading: Boolean = false,
     val reachable: Boolean = false,
+    val providerName: String = "",
     val baseUrl: String = "",
     val activeModel: String = "",
+    val recommendedChatModel: String = "",
     val visionSupported: Boolean = false,
     val fileReadingSupported: Boolean = true,
     val imageGenModel: String? = null,

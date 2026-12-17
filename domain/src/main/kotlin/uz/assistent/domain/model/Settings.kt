@@ -18,10 +18,24 @@ enum class AppLanguage(val tag: String) {
 enum class SearchMode { QUICK, PRO, DEEP }
 
 data class AppSettings(
-    val themeStyle: ThemeStyle = ThemeStyle.TEAL,
-    val darkMode: DarkMode = DarkMode.SYSTEM,
+    val themeStyle: ThemeStyle = ThemeStyle.MONO,
+    val darkMode: DarkMode = DarkMode.LIGHT,
     val language: AppLanguage = AppLanguage.SYSTEM,
     val agentToolsEnabled: Boolean = true,
     val webSearchFallbackEnabled: Boolean = true,
     val streamAnimationsEnabled: Boolean = true,
 )
+
+data class TokenUsageStats(
+    val promptTokens: Long = 0L,
+    val completionTokens: Long = 0L,
+    val totalTokens: Long = 0L,
+    val requestCount: Long = 0L,
+    val lastPromptTokens: Long = 0L,
+    val lastCompletionTokens: Long = 0L,
+    val lastTotalTokens: Long = 0L,
+    val tokenBudget: Long = 0L,
+) {
+    val isBudgetExceeded: Boolean
+        get() = tokenBudget > 0L && totalTokens >= tokenBudget
+}

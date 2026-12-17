@@ -1,8 +1,10 @@
 package uz.assistent.app
 
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -40,13 +42,14 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+        )
         handleIncomingIntent(intent)
         setContent {
-            val settings by settingsRepository.settings
-                .collectAsStateWithLifecycle(initialValue = AppSettings())
             val pendingShare by sharedRequest.collectAsStateWithLifecycle()
-            UzTheme(style = settings.themeStyle, darkMode = settings.darkMode) {
+            UzTheme {
                 UzAssistentApp(
                     sharedRequest = pendingShare,
                     onSharedConsumed = { sharedRequest.value = null },

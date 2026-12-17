@@ -1,7 +1,9 @@
 package uz.assistent.feature.settings
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,12 +30,22 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -41,7 +53,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,65 +63,42 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.text.NumberFormat
+import java.util.Locale
+import kotlinx.coroutines.delay
 import uz.assistent.core.R as CoreR
+import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
 import uz.assistent.domain.model.AppLanguage
-import uz.assistent.domain.model.DarkMode
 import uz.assistent.domain.model.ModelProfile
-import uz.assistent.domain.model.SttMode
-import uz.assistent.domain.model.ThemeStyle
-import uz.assistent.domain.model.TtsProviderType
-
-private enum class SettingsTab(val labelRes: Int) {
-    GENERAL(CoreR.string.tab_general),
-    AI_MODELS(CoreR.string.tab_ai_models),
-    VOICE_MEDIA(CoreR.string.tab_voice_media),
-    GITHUB(CoreR.string.tab_github),
-}
+import uz.assistent.domain.model.TokenUsageStats
+import uz.assistent.domain.model.VoiceConfig
 
 private data class AiPreset(val label: String, val baseUrl: String, val model: String)
-private data class VoicePreset(val labelRes: Int?, val label: String, val type: TtsProviderType, val baseUrl: String, val voiceId: String, val modelId: String)
-private data class SttPreset(val label: String, val baseUrl: String, val model: String)
-private data class ImagePreset(val label: String, val baseUrl: String, val model: String)
 
-private val Presets = listOf(
-    AiPreset("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
+private val QuickPresets = listOf(
+    AiPreset("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
     AiPreset("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
     AiPreset("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
-    AiPreset("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
+    AiPreset("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
     AiPreset("Perplexity", "https://api.perplexity.ai", "sonar"),
     AiPreset("Lokal Ollama", "http://127.0.0.1:11434/v1", "llama3.2"),
 )
 
-private val VoicePresets = listOf(
-    VoicePreset(CoreR.string.voice_preset_auto, "", TtsProviderType.AUTO, "", "alloy", "tts-1"),
-    VoicePreset(null, "ElevenLabs (O'zbek/Klon)", TtsProviderType.ELEVENLABS, "https://api.elevenlabs.io/v1", "JBFqnCBsd6RMkjVDRZzb", "eleven_multilingual_v2"),
-    VoicePreset(null, "OpenAI TTS", TtsProviderType.OPENAI_COMPAT, "https://api.openai.com/v1", "alloy", "tts-1"),
-    VoicePreset(null, "Lokal XTTS / Kokoro", TtsProviderType.OPENAI_COMPAT, "http://127.0.0.1:8880/v1", "uzbek_clone", "xtts-v2"),
-    VoicePreset(null, "Tizim TTS", TtsProviderType.SYSTEM, "", "", ""),
-)
-
-private val SttPresets = listOf(
-    SttPreset("Groq Whisper", "https://api.groq.com/openai/v1", "whisper-large-v3-turbo"),
-    SttPreset("OpenAI Whisper", "https://api.openai.com/v1", "whisper-1"),
-    SttPreset("Lokal Whisper", "http://127.0.0.1:8000/v1", "Systran/faster-whisper-small"),
-)
-
-private val ImagePresets = listOf(
-    ImagePreset("OpenAI DALL-E 3", "https://api.openai.com/v1", "dall-e-3"),
-    ImagePreset("OpenAI GPT Image", "https://api.openai.com/v1", "gpt-image-1"),
-    ImagePreset("Together FLUX", "https://api.together.xyz/v1", "black-forest-labs/FLUX.1-schnell"),
-    ImagePreset("Lokal SD / ComfyUI", "http://127.0.0.1:7860/v1", "sdxl"),
+private val BudgetOptions = listOf(
+    0L to CoreR.string.token_budget_unlimited,
+    50_000L to null,
+    200_000L to null,
+    1_000_000L to null,
 )
 
 @Composable
@@ -120,71 +111,49 @@ fun SettingsScreen(
     val ai by viewModel.ai.collectAsStateWithLifecycle()
     val capabilities by viewModel.capabilities.collectAsStateWithLifecycle()
     val modelProfiles by viewModel.modelProfiles.collectAsStateWithLifecycle()
-    val search by viewModel.search.collectAsStateWithLifecycle()
-    val voice by viewModel.voice.collectAsStateWithLifecycle()
-    val stt by viewModel.stt.collectAsStateWithLifecycle()
-    val imageGen by viewModel.imageGen.collectAsStateWithLifecycle()
-    val github by viewModel.github.collectAsStateWithLifecycle()
+    val tokenUsage by viewModel.tokenUsage.collectAsStateWithLifecycle()
     val memories by viewModel.memoryFacts.collectAsStateWithLifecycle()
 
-    var activeTab by rememberSaveable { mutableStateOf(SettingsTab.GENERAL) }
-
-    var baseUrl by remember(ai) { mutableStateOf(ai.baseUrl) }
-    var model by remember(ai) { mutableStateOf(ai.model) }
-    var apiKey by remember(ai) { mutableStateOf(ai.apiKey) }
-    var tavily by remember(search) { mutableStateOf(search.tavilyKey) }
-
-    var voiceProvider by remember(voice) { mutableStateOf(voice.provider) }
-    var voiceUrl by remember(voice) { mutableStateOf(voice.baseUrl) }
-    var voiceKey by remember(voice) { mutableStateOf(voice.apiKey) }
-    var voiceId by remember(voice) { mutableStateOf(voice.voiceId) }
-    var voiceModel by remember(voice) { mutableStateOf(voice.modelId) }
-
-    var sttMode by remember(stt) { mutableStateOf(stt.mode) }
-    var sttUrl by remember(stt) { mutableStateOf(stt.baseUrl) }
-    var sttKey by remember(stt) { mutableStateOf(stt.apiKey) }
-    var sttModel by remember(stt) { mutableStateOf(stt.model) }
-    var sttLang by remember(stt) { mutableStateOf(stt.language) }
-
-    var imgUrl by remember(imageGen) { mutableStateOf(imageGen.baseUrl) }
-    var imgKey by remember(imageGen) { mutableStateOf(imageGen.apiKey) }
-    var imgModel by remember(imageGen) { mutableStateOf(imageGen.model) }
-    var imgSize by remember(imageGen) { mutableStateOf(imageGen.size) }
-
-    var ghToken by remember(github) { mutableStateOf(github.token) }
-    var ghUser by remember(github) { mutableStateOf(github.defaultUsername) }
-
-    var saved by remember { mutableStateOf(false) }
-    var newMemory by remember { mutableStateOf("") }
+    var apiKey by remember(ai.apiKey) { mutableStateOf(ai.apiKey) }
+    var baseUrl by remember(ai.baseUrl) { mutableStateOf(ai.baseUrl) }
+    var model by remember(ai.model) { mutableStateOf(ai.model) }
+    var revealKey by remember { mutableStateOf(false) }
+    var showAdvanced by rememberSaveable { mutableStateOf(false) }
+    var showFallbacks by rememberSaveable { mutableStateOf(false) }
     var showAddModelDialog by remember { mutableStateOf(false) }
     var showModelPickerDialog by remember { mutableStateOf(false) }
+    var newMemory by remember { mutableStateOf("") }
+    var savedToast by remember { mutableStateOf(false) }
 
-    val saveAll = {
-        viewModel.saveAi(baseUrl, model, apiKey)
-        viewModel.saveSearch(tavily)
-        viewModel.saveVoice(voiceProvider, voiceUrl, voiceKey, voiceId, voiceModel)
-        viewModel.saveStt(sttMode, sttUrl, sttKey, sttModel, sttLang)
-        viewModel.saveImageGen(imgUrl, imgKey, imgModel, imgSize)
-        viewModel.saveGitHub(ghToken, ghUser)
-        saved = true
+    val detectedByKey = remember(apiKey) { viewModel.detectProviderForKey(apiKey) }
+    val providerLabel = remember(capabilities.providerName, detectedByKey, baseUrl) {
+        capabilities.providerName.ifBlank {
+            detectedByKey?.name ?: viewModel.providerDisplayName(baseUrl)
+        }
     }
 
-    val primaryGlow = MaterialTheme.colorScheme.primary
+    // Automatically recognize provider & connect as soon as user enters or pastes a known key
+    LaunchedEffect(apiKey) {
+        val clean = apiKey.trim()
+        if (clean.length >= 16 && clean != ai.apiKey.trim()) {
+            val detected = viewModel.detectProviderForKey(clean)
+            if (detected != null) {
+                delay(450)
+                baseUrl = detected.baseUrl
+                if (model.isBlank() || ai.baseUrl != detected.baseUrl) {
+                    model = detected.defaultModel
+                }
+                viewModel.autoConnectKey(clean, detected.baseUrl, model)
+            }
+        }
+    }
+
+    val unknownFormat = apiKey.trim().length >= 12 && detectedByKey == null && baseUrl.isBlank()
+
     Box(
         modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .drawBehind {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(primaryGlow.copy(alpha = 0.10f), Color.Transparent),
-                        center = Offset(size.width * 0.86f, size.height * 0.08f),
-                        radius = size.maxDimension * 0.42f,
-                    ),
-                    radius = size.maxDimension * 0.42f,
-                    center = Offset(size.width * 0.86f, size.height * 0.08f),
-                )
-            }
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding(),
@@ -205,448 +174,342 @@ fun SettingsScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("settings_back_button")) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(CoreR.string.back))
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(CoreR.string.back),
+                            tint = MaterialTheme.colorScheme.onBackground,
+                        )
                     }
-                    Text(stringResource(CoreR.string.settings), style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        stringResource(CoreR.string.settings),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
                 }
                 Button(
-                    onClick = saveAll,
+                    onClick = {
+                        viewModel.autoConnectKey(apiKey, baseUrl, model)
+                        savedToast = true
+                    },
                     shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("settings_save_button"),
                 ) {
-                    if (saved) {
+                    if (savedToast) {
                         Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                     }
-                    Text(stringResource(if (saved) CoreR.string.saved else CoreR.string.save))
+                    Text(stringResource(if (savedToast) CoreR.string.saved else CoreR.string.save))
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            // 1. SINGLE AUTO-DETECTING API SECTION
+            SectionCard(title = stringResource(CoreR.string.api_section_title)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        stringResource(CoreR.string.api_auto_summary_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
 
-            // Clean Category Tab Row
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                SettingsTab.entries.forEach { tab ->
-                    val selected = activeTab == tab
-                    FilterChip(
-                        selected = selected,
-                        onClick = { activeTab = tab },
-                        label = { Text(stringResource(tab.labelRes)) },
+                    OutlinedTextField(
+                        value = apiKey,
+                        onValueChange = {
+                            apiKey = it
+                            savedToast = false
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_api_key"),
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.Key,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        trailingIcon = {
+                            IconButton(onClick = { revealKey = !revealKey }) {
+                                Icon(
+                                    if (revealKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = null,
+                                )
+                            }
+                        },
+                        label = { Text(stringResource(CoreR.string.field_api_key)) },
+                        placeholder = {
+                            Text(
+                                stringResource(CoreR.string.api_key_placeholder),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        visualTransformation = if (revealKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    )
+
+                    if (detectedByKey != null) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f),
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.tertiary),
+                                )
+                                Text(
+                                    stringResource(CoreR.string.api_provider_detected, detectedByKey.name),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    } else if (unknownFormat) {
+                        Text(
+                            stringResource(CoreR.string.api_unknown_key_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    val canDetect = (detectedByKey != null && apiKey.isNotBlank()) ||
+                        (baseUrl.isNotBlank() && (apiKey.isNotBlank() || VoiceConfig.isLocalUrl(baseUrl)))
+
+                    ProviderCapabilitiesCard(
+                        capabilities = capabilities,
+                        providerLabel = providerLabel,
+                        activeModel = ai.model.ifBlank { model },
+                        isConfigured = canDetect,
+                        onDetect = {
+                            viewModel.autoConnectKey(apiKey, baseUrl, model)
+                        },
+                        onOpenPicker = { showModelPickerDialog = true },
+                    )
+
+                    // Collapsible Advanced (Custom / Local URL + Fallback Models)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { showAdvanced = !showAdvanced }
+                            .padding(vertical = 6.dp, horizontal = 4.dp)
+                            .testTag("settings_advanced_toggle"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            stringResource(CoreR.string.api_advanced_url),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Icon(
+                            if (showAdvanced || unknownFormat) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    AnimatedVisibility(visible = showAdvanced || unknownFormat) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                QuickPresets.forEach { p ->
+                                    AssistChip(
+                                        onClick = {
+                                            baseUrl = p.baseUrl
+                                            model = p.model
+                                            savedToast = false
+                                        },
+                                        label = { Text(p.label) },
+                                    )
+                                }
+                            }
+                            OutlinedTextField(
+                                value = baseUrl,
+                                onValueChange = { baseUrl = it; savedToast = false },
+                                modifier = Modifier.fillMaxWidth().testTag("settings_base_url"),
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                label = { Text(stringResource(CoreR.string.field_base_url)) },
+                            )
+                            OutlinedTextField(
+                                value = model,
+                                onValueChange = { model = it; savedToast = false },
+                                modifier = Modifier.fillMaxWidth().testTag("settings_model"),
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                label = { Text(stringResource(CoreR.string.field_model)) },
+                            )
+
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { showFallbacks = !showFallbacks }
+                                    .padding(vertical = 4.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    stringResource(CoreR.string.api_fallback_models_toggle, modelProfiles.size),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Icon(
+                                    if (showFallbacks) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+
+                            AnimatedVisibility(visible = showFallbacks) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    modelProfiles.forEach { profile ->
+                                        val isActive = profile.baseUrl == ai.baseUrl && profile.model == ai.model
+                                        ModelProfileCard(
+                                            profile = profile,
+                                            isActive = isActive,
+                                            onActivate = { viewModel.activateModelProfile(profile.id) },
+                                            onToggleFallback = { viewModel.toggleProfileFallback(profile) },
+                                            onDelete = { viewModel.deleteModelProfile(profile.id) },
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = { showAddModelDialog = true },
+                                        shape = CircleShape,
+                                        modifier = Modifier.testTag("add_extra_model_button"),
+                                    ) {
+                                        Icon(Icons.Default.Add, contentDescription = null)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(stringResource(CoreR.string.model_add))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. TOKEN CONTROL SECTION
+            SectionCard(title = stringResource(CoreR.string.token_section_title)) {
+                TokenControlCard(
+                    usage = tokenUsage,
+                    onSelectBudget = viewModel::setTokenBudget,
+                    onReset = viewModel::resetTokenUsage,
+                )
+            }
+
+            // 3. LANGUAGE & SYSTEM TOGGLES (No Theme / Dark Mode clutter)
+            SectionCard(title = stringResource(CoreR.string.settings_general_title)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        stringResource(CoreR.string.settings_language),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    ChipRow(AppLanguage.entries, s.language, { it.label() }, viewModel::setLanguage)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    ToggleRow(
+                        label = stringResource(CoreR.string.toggle_agent_tools),
+                        checked = s.agentToolsEnabled,
+                        onCheckedChange = viewModel::setAgentToolsEnabled,
+                    )
+                    ToggleRow(
+                        label = stringResource(CoreR.string.toggle_web_fallback),
+                        checked = s.webSearchFallbackEnabled,
+                        onCheckedChange = viewModel::setWebSearchFallbackEnabled,
+                    )
+                    ToggleRow(
+                        label = stringResource(CoreR.string.toggle_stream_animations),
+                        checked = s.streamAnimationsEnabled,
+                        onCheckedChange = viewModel::setStreamAnimationsEnabled,
                     )
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
-
-            when (activeTab) {
-                SettingsTab.GENERAL -> {
-                    Section(stringResource(CoreR.string.settings_theme)) {
-                        ChipRow(ThemeStyle.entries, s.themeStyle, { it.label() }, viewModel::setThemeStyle)
-                    }
-                    Section(stringResource(CoreR.string.settings_dark)) {
-                        ChipRow(DarkMode.entries, s.darkMode, { it.label() }, viewModel::setDarkMode)
-                    }
-                    Section(stringResource(CoreR.string.settings_language)) {
-                        ChipRow(AppLanguage.entries, s.language, { it.label() }, viewModel::setLanguage)
-                    }
-                    Section(stringResource(CoreR.string.settings_agent)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ToggleRow(
-                                label = stringResource(CoreR.string.toggle_agent_tools),
-                                checked = s.agentToolsEnabled,
-                                onCheckedChange = viewModel::setAgentToolsEnabled,
-                            )
-                            ToggleRow(
-                                label = stringResource(CoreR.string.toggle_web_fallback),
-                                checked = s.webSearchFallbackEnabled,
-                                onCheckedChange = viewModel::setWebSearchFallbackEnabled,
-                            )
-                            ToggleRow(
-                                label = stringResource(CoreR.string.toggle_stream_animations),
-                                checked = s.streamAnimationsEnabled,
-                                onCheckedChange = viewModel::setStreamAnimationsEnabled,
-                            )
-                        }
-                    }
-                    Section(stringResource(CoreR.string.settings_memory)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(
-                                    value = newMemory,
-                                    onValueChange = { newMemory = it },
-                                    modifier = Modifier.weight(1f),
-                                    singleLine = true,
-                                    label = { Text(stringResource(CoreR.string.memory_hint)) },
-                                )
-                                IconButton(
-                                    onClick = {
-                                        viewModel.addMemory(newMemory)
-                                        newMemory = ""
-                                    },
-                                    enabled = newMemory.isNotBlank(),
-                                ) {
-                                    Icon(Icons.Default.Add, contentDescription = stringResource(CoreR.string.memory_add))
-                                }
-                            }
-                            if (memories.isEmpty()) {
-                                Text(
-                                    stringResource(CoreR.string.memory_empty),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            } else {
-                                memories.forEach { fact ->
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Row(
-                                            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(fact.fact, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                                            IconButton(onClick = { viewModel.deleteMemory(fact.id) }) {
-                                                Icon(Icons.Default.Delete, contentDescription = stringResource(CoreR.string.delete))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                SettingsTab.AI_MODELS -> {
-                    Section(stringResource(CoreR.string.settings_presets)) {
-                        Row(
-                            Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Presets.forEach { p ->
-                                AssistChip(
-                                    onClick = {
-                                        baseUrl = p.baseUrl
-                                        model = p.model
-                                        saved = false
-                                    },
-                                    label = { Text(p.label) },
-                                )
-                            }
-                        }
-                    }
-
-                    Section(stringResource(CoreR.string.settings_ai)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                baseUrl,
-                                { baseUrl = it; saved = false },
-                                Modifier.fillMaxWidth().testTag("settings_base_url"),
-                                singleLine = true,
-                                label = { Text(stringResource(CoreR.string.field_base_url)) },
-                            )
-                            OutlinedTextField(
-                                model,
-                                { model = it; saved = false },
-                                Modifier.fillMaxWidth().testTag("settings_model"),
-                                singleLine = true,
-                                label = { Text(stringResource(CoreR.string.field_model)) },
-                            )
-                            OutlinedTextField(
-                                apiKey,
-                                { apiKey = it; saved = false },
-                                Modifier.fillMaxWidth().testTag("settings_api_key"),
-                                singleLine = true,
-                                label = { Text(stringResource(CoreR.string.field_api_key)) },
-                                visualTransformation = PasswordVisualTransformation(),
-                            )
-                            val canDetect = baseUrl.isNotBlank() &&
-                                (apiKey.isNotBlank() || uz.assistent.domain.model.VoiceConfig.isLocalUrl(baseUrl))
-                            ProviderCapabilitiesCard(
-                                capabilities = capabilities,
-                                isConfigured = canDetect,
-                                onDetect = { viewModel.detectCapabilities(baseUrl, model, apiKey) },
-                                onOpenPicker = { showModelPickerDialog = true },
-                            )
-                        }
-                    }
-
-                    Section(stringResource(CoreR.string.settings_extra_models)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (modelProfiles.isEmpty()) {
-                                Text(
-                                    stringResource(CoreR.string.extra_models_empty),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            } else {
-                                modelProfiles.forEach { profile ->
-                                    val isActive = profile.baseUrl == ai.baseUrl && profile.model == ai.model
-                                    ModelProfileCard(
-                                        profile = profile,
-                                        isActive = isActive,
-                                        onActivate = { viewModel.activateModelProfile(profile.id) },
-                                        onToggleFallback = { viewModel.toggleProfileFallback(profile) },
-                                        onDelete = { viewModel.deleteModelProfile(profile.id) },
-                                    )
-                                }
-                            }
-                            OutlinedButton(
-                                onClick = { showAddModelDialog = true },
-                                modifier = Modifier.testTag("add_extra_model_button"),
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = null)
-                                Spacer(Modifier.widthIn(min = 6.dp))
-                                Text(stringResource(CoreR.string.model_add))
-                            }
-                        }
-                    }
-
-                    Section(stringResource(CoreR.string.settings_search)) {
+            // 4. AI MEMORY SECTION
+            SectionCard(title = stringResource(CoreR.string.settings_memory)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         OutlinedTextField(
-                            tavily,
-                            { tavily = it; saved = false },
-                            Modifier.fillMaxWidth().testTag("settings_tavily_key"),
+                            value = newMemory,
+                            onValueChange = { newMemory = it },
+                            modifier = Modifier.weight(1f),
                             singleLine = true,
-                            label = { Text(stringResource(CoreR.string.field_tavily)) },
-                            visualTransformation = PasswordVisualTransformation(),
+                            shape = RoundedCornerShape(14.dp),
+                            label = { Text(stringResource(CoreR.string.memory_hint)) },
                         )
-                    }
-                }
-
-                SettingsTab.VOICE_MEDIA -> {
-                    Section(stringResource(CoreR.string.settings_voice)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                VoicePresets.forEach { vp ->
-                                    val presetSelected = when (vp.type) {
-                                        TtsProviderType.AUTO -> voiceProvider == TtsProviderType.AUTO
-                                        TtsProviderType.SYSTEM -> voiceProvider == TtsProviderType.SYSTEM
-                                        else -> voiceProvider == vp.type && voiceUrl.contains(vp.baseUrl.take(18))
-                                    }
-                                    val chipLabel = vp.labelRes?.let { stringResource(it) } ?: vp.label
-                                    FilterChip(
-                                        selected = presetSelected,
-                                        onClick = {
-                                            voiceProvider = vp.type
-                                            voiceUrl = vp.baseUrl
-                                            if (vp.voiceId.isNotEmpty()) voiceId = vp.voiceId
-                                            if (vp.modelId.isNotEmpty()) voiceModel = vp.modelId
-                                            saved = false
-                                        },
-                                        label = { Text(chipLabel) },
-                                    )
-                                }
-                            }
-                            if (voiceProvider == TtsProviderType.AUTO) {
-                                Text(
-                                    stringResource(CoreR.string.voice_auto_hint),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            } else if (voiceProvider != TtsProviderType.SYSTEM) {
-                                OutlinedTextField(
-                                    voiceUrl,
-                                    { voiceUrl = it; saved = false },
-                                    Modifier.fillMaxWidth(),
-                                    singleLine = true,
-                                    label = { Text(stringResource(CoreR.string.field_voice_url)) },
-                                )
-                                OutlinedTextField(
-                                    voiceKey,
-                                    { voiceKey = it; saved = false },
-                                    Modifier.fillMaxWidth(),
-                                    singleLine = true,
-                                    label = { Text(stringResource(CoreR.string.field_voice_key)) },
-                                    visualTransformation = PasswordVisualTransformation(),
-                                )
-                                OutlinedTextField(
-                                    voiceId,
-                                    { voiceId = it; saved = false },
-                                    Modifier.fillMaxWidth(),
-                                    singleLine = true,
-                                    label = { Text(stringResource(CoreR.string.field_voice_id)) },
-                                )
-                                OutlinedTextField(
-                                    voiceModel,
-                                    { voiceModel = it; saved = false },
-                                    Modifier.fillMaxWidth(),
-                                    singleLine = true,
-                                    label = { Text(stringResource(CoreR.string.field_voice_model)) },
-                                )
-                            }
+                        IconButton(
+                            onClick = {
+                                viewModel.addMemory(newMemory)
+                                newMemory = ""
+                            },
+                            enabled = newMemory.isNotBlank(),
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = stringResource(CoreR.string.memory_add))
                         }
                     }
-
-                    Section(stringResource(CoreR.string.settings_stt)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    if (memories.isEmpty()) {
+                        Text(
+                            stringResource(CoreR.string.memory_empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        memories.forEach { fact ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
-                                listOf(
-                                    SttMode.AUTO to CoreR.string.stt_mode_auto,
-                                    SttMode.CLOUD_WHISPER to CoreR.string.stt_mode_cloud,
-                                    SttMode.SYSTEM to CoreR.string.stt_mode_system,
-                                ).forEach { (modeItem, labelRes) ->
-                                    FilterChip(
-                                        selected = sttMode == modeItem,
-                                        onClick = {
-                                            sttMode = modeItem
-                                            saved = false
-                                        },
-                                        label = { Text(stringResource(labelRes)) },
-                                        modifier = Modifier.testTag("stt_mode_${modeItem.name.lowercase()}"),
-                                    )
-                                }
-                            }
-                            if (sttMode == SttMode.AUTO) {
-                                Text(
-                                    stringResource(CoreR.string.stt_auto_hint),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            if (sttMode != SttMode.SYSTEM) {
                                 Row(
-                                    Modifier.horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    SttPresets.forEach { sp ->
-                                        AssistChip(
-                                            onClick = {
-                                                sttMode = SttMode.CLOUD_WHISPER
-                                                sttUrl = sp.baseUrl
-                                                sttModel = sp.model
-                                                saved = false
-                                            },
-                                            label = { Text(sp.label) },
+                                    Text(
+                                        fact.fact,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    IconButton(onClick = { viewModel.deleteMemory(fact.id) }) {
+                                        Icon(
+                                            Icons.Default.Delete,
+                                            contentDescription = stringResource(CoreR.string.delete),
                                         )
                                     }
                                 }
-                                OutlinedTextField(
-                                    sttUrl,
-                                    { sttUrl = it; saved = false },
-                                    Modifier.fillMaxWidth().testTag("settings_stt_url"),
-                                    singleLine = true,
-                                    label = { Text(stringResource(CoreR.string.field_stt_url)) },
-                                )
-                                OutlinedTextField(
-                                    sttKey,
-                                    { sttKey = it; saved = false },
-                                    Modifier.fillMaxWidth().testTag("settings_stt_key"),
-                                    singleLine = true,
-                                    label = { Text(stringResource(CoreR.string.field_stt_key)) },
-                                    visualTransformation = PasswordVisualTransformation(),
-                                )
-                                OutlinedTextField(
-                                    sttModel,
-                                    { sttModel = it; saved = false },
-                                    Modifier.fillMaxWidth().testTag("settings_stt_model"),
-                                    singleLine = true,
-                                    label = { Text(stringResource(CoreR.string.field_stt_model)) },
-                                )
-                                OutlinedTextField(
-                                    sttLang,
-                                    { sttLang = it; saved = false },
-                                    Modifier.fillMaxWidth().testTag("settings_stt_lang"),
-                                    singleLine = true,
-                                    label = { Text(stringResource(CoreR.string.field_stt_lang)) },
-                                )
                             }
-                        }
-                    }
-
-                    Section(stringResource(CoreR.string.settings_image_gen)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                stringResource(CoreR.string.img_auto_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Row(
-                                Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                ImagePresets.forEach { ip ->
-                                    AssistChip(
-                                        onClick = {
-                                            imgUrl = ip.baseUrl
-                                            imgModel = ip.model
-                                            saved = false
-                                        },
-                                        label = { Text(ip.label) },
-                                    )
-                                }
-                            }
-                            OutlinedTextField(
-                                imgUrl,
-                                { imgUrl = it; saved = false },
-                                Modifier.fillMaxWidth().testTag("settings_img_url"),
-                                singleLine = true,
-                                label = { Text(stringResource(CoreR.string.field_img_url)) },
-                            )
-                            OutlinedTextField(
-                                imgKey,
-                                { imgKey = it; saved = false },
-                                Modifier.fillMaxWidth().testTag("settings_img_key"),
-                                singleLine = true,
-                                label = { Text(stringResource(CoreR.string.field_img_key)) },
-                                visualTransformation = PasswordVisualTransformation(),
-                            )
-                            OutlinedTextField(
-                                imgModel,
-                                { imgModel = it; saved = false },
-                                Modifier.fillMaxWidth().testTag("settings_img_model"),
-                                singleLine = true,
-                                label = { Text(stringResource(CoreR.string.field_img_model)) },
-                            )
-                            OutlinedTextField(
-                                imgSize,
-                                { imgSize = it; saved = false },
-                                Modifier.fillMaxWidth().testTag("settings_img_size"),
-                                singleLine = true,
-                                label = { Text(stringResource(CoreR.string.field_img_size)) },
-                            )
-                        }
-                    }
-                }
-
-                SettingsTab.GITHUB -> {
-                    Section(stringResource(CoreR.string.settings_github)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                ghUser,
-                                { ghUser = it; saved = false },
-                                Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                label = { Text(stringResource(CoreR.string.field_github_user)) },
-                            )
-                            OutlinedTextField(
-                                ghToken,
-                                { ghToken = it; saved = false },
-                                Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                label = { Text(stringResource(CoreR.string.field_github_token)) },
-                                visualTransformation = PasswordVisualTransformation(),
-                            )
                         }
                     }
                 }
             }
 
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(36.dp))
         }
     }
 
@@ -663,16 +526,210 @@ fun SettingsScreen(
     if (showModelPickerDialog) {
         DiscoveredModelPickerDialog(
             models = capabilities.models,
-            currentModel = model,
+            currentModel = ai.model.ifBlank { model },
             onSelect = { picked ->
                 model = picked.id
-                saved = false
+                savedToast = false
                 showModelPickerDialog = false
-                viewModel.detectCapabilities(baseUrl, picked.id, apiKey)
+                viewModel.selectModel(picked.id)
             },
             onDismiss = { showModelPickerDialog = false },
         )
     }
+}
+
+@Composable
+private fun TokenControlCard(
+    usage: TokenUsageStats,
+    onSelectBudget: (Long) -> Unit,
+    onReset: () -> Unit,
+) {
+    val formatter = remember { NumberFormat.getIntegerInstance(Locale.US) }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .testTag("token_control_card"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column {
+                Text(
+                    stringResource(CoreR.string.token_total_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    formatter.format(usage.totalTokens),
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.testTag("token_total_value"),
+                )
+            }
+            if (usage.tokenBudget > 0L) {
+                val pct = ((usage.totalTokens.toFloat() / usage.tokenBudget.toFloat()) * 100f).toInt().coerceAtMost(999)
+                Surface(
+                    shape = CircleShape,
+                    color = if (usage.isBudgetExceeded) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                ) {
+                    Text(
+                        "$pct% / ${formatCompactTokens(usage.tokenBudget)}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                        color = if (usage.isBudgetExceeded) {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+            }
+        }
+
+        if (usage.tokenBudget > 0L) {
+            val progress = (usage.totalTokens.toFloat() / usage.tokenBudget.toFloat()).coerceIn(0f, 1f)
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(7.dp)
+                    .clip(CircleShape),
+                color = if (usage.isBudgetExceeded) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            )
+            if (usage.isBudgetExceeded) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        stringResource(CoreR.string.token_budget_exceeded),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        }
+
+        // 2x2 Stat Breakdown Grid
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TokenStatBox(
+                label = stringResource(CoreR.string.token_prompt_label),
+                value = formatter.format(usage.promptTokens),
+                modifier = Modifier.weight(1f),
+            )
+            TokenStatBox(
+                label = stringResource(CoreR.string.token_completion_label),
+                value = formatter.format(usage.completionTokens),
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TokenStatBox(
+                label = stringResource(CoreR.string.token_requests_label),
+                value = formatter.format(usage.requestCount),
+                modifier = Modifier.weight(1f),
+            )
+            TokenStatBox(
+                label = stringResource(CoreR.string.token_last_label),
+                value = formatter.format(usage.lastTotalTokens),
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        // Budget Limit Selector Chips
+        Text(
+            stringResource(CoreR.string.token_budget_label),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val chipColors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+            )
+            BudgetOptions.forEach { (limit, labelRes) ->
+                val text = if (labelRes != null) stringResource(labelRes) else formatCompactTokens(limit)
+                FilterChip(
+                    selected = usage.tokenBudget == limit,
+                    onClick = { onSelectBudget(limit) },
+                    colors = chipColors,
+                    label = { Text(text) },
+                    modifier = Modifier.testTag("token_budget_$limit"),
+                )
+            }
+        }
+
+        OutlinedButton(
+            onClick = onReset,
+            enabled = usage.totalTokens > 0L || usage.requestCount > 0L,
+            shape = CircleShape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("reset_tokens_button"),
+        ) {
+            Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(CoreR.string.token_reset_button))
+        }
+    }
+}
+
+@Composable
+private fun TokenStatBox(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier,
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                value,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+internal fun formatCompactTokens(tokens: Long): String = when {
+    tokens >= 1_000_000L -> String.format(Locale.US, "%.1fM", tokens / 1_000_000f)
+    tokens >= 1_000L -> String.format(Locale.US, "%.1fK", tokens / 1_000f)
+    else -> tokens.toString()
 }
 
 @Composable
@@ -685,14 +742,10 @@ private fun ModelProfileCard(
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = if (isActive) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        },
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(
             1.dp,
-            if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+            if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
         ),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -713,7 +766,7 @@ private fun ModelProfileCard(
                     )
                     Text(
                         profile.model,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -771,12 +824,13 @@ private fun AddModelProfileDialog(
     onSave: (name: String, baseUrl: String, model: String, apiKey: String, isFallback: Boolean) -> Unit,
 ) {
     var name by remember { mutableStateOf("") }
-    var baseUrl by remember { mutableStateOf(Presets.first().baseUrl) }
-    var model by remember { mutableStateOf(Presets.first().model) }
+    var baseUrl by remember { mutableStateOf(QuickPresets.first().baseUrl) }
+    var model by remember { mutableStateOf(QuickPresets.first().model) }
     var apiKey by remember { mutableStateOf("") }
     var isFallback by remember { mutableStateOf(true) }
 
     AlertDialog(
+        containerColor = MaterialTheme.colorScheme.surface,
         onDismissRequest = onDismiss,
         title = { Text(stringResource(CoreR.string.model_add)) },
         text = {
@@ -788,7 +842,7 @@ private fun AddModelProfileDialog(
                     Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Presets.forEach { p ->
+                    QuickPresets.forEach { p ->
                         AssistChip(
                             onClick = {
                                 if (name.isBlank()) name = p.label
@@ -863,27 +917,33 @@ private fun ToggleRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(end = 12.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
+        )
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
 @Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
+private fun SectionCard(title: String, content: @Composable () -> Unit) {
     Spacer(Modifier.height(16.dp))
     Text(
         title,
         style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onBackground,
         modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
     )
     Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Box(Modifier.padding(14.dp)) {
+        Box(Modifier.padding(16.dp)) {
             content()
         }
     }
@@ -896,30 +956,24 @@ private fun <T> ChipRow(
     label: @Composable (T) -> String,
     onSelect: (T) -> Unit,
 ) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val chipColors = FilterChipDefaults.filterChipColors(
+        selectedContainerColor = MaterialTheme.colorScheme.primary,
+        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+    )
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         items.forEach { item ->
-            FilterChip(selected = item == selected, onClick = { onSelect(item) }, label = { Text(label(item)) })
+            FilterChip(
+                selected = item == selected,
+                onClick = { onSelect(item) },
+                colors = chipColors,
+                label = { Text(label(item)) },
+            )
         }
     }
 }
-
-@Composable
-private fun ThemeStyle.label() = stringResource(
-    when (this) {
-        ThemeStyle.TEAL -> CoreR.string.theme_teal
-        ThemeStyle.MONO -> CoreR.string.theme_mono
-        ThemeStyle.DYNAMIC -> CoreR.string.theme_dynamic
-    },
-)
-
-@Composable
-private fun DarkMode.label() = stringResource(
-    when (this) {
-        DarkMode.SYSTEM -> CoreR.string.dark_system
-        DarkMode.LIGHT -> CoreR.string.dark_light
-        DarkMode.DARK -> CoreR.string.dark_dark
-    },
-)
 
 @Composable
 private fun AppLanguage.label() = stringResource(

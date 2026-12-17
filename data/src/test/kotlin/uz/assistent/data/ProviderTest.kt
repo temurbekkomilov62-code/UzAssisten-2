@@ -269,6 +269,69 @@ class ProviderTest {
         assertEquals("hisobot.pdf", call.arguments["filename"])
     }
 
+    @Test
+    fun detectsProviderByKeyPrefixAndInspectsName() {
+        val or = uz.assistent.data.ai.HttpProviderInspector.detectProviderByKey("sk-or-v1-abc123")
+        assertEquals("OpenRouter", or?.name)
+        assertEquals("https://openrouter.ai/api/v1", or?.baseUrl)
+
+        val gemini = uz.assistent.data.ai.HttpProviderInspector.detectProviderByKey("AIzaSyDummyKey12345")
+        assertEquals("Google Gemini", gemini?.name)
+
+        val groq = uz.assistent.data.ai.HttpProviderInspector.detectProviderByKey("gsk_abcdef123456")
+        assertEquals("Groq", groq?.name)
+
+        val pplx = uz.assistent.data.ai.HttpProviderInspector.detectProviderByKey("pplx-123456")
+        assertEquals("Perplexity", pplx?.name)
+
+        val xai = uz.assistent.data.ai.HttpProviderInspector.detectProviderByKey("xai-123456")
+        assertEquals("xAI Grok", xai?.name)
+
+        val openai = uz.assistent.data.ai.HttpProviderInspector.detectProviderByKey("sk-proj-123456")
+        assertEquals("OpenAI", openai?.name)
+
+        assertEquals(null, uz.assistent.data.ai.HttpProviderInspector.detectProviderByKey("unknown-token"))
+    }
+
+    @Test
+    fun tracksExactAndFallbackTokenUsage() = runBlocking {
+        // 1. Streaming SSE with explicit usage chunk
+        val sseBody = "data: {\"choices\":[{\"delta\":{\"content\":\"Salom\"}}]}\n\n" +
+            "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":120,\"completion_tokens\":35}}\n\n" +
+            "data: [DONE]\n\n"
+        server.enqueue(MockResponse().setBody(sseBody))
+
+        var recordedPrompt = 0L
+        var recordedCompletion = 0L
+        val trackedProvider = OpenAiCompatProvider(
+            config = AiConfig(baseUrl = server.url("/v1").toString(), apiKey = "k", model = "m"),
+            client = OkHttpClient(),
+            onUsage = { p, c ->
+                recordedPrompt = p
+                recordedCompletion = c
+            },
+        )
+        trackedProvider.stream(msgs).toList()
+        assertEquals(120L, recordedPrompt)
+        assertEquals(35L, recordedCompletion)
+
+        // 2. Non-streaming complete() without usage falls back to character estimation (> 0)
+        server.enqueue(MockResponse().setBody("""{"choices":[{"message":{"content":"Qisqa javob"}}]}"""))
+        var fallbackPrompt = 0L
+        var fallbackCompletion = 0L
+        val fallbackProvider = OpenAiCompatProvider(
+            config = AiConfig(baseUrl = server.url("/v1").toString(), apiKey = "k", model = "m"),
+            client = OkHttpClient(),
+            onUsage = { p, c ->
+                fallbackPrompt = p
+                fallbackCompletion = c
+            },
+        )
+        assertEquals("Qisqa javob", fallbackProvider.complete(msgs))
+        assertTrue(fallbackPrompt > 0L)
+        assertTrue(fallbackCompletion > 0L)
+    }
+
     private fun fakeConfig(
         ai: AiConfig = AiConfig(),
         voice: uz.assistent.domain.model.VoiceConfig = uz.assistent.domain.model.VoiceConfig(),

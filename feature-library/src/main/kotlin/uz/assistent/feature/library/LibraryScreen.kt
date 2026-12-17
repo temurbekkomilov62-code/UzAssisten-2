@@ -12,25 +12,27 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,13 +47,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,28 +62,20 @@ import uz.assistent.domain.model.Conversation
 fun LibraryScreen(
     onOpen: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenMenu: () -> Unit = {},
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
     val items by viewModel.items.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     var renaming by remember { mutableStateOf<Conversation?>(null) }
-    val primaryGlow = MaterialTheme.colorScheme.primary
+
+    val pinnedItems = remember(items) { items.filter { it.pinned } }
+    val recentItems = remember(items) { items.filterNot { it.pinned } }
 
     Box(
         modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .drawBehind {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(primaryGlow.copy(alpha = 0.10f), Color.Transparent),
-                        center = Offset(size.width * 0.18f, size.height * 0.08f),
-                        radius = size.maxDimension * 0.40f,
-                    ),
-                    radius = size.maxDimension * 0.40f,
-                    center = Offset(size.width * 0.18f, size.height * 0.08f),
-                )
-            }
             .statusBarsPadding()
             .navigationBarsPadding(),
         contentAlignment = Alignment.TopCenter,
@@ -96,15 +86,27 @@ fun LibraryScreen(
                 .fillMaxSize()
                 .padding(horizontal = 20.dp),
         ) {
-            Text(
-                stringResource(CoreR.string.nav_library),
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(top = 14.dp),
-            )
-            Spacer(Modifier.height(12.dp))
+            Row(
+                Modifier.padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onOpenMenu) {
+                    Icon(
+                        Icons.Default.Menu,
+                        contentDescription = stringResource(CoreR.string.home_open_menu),
+                        tint = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+                Text(
+                    stringResource(CoreR.string.nav_library),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
 
-            // Single-Piece Capsule Search Bar
+            // Clean Perplexity/ChatGPT Search Pill
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -123,7 +125,7 @@ fun LibraryScreen(
                     Icon(
                         Icons.Default.Search,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
                     )
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
@@ -169,24 +171,15 @@ fun LibraryScreen(
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.padding(24.dp),
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-                            modifier = Modifier.size(64.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Default.ChatBubbleOutline,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(28.dp),
-                                )
-                            }
-                        }
+                        Icon(
+                            Icons.Default.ChatBubbleOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(34.dp),
+                        )
                         Text(
                             stringResource(CoreR.string.library_empty),
                             style = MaterialTheme.typography.titleMedium,
@@ -197,17 +190,55 @@ fun LibraryScreen(
                 }
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(top = 14.dp, bottom = 112.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(top = 14.dp, bottom = 28.dp),
                 ) {
-                    items(items, key = { it.id }) { c ->
-                        ConversationRow(
-                            c,
-                            onClick = { onOpen(c.id) },
-                            onRename = { renaming = c },
-                            onPin = { viewModel.setPinned(c.id, !c.pinned) },
-                            onDelete = { viewModel.delete(c.id) },
-                        )
+                    if (pinnedItems.isNotEmpty()) {
+                        item(key = "hdr_pinned") {
+                            Text(
+                                stringResource(CoreR.string.library_pinned),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 8.dp),
+                            )
+                        }
+                        itemsIndexed(pinnedItems, key = { _, c -> c.id }) { idx, c ->
+                            if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            ConversationRow(
+                                c = c,
+                                onClick = { onOpen(c.id) },
+                                onRename = { renaming = c },
+                                onPin = { viewModel.setPinned(c.id, !c.pinned) },
+                                onDelete = { viewModel.delete(c.id) },
+                            )
+                        }
+                        if (recentItems.isNotEmpty()) {
+                            item(key = "hdr_spacer") { Spacer(Modifier.height(14.dp)) }
+                        }
+                    }
+
+                    if (recentItems.isNotEmpty()) {
+                        if (pinnedItems.isNotEmpty()) {
+                            item(key = "hdr_recent") {
+                                Text(
+                                    stringResource(CoreR.string.library_recent),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                )
+                            }
+                        }
+                        itemsIndexed(recentItems, key = { _, c -> c.id }) { idx, c ->
+                            if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            ConversationRow(
+                                c = c,
+                                onClick = { onOpen(c.id) },
+                                onRename = { renaming = c },
+                                onPin = { viewModel.setPinned(c.id, !c.pinned) },
+                                onDelete = { viewModel.delete(c.id) },
+                            )
+                        }
                     }
                 }
             }
@@ -217,6 +248,7 @@ fun LibraryScreen(
     renaming?.let { c ->
         var text by remember(c.id) { mutableStateOf(c.title) }
         AlertDialog(
+            containerColor = MaterialTheme.colorScheme.surface,
             onDismissRequest = { renaming = null },
             title = { Text(stringResource(CoreR.string.rename)) },
             text = { OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true) },
@@ -242,71 +274,50 @@ private fun ConversationRow(
     onDelete: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(
-            1.dp,
-            if (c.pinned) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant,
-        ),
-        modifier = Modifier
+    Row(
+        Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick),
+            .heightIn(min = 56.dp)
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            Modifier.padding(start = 14.dp, end = 6.dp, top = 11.dp, bottom = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = if (c.pinned) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                },
-                modifier = Modifier.size(38.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        if (c.pinned) Icons.Default.PushPin else Icons.Default.ChatBubbleOutline,
-                        contentDescription = null,
-                        tint = if (c.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
+        Icon(
+            if (c.pinned) Icons.Default.PushPin else Icons.Default.ChatBubbleOutline,
+            contentDescription = null,
+            tint = if (c.pinned) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            c.title,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Box {
+            IconButton(onClick = { menu = true }) {
+                Icon(
+                    Icons.Default.MoreVert,
+                    contentDescription = stringResource(CoreR.string.more),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            Text(
-                c.title,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Box {
-                IconButton(onClick = { menu = true }) {
-                    Icon(
-                        Icons.Default.MoreVert,
-                        contentDescription = stringResource(CoreR.string.more),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(if (c.pinned) CoreR.string.unpin else CoreR.string.pin)) },
-                        onClick = { menu = false; onPin() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(CoreR.string.rename)) },
-                        onClick = { menu = false; onRename() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(CoreR.string.delete)) },
-                        onClick = { menu = false; onDelete() },
-                    )
-                }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(if (c.pinned) CoreR.string.unpin else CoreR.string.pin)) },
+                    onClick = { menu = false; onPin() },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(CoreR.string.rename)) },
+                    onClick = { menu = false; onRename() },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(CoreR.string.delete)) },
+                    onClick = { menu = false; onDelete() },
+                )
             }
         }
     }

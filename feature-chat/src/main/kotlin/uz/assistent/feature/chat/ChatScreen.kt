@@ -40,6 +40,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DataUsage
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GraphicEq
@@ -110,6 +111,9 @@ fun ChatScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val activeModel by viewModel.activeModel.collectAsStateWithLifecycle()
     val modelProfiles by viewModel.modelProfiles.collectAsStateWithLifecycle()
+    val capabilities by viewModel.capabilities.collectAsStateWithLifecycle()
+    val tokenUsage by viewModel.tokenUsage.collectAsStateWithLifecycle()
+    val sessionTokens by viewModel.sessionTokens.collectAsStateWithLifecycle()
     val isCloudSttAvailable by viewModel.isCloudSttAvailable.collectAsStateWithLifecycle()
     val isTranscribing by viewModel.isTranscribing.collectAsStateWithLifecycle()
     var input by rememberSaveable { mutableStateOf("") }
@@ -119,6 +123,7 @@ fun ChatScreen(
     var speakingMessageId by remember { mutableStateOf<Long?>(null) }
     var showModelSheet by remember { mutableStateOf(false) }
     var showModeSheet by remember { mutableStateOf(false) }
+    var showTokenSheet by remember { mutableStateOf(false) }
     var showExportMenu by remember { mutableStateOf(false) }
     var isRecordingVoice by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -250,7 +255,7 @@ fun ChatScreen(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .height(34.dp)
-                    .widthIn(max = 152.dp)
+                    .widthIn(max = 128.dp)
                     .padding(end = 4.dp)
                     .clip(CircleShape)
                     .testTag("chat_model_switcher")
@@ -262,7 +267,7 @@ fun ChatScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        activeModel.model.ifBlank { stringResource(CoreR.string.model_switch_title) },
+                        activeModel.model.substringAfterLast('/').ifBlank { stringResource(CoreR.string.model_switch_title) },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
@@ -273,6 +278,41 @@ fun ChatScreen(
                         contentDescription = stringResource(CoreR.string.model_switch_title),
                         modifier = Modifier.size(14.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Surface(
+                shape = CircleShape,
+                color = if (tokenUsage.isBudgetExceeded) {
+                    MaterialTheme.colorScheme.errorContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .height(34.dp)
+                    .padding(end = 2.dp)
+                    .clip(CircleShape)
+                    .testTag("chat_token_pill")
+                    .clickable { showTokenSheet = true },
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Icon(
+                        Icons.Default.DataUsage,
+                        contentDescription = stringResource(CoreR.string.token_section_title),
+                        modifier = Modifier.size(13.dp),
+                        tint = if (tokenUsage.isBudgetExceeded) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        formatChatTokens(if (sessionTokens > 0L) sessionTokens else tokenUsage.totalTokens),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                        color = if (tokenUsage.isBudgetExceeded) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
                     )
                 }
             }
@@ -659,9 +699,14 @@ fun ChatScreen(
     if (showModelSheet) {
         ModelSwitcherSheet(
             modelProfiles = modelProfiles,
+            discoveredModels = capabilities.models,
             activeModel = activeModel,
             onSelectProfile = {
                 viewModel.selectModelProfile(it)
+                showModelSheet = false
+            },
+            onSelectDiscoveredModel = {
+                viewModel.selectDiscoveredModel(it)
                 showModelSheet = false
             },
             onOpenSettings = {
@@ -669,6 +714,18 @@ fun ChatScreen(
                 onOpenSettings()
             },
             onDismiss = { showModelSheet = false },
+        )
+    }
+
+    if (showTokenSheet) {
+        TokenUsageSheet(
+            usage = tokenUsage,
+            sessionTokens = sessionTokens,
+            onOpenSettings = {
+                showTokenSheet = false
+                onOpenSettings()
+            },
+            onDismiss = { showTokenSheet = false },
         )
     }
 
@@ -681,4 +738,10 @@ fun ChatScreen(
             onDismiss = { showModeSheet = false },
         )
     }
+}
+
+private fun formatChatTokens(tokens: Long): String = when {
+    tokens >= 1_000_000L -> String.format(java.util.Locale.US, "%.1fM", tokens / 1_000_000f)
+    tokens >= 1_000L -> String.format(java.util.Locale.US, "%.1fK", tokens / 1_000f)
+    else -> tokens.toString()
 }

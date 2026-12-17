@@ -2,7 +2,11 @@ package uz.assistent.data.chat
 
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import uz.assistent.data.ai.FallbackAiProvider
 import uz.assistent.data.ai.OpenAiCompatProvider
@@ -22,6 +26,8 @@ class PipelineFactoryImpl @Inject constructor(
     private val tools: AgentToolRegistry,
     private val client: OkHttpClient,
 ) : PipelineFactory {
+    private val usageScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override suspend fun create(): AskPipeline? {
         val primary = config.ai.value
         val fallbacks = config.modelProfiles.value
@@ -35,10 +41,16 @@ class PipelineFactoryImpl @Inject constructor(
         }
         if (chainConfigs.isEmpty()) return null
 
+        val recordUsage: (Long, Long) -> Unit = { promptTok, completionTok ->
+            usageScope.launch {
+                settings.recordTokenUsage(promptTok, completionTok)
+            }
+        }
+
         val aiProvider: AiProvider = if (chainConfigs.size == 1) {
-            OpenAiCompatProvider(chainConfigs.first(), client)
+            OpenAiCompatProvider(chainConfigs.first(), client, onUsage = recordUsage)
         } else {
-            FallbackAiProvider(chainConfigs.map { OpenAiCompatProvider(it, client) })
+            FallbackAiProvider(chainConfigs.map { OpenAiCompatProvider(it, client, onUsage = recordUsage) })
         }
 
         val appSettings = settings.settings.first()

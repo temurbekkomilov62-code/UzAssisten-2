@@ -29,6 +29,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
@@ -37,13 +39,14 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.OpenInFull
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -72,6 +75,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import java.io.File
+import java.text.NumberFormat
+import java.util.Locale
 import uz.assistent.core.R as CoreR
 import uz.assistent.core.ui.AttachmentReader
 import uz.assistent.core.ui.CanvasArtifact
@@ -81,11 +86,13 @@ import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
 import uz.assistent.domain.model.AiConfig
 import uz.assistent.domain.model.Attachment
 import uz.assistent.domain.model.AttachmentKind
+import uz.assistent.domain.model.DiscoveredModel
 import uz.assistent.domain.model.Focus
 import uz.assistent.domain.model.ModelProfile
 import uz.assistent.domain.model.SearchMode
 import uz.assistent.domain.model.Source
 import uz.assistent.domain.model.Space
+import uz.assistent.domain.model.TokenUsageStats
 import uz.assistent.domain.model.ToolStep
 
 @Composable
@@ -95,50 +102,44 @@ internal fun ChatEmptyState(
 ) {
     Box(
         modifier = modifier
-            .padding(horizontal = 24.dp)
+            .padding(horizontal = 28.dp)
             .testTag("chat_empty_state"),
         contentAlignment = Alignment.Center,
     ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            modifier = Modifier.widthIn(max = 420.dp),
+        Column(
+            Modifier.widthIn(max = 420.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(
-                Modifier.padding(horizontal = 24.dp, vertical = 28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.size(56.dp),
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                    modifier = Modifier.size(64.dp),
-                ) {
-                    Image(
-                        painter = painterResource(CoreR.drawable.img_ai_emblem),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(CircleShape),
-                    )
-                }
-                Text(
-                    activeSpace?.name ?: stringResource(CoreR.string.chat_empty_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    activeSpace?.description?.takeIf { it.isNotBlank() }
-                        ?: stringResource(CoreR.string.chat_empty_subtitle),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
+                Image(
+                    painter = painterResource(CoreR.drawable.img_ai_emblem),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape),
                 )
             }
+            Text(
+                activeSpace?.name ?: stringResource(CoreR.string.chat_empty_title),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                activeSpace?.description?.takeIf { it.isNotBlank() }
+                    ?: stringResource(CoreR.string.chat_empty_subtitle),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
@@ -155,7 +156,9 @@ internal fun UserBubble(text: String, attachments: List<Attachment>) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 attachments.forEach { att ->
                     if (att.kind == AttachmentKind.IMAGE) {
-                        val bmp = remember(att.uri) { AttachmentReader.decodeThumbnail(context, att.uri) }
+                        val bmp = remember(att.uri, att.base64Data) {
+                            AttachmentReader.decodeThumbnail(context, att.uri, att.base64Data)
+                        }
                         if (bmp != null) {
                             Image(
                                 bitmap = bmp.asImageBitmap(),
@@ -173,10 +176,10 @@ internal fun UserBubble(text: String, attachments: List<Attachment>) {
             }
         }
         Surface(
-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 4.dp),
-            color = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.widthIn(max = 560.dp),
         ) {
             Text(
@@ -220,7 +223,7 @@ internal fun AssistantMessage(
     onRelated: (String) -> Unit,
     showFooterActions: Boolean = true,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -230,18 +233,18 @@ internal fun AssistantMessage(
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(24.dp)
+                    .size(22.dp)
                     .clip(CircleShape),
             )
             Text(
                 stringResource(CoreR.string.assistant_name_badge),
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.SemiBold,
             )
         }
-        if (toolSteps.isNotEmpty()) ToolStepsSection(toolSteps, onRunPhoneAction)
         if (sources.isNotEmpty()) SourcesRow(sources)
+        if (toolSteps.isNotEmpty()) ToolStepsSection(toolSteps, onRunPhoneAction)
         if (text.isNotEmpty()) MarkdownText(text, onOpenCanvas = onOpenCanvas)
         if (showFooterActions && text.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -249,38 +252,74 @@ internal fun AssistantMessage(
                     Icon(
                         if (isSpeaking) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
                         contentDescription = stringResource(if (isSpeaking) CoreR.string.action_stop_speak else CoreR.string.action_speak),
-                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp),
                     )
                 }
                 IconButton(onClick = onCopy) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = stringResource(CoreR.string.action_copy), modifier = Modifier.size(20.dp))
+                    Icon(
+                        Icons.Default.ContentCopy,
+                        contentDescription = stringResource(CoreR.string.action_copy),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp),
+                    )
                 }
                 IconButton(onClick = onShare) {
-                    Icon(Icons.Default.Share, contentDescription = stringResource(CoreR.string.action_share), modifier = Modifier.size(20.dp))
+                    Icon(
+                        Icons.Default.Share,
+                        contentDescription = stringResource(CoreR.string.action_share),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp),
+                    )
                 }
                 IconButton(onClick = { onOpenCanvas(CanvasArtifact("UzAssistent Canvas", "markdown", text)) }) {
-                    Icon(Icons.Default.OpenInFull, contentDescription = stringResource(CoreR.string.action_canvas), modifier = Modifier.size(20.dp))
+                    Icon(
+                        Icons.Default.OpenInFull,
+                        contentDescription = stringResource(CoreR.string.action_canvas),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp),
+                    )
                 }
             }
         }
-        related.forEach { q ->
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .clip(CircleShape)
-                    .clickable { onRelated(q) },
-            ) {
+        if (related.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
                 Text(
-                    q,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    stringResource(CoreR.string.chat_related_title),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(bottom = 4.dp),
                 )
+                related.forEachIndexed { idx, q ->
+                    if (idx > 0) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .clickable { onRelated(q) }
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            q,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 12.dp),
+                        )
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
             }
         }
     }
@@ -404,7 +443,8 @@ internal fun ToolStepsSection(
                     val mime = parts.getOrElse(1) { "*/*" }
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -435,7 +475,7 @@ internal fun ToolStepsSection(
                                         onClick = { openLocalFile(context, file, mime) },
                                         modifier = Modifier.testTag("open_created_file_button"),
                                     ) {
-                                        Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
                                         Text(stringResource(CoreR.string.action_open_file))
                                     }
@@ -469,9 +509,9 @@ internal fun ToolStepsSection(
                     val title = parts.getOrNull(1).orEmpty().ifBlank { step.inputSummary }
                     val msg = parts.getOrElse(2) { title }
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
@@ -521,7 +561,8 @@ internal fun ToolStepsSection(
                 else -> {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
@@ -549,7 +590,7 @@ internal fun ToolStepsSection(
                             }
                             if (step.actionType.isNotEmpty()) {
                                 TextButton(onClick = { onRunPhoneAction(step) }) {
-                                    Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text(stringResource(CoreR.string.action_run_phone))
                                 }
@@ -570,31 +611,49 @@ internal fun SourcesRow(sources: List<Source>) {
             stringResource(CoreR.string.sources_title),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.SemiBold,
         )
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(sources, key = { it.index }) { s ->
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
-                        .width(188.dp)
+                        .width(184.dp)
                         .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(14.dp))
                         .clickable { runCatching { uriHandler.openUri(s.url) } },
                 ) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(
-                            "[${s.index}] ${s.domain}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(4.dp))
+                    Column(Modifier.padding(11.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            ) {
+                                Text(
+                                    "${s.index}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                )
+                            }
+                            Text(
+                                s.domain,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
                         Text(
                             s.title,
                             style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -619,6 +678,7 @@ internal fun ErrorCard(
             ChatError.AUTH -> CoreR.string.err_auth
             ChatError.RATE_LIMIT -> CoreR.string.err_rate
             ChatError.NETWORK -> CoreR.string.err_network
+            ChatError.BUDGET_EXCEEDED -> CoreR.string.token_budget_exceeded
             ChatError.UNKNOWN -> CoreR.string.err_unknown
         },
     )
@@ -632,7 +692,7 @@ internal fun ErrorCard(
             if (detail.isNotBlank() && error == ChatError.UNKNOWN) {
                 Text(detail.take(200), style = MaterialTheme.typography.bodySmall)
             }
-            if (error == ChatError.NOT_CONFIGURED || error == ChatError.AUTH) {
+            if (error == ChatError.NOT_CONFIGURED || error == ChatError.AUTH || error == ChatError.BUDGET_EXCEEDED) {
                 TextButton(onClick = onOpenSettings) { Text(stringResource(CoreR.string.open_settings)) }
             } else {
                 TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) }
@@ -645,12 +705,17 @@ internal fun ErrorCard(
 @Composable
 internal fun ModelSwitcherSheet(
     modelProfiles: List<ModelProfile>,
+    discoveredModels: List<DiscoveredModel>,
     activeModel: AiConfig,
     onSelectProfile: (String) -> Unit,
+    onSelectDiscoveredModel: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        containerColor = MaterialTheme.colorScheme.surface,
+        onDismissRequest = onDismiss,
+    ) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -661,8 +726,14 @@ internal fun ModelSwitcherSheet(
             Text(
                 stringResource(CoreR.string.model_switch_title),
                 style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
             )
-            if (modelProfiles.isEmpty()) {
+            val chatDiscovered = remember(discoveredModels) {
+                discoveredModels
+                    .filter { !it.isAudioStt && !it.isAudioTts && !it.supportsImageOutput }
+                    .take(12)
+            }
+            if (modelProfiles.isEmpty() && chatDiscovered.isEmpty()) {
                 Text(
                     stringResource(CoreR.string.extra_models_empty),
                     style = MaterialTheme.typography.bodyMedium,
@@ -674,10 +745,11 @@ internal fun ModelSwitcherSheet(
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = if (isActive) {
-                            MaterialTheme.colorScheme.primaryContainer
+                            MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.surfaceContainerLow
                         },
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onSelectProfile(profile.id) }
@@ -692,34 +764,60 @@ internal fun ModelSwitcherSheet(
                                 Text(
                                     profile.name,
                                     style = MaterialTheme.typography.titleSmall,
+                                    color = if (isActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     profile.model,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                    color = if (isActive) {
+                                        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.78f)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                            }
-                            if (profile.isFallback) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.secondaryContainer,
-                                ) {
-                                    Text(
-                                        stringResource(CoreR.string.model_fallback_badge),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    )
-                                }
                             }
                             if (isActive) {
                                 Icon(
                                     Icons.Default.Check,
                                     contentDescription = stringResource(CoreR.string.model_active),
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                )
+                            }
+                        }
+                    }
+                }
+                chatDiscovered.forEach { m ->
+                    val isActive = m.id.equals(activeModel.model, ignoreCase = true)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelectDiscoveredModel(m.id) },
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                m.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (isActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (isActive) {
+                                Icon(
+                                    Icons.Default.Check,
+                                    contentDescription = stringResource(CoreR.string.model_active),
+                                    tint = MaterialTheme.colorScheme.onPrimary,
                                 )
                             }
                         }
@@ -728,10 +826,108 @@ internal fun ModelSwitcherSheet(
             }
             OutlinedButton(
                 onClick = onOpenSettings,
+                shape = CircleShape,
                 modifier = Modifier.fillMaxWidth().testTag("sheet_open_settings_button"),
             ) {
                 Text(stringResource(CoreR.string.open_settings))
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TokenUsageSheet(
+    usage: TokenUsageStats,
+    sessionTokens: Long,
+    onOpenSettings: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val formatter = remember { NumberFormat.getIntegerInstance(Locale.US) }
+    ModalBottomSheet(
+        containerColor = MaterialTheme.colorScheme.surface,
+        onDismissRequest = onDismiss,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                stringResource(CoreR.string.token_sheet_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SheetTokenCell(
+                    label = stringResource(CoreR.string.token_session_label),
+                    value = formatter.format(sessionTokens),
+                    modifier = Modifier.weight(1f),
+                )
+                SheetTokenCell(
+                    label = stringResource(CoreR.string.token_last_label),
+                    value = "${formatter.format(usage.lastPromptTokens)} / ${formatter.format(usage.lastCompletionTokens)}",
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SheetTokenCell(
+                    label = stringResource(CoreR.string.token_total_label),
+                    value = formatter.format(usage.totalTokens),
+                    modifier = Modifier.weight(1f),
+                )
+                SheetTokenCell(
+                    label = stringResource(CoreR.string.token_requests_label),
+                    value = formatter.format(usage.requestCount),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (usage.tokenBudget > 0L) {
+                val progress = (usage.totalTokens.toFloat() / usage.tokenBudget.toFloat()).coerceIn(0f, 1f)
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
+                    color = if (usage.isBudgetExceeded) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                )
+            }
+            OutlinedButton(
+                onClick = onOpenSettings,
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(CoreR.string.drawer_api_settings))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetTokenCell(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier,
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                value,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -745,7 +941,10 @@ internal fun ModeAndFocusSheet(
     onSelectFocus: (Focus) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        containerColor = MaterialTheme.colorScheme.surface,
+        onDismissRequest = onDismiss,
+    ) {
         Column(
             Modifier
                 .fillMaxWidth()

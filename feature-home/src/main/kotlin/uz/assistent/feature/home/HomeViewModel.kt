@@ -8,16 +8,24 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import uz.assistent.domain.ai.ConfigRepository
 import uz.assistent.domain.ai.DraftPromptRepository
+import uz.assistent.domain.ai.ProviderInspector
 import uz.assistent.domain.model.Attachment
 import uz.assistent.domain.model.Focus
+import uz.assistent.domain.model.ProviderCapabilities
+import uz.assistent.domain.model.TokenUsageStats
+import uz.assistent.domain.repository.SettingsRepository
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
-    config: ConfigRepository,
+    private val config: ConfigRepository,
     private val draftPrompt: DraftPromptRepository,
+    settingsRepository: SettingsRepository,
+    private val inspector: ProviderInspector,
 ) : ViewModel() {
+
     val providerModel: StateFlow<String?> = config.ai
         .map { if (it.isUsable) it.model else null }
         .stateIn(
@@ -25,6 +33,33 @@ class HomeViewModel @Inject constructor(
             SharingStarted.WhileSubscribed(5_000),
             config.ai.value.let { if (it.isUsable) it.model else null },
         )
+
+    val providerName: StateFlow<String> = config.ai
+        .map { ai ->
+            if (!ai.isUsable) "" else inspector.displayNameForUrl(ai.baseUrl)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
+
+    val capabilities: StateFlow<ProviderCapabilities> = inspector.capabilities
+
+    val tokenUsage: StateFlow<TokenUsageStats> = settingsRepository.tokenUsage
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TokenUsageStats())
+
+    init {
+        if (config.ai.value.isUsable && !inspector.capabilities.value.tested) {
+            viewModelScope.launch { inspector.inspect(config.ai.value) }
+        }
+    }
+
+    fun selectModel(modelId: String) {
+        val clean = modelId.trim()
+        if (clean.isEmpty()) return
+        val next = config.ai.value.copy(model = clean)
+        config.saveAi(next)
+        if (next.isUsable) {
+            viewModelScope.launch { inspector.inspect(next) }
+        }
+    }
 
     fun prepareLaunch(attachments: List<Attachment>, focus: Focus) {
         draftPrompt.setPending(attachments = attachments, focus = focus, spaceId = null)

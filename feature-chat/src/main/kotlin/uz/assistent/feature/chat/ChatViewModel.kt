@@ -31,6 +31,7 @@ import uz.assistent.domain.ai.ConversationRepository
 import uz.assistent.domain.ai.DraftPromptRepository
 import uz.assistent.domain.ai.MemoryRepository
 import uz.assistent.domain.ai.PipelineFactory
+import uz.assistent.domain.ai.ProviderInspector
 import uz.assistent.domain.ai.SpaceRepository
 import uz.assistent.domain.ai.SpeechTranscriptionEngine
 import uz.assistent.domain.ai.VoiceSynthesisEngine
@@ -43,16 +44,18 @@ import uz.assistent.domain.model.Focus
 import uz.assistent.domain.model.ModelProfile
 import uz.assistent.domain.model.PromptContext
 import uz.assistent.domain.model.PromptLang
+import uz.assistent.domain.model.ProviderCapabilities
 import uz.assistent.domain.model.Role
 import uz.assistent.domain.model.SearchMode
 import uz.assistent.domain.model.Source
 import uz.assistent.domain.model.Space
+import uz.assistent.domain.model.TokenUsageStats
 import uz.assistent.domain.model.ToolStep
 import uz.assistent.domain.pipeline.PipelineEvent
 import uz.assistent.domain.repository.SettingsRepository
 import uz.assistent.domain.tools.DocumentRag
 
-enum class ChatError { NOT_CONFIGURED, AUTH, RATE_LIMIT, NETWORK, UNKNOWN }
+enum class ChatError { NOT_CONFIGURED, AUTH, RATE_LIMIT, NETWORK, BUDGET_EXCEEDED, UNKNOWN }
 
 data class StreamingState(
     val text: String = "",
@@ -81,6 +84,7 @@ class ChatViewModel @Inject constructor(
     private val config: ConfigRepository,
     private val speechEngine: SpeechTranscriptionEngine,
     private val settingsRepository: SettingsRepository,
+    private val inspector: ProviderInspector,
     val voiceEngine: VoiceSynthesisEngine,
 ) : ViewModel() {
 
@@ -90,6 +94,14 @@ class ChatViewModel @Inject constructor(
 
     val activeModel: StateFlow<AiConfig> = config.ai
     val modelProfiles: StateFlow<List<ModelProfile>> = config.modelProfiles
+    val capabilities: StateFlow<ProviderCapabilities> = inspector.capabilities
+    val tokenUsage: StateFlow<TokenUsageStats> = settingsRepository.tokenUsage
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TokenUsageStats())
+    private val sessionBaselineTokens = MutableStateFlow<Long?>(null)
+    val sessionTokens: StateFlow<Long> = combine(tokenUsage, sessionBaselineTokens) { usage, base ->
+        if (base == null) 0L else (usage.totalTokens - base).coerceAtLeast(0L)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
+
     val isCloudSttAvailable: StateFlow<Boolean> = combine(
         config.stt,
         config.ai,
@@ -145,6 +157,11 @@ class ChatViewModel @Inject constructor(
             }
         }
 
+        viewModelScope.launch {
+            val initial = settingsRepository.tokenUsage.first().totalTokens
+            sessionBaselineTokens.value = initial
+        }
+
         val q = savedState.get<String>("q")
         val started = savedState.get<Boolean>("started") ?: false
         if (!q.isNullOrBlank() && !started) {
@@ -161,6 +178,16 @@ class ChatViewModel @Inject constructor(
 
     fun selectModelProfile(id: String) {
         config.activateModelProfile(id)
+    }
+
+    fun selectDiscoveredModel(modelId: String) {
+        val clean = modelId.trim()
+        if (clean.isEmpty()) return
+        val next = config.ai.value.copy(model = clean)
+        config.saveAi(next)
+        if (next.isUsable) {
+            viewModelScope.launch { inspector.inspect(next) }
+        }
     }
 
     fun transcribeAudio(
@@ -199,6 +226,10 @@ class ChatViewModel @Inject constructor(
                     PromptLang.EN -> "Analyze the attached file or image"
                     PromptLang.UZ -> "Biriktirilgan fayl yoki rasmni tahlil qil"
                 }
+            }
+            if (settingsRepository.tokenUsage.first().isBudgetExceeded) {
+                error.value = ChatError.BUDGET_EXCEEDED to ""
+                return@launch
             }
             val pipeline = factory.create()
             if (pipeline == null) {

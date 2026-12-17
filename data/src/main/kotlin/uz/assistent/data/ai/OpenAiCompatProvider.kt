@@ -12,6 +12,7 @@ import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -27,26 +28,43 @@ class OpenAiCompatProvider(
     private val config: AiConfig,
     private val client: OkHttpClient,
     private val json: Json = Json { ignoreUnknownKeys = true },
+    private val onUsage: (promptTokens: Long, completionTokens: Long) -> Unit = { _, _ -> },
 ) : AiProvider {
 
     override fun stream(messages: List<ChatMessage>): Flow<String> = flow {
         val call = client.newCall(request(messages, stream = true))
+        var reportedUsage: TokenCount? = null
+        var outputChars = 0
+        var streamStarted = false
         try {
             call.execute().use { resp ->
                 if (!resp.isSuccessful) throw AiException(resp.code, resp.body?.string().orEmpty().take(500))
                 val source = resp.body?.source() ?: throw AiException(resp.code, "empty body")
+                streamStarted = true
                 while (true) {
                     currentCoroutineContext().ensureActive()
                     val line = source.readUtf8Line() ?: break
+                    OpenAiSse.parseUsageFromLine(line, json)?.let { reportedUsage = it }
                     when (val event = OpenAiSse.parseLine(line, json)) {
                         SseEvent.Done -> break
-                        is SseEvent.Delta -> emit(event.text)
+                        is SseEvent.Delta -> {
+                            outputChars += event.text.length
+                            emit(event.text)
+                        }
                         SseEvent.Ignore -> Unit
                     }
                 }
             }
         } finally {
             call.cancel()
+            if (streamStarted && (reportedUsage != null || outputChars > 0)) {
+                val usage = reportedUsage
+                val promptTok = usage?.promptTokens ?: estimatePromptTokens(messages)
+                val compTok = usage?.completionTokens ?: estimateTextTokens(outputChars)
+                if (promptTok > 0L || compTok > 0L) {
+                    onUsage(promptTok, compTok)
+                }
+            }
         }
     }.flowOn(Dispatchers.IO)
 
@@ -54,7 +72,14 @@ class OpenAiCompatProvider(
         client.newCall(request(messages, stream = false)).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) throw AiException(resp.code, body.take(500))
-            OpenAiSse.parseCompletion(body, json)
+            val answer = OpenAiSse.parseCompletion(body, json)
+            val usage = OpenAiSse.parseUsage(body, json)
+            val promptTok = usage?.promptTokens ?: estimatePromptTokens(messages)
+            val compTok = usage?.completionTokens ?: estimateTextTokens(answer.length)
+            if (promptTok > 0L || compTok > 0L) {
+                onUsage(promptTok, compTok)
+            }
+            answer
         }
     }
 
@@ -62,6 +87,11 @@ class OpenAiCompatProvider(
         val body = buildJsonObject {
             put("model", config.model)
             put("stream", stream)
+            if (stream && supportsStreamUsage(config.baseUrl)) {
+                putJsonObject("stream_options") {
+                    put("include_usage", true)
+                }
+            }
             putJsonArray("messages") {
                 messages.forEach { m ->
                     val images = m.attachments.filter { it.kind == AttachmentKind.IMAGE && it.base64Data.isNotEmpty() }
@@ -99,4 +129,22 @@ class OpenAiCompatProvider(
             .post(body.toRequestBody("application/json".toMediaType()))
             .build()
     }
+
+    private fun supportsStreamUsage(baseUrl: String): Boolean {
+        val lower = baseUrl.lowercase()
+        return lower.contains("api.openai.com") ||
+            lower.contains("openrouter.ai") ||
+            lower.contains("api.groq.com") ||
+            lower.contains("generativelanguage.googleapis.com") ||
+            lower.contains("api.together.xyz") ||
+            lower.contains("api.x.ai")
+    }
+
+    private fun estimatePromptTokens(messages: List<ChatMessage>): Long {
+        val chars = messages.sumOf { it.content.length + 12 }
+        return ((chars + 3) / 4).toLong().coerceAtLeast(1L)
+    }
+
+    private fun estimateTextTokens(chars: Int): Long =
+        if (chars <= 0) 0L else ((chars + 3) / 4).toLong().coerceAtLeast(1L)
 }

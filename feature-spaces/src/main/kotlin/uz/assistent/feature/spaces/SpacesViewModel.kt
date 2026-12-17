@@ -26,7 +26,7 @@ class SpacesViewModel @Inject constructor(
         }
     }
 
-    fun saveSpace(name: String, description: String, instructions: String, focus: Focus) {
+    fun saveSpace(name: String, description: String, instructions: String, iconKey: String, focus: Focus) {
         if (name.isBlank() || instructions.isBlank()) return
         viewModelScope.launch {
             repository.save(
@@ -35,7 +35,7 @@ class SpacesViewModel @Inject constructor(
                     description = description.trim(),
                     instructions = instructions.trim(),
                     defaultFocus = focus,
-                    iconKey = "spark",
+                    iconKey = iconKey.ifBlank { "psychology" },
                     isBuiltin = false,
                 ),
             )

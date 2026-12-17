@@ -84,11 +84,19 @@ object AttachmentReader {
         )
     }.getOrNull()
 
-    fun decodeThumbnail(context: Context, uriString: String): Bitmap? = runCatching {
-        if (uriString.isBlank()) return null
-        val uri = Uri.parse(uriString)
-        val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
-        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+    fun decodeThumbnail(context: Context, uriString: String, base64Data: String = ""): Bitmap? = runCatching {
+        if (uriString.isNotBlank()) {
+            val uri = Uri.parse(uriString)
+            val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+            val fromUri = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            if (fromUri != null) return@runCatching fromUri
+        }
+        if (base64Data.isNotBlank()) {
+            val bytes = Base64.decode(base64Data, Base64.DEFAULT)
+            val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+            return@runCatching BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        }
+        null
     }.getOrNull()
 
     private fun readUpTo(input: java.io.InputStream, maxBytes: Int): ByteArray {

@@ -12,6 +12,8 @@ class VoiceAudioRecorder(private val context: Context) {
 
     val isRecording: Boolean get() = recorder != null
 
+    fun currentAmplitude(): Int = runCatching { recorder?.maxAmplitude ?: 0 }.getOrDefault(0)
+
     fun start(fileName: String = "stt_recording.m4a"): Result<Unit> = runCatching {
         stopAndDelete()
         val file = File(context.cacheDir, fileName)

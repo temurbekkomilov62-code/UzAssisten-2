@@ -55,6 +55,7 @@ class AgentToolRegistry @Inject constructor(
             ComposeEmailTool(),
             OpenAppTool(context),
             ShareToAppTool(),
+            GoogleAccountTool(),
             GitHubReposTool(client, config),
             GitHubReadFileTool(client, config),
             GitHubCreateIssueTool(client, config),
@@ -241,12 +242,34 @@ private class ComposeEmailTool : AgentTool {
 
 private class OpenAppTool(private val context: Context) : AgentTool {
     override val name = "open_app"
-    override val description = "Telefondagi ilovani (Instagram, Telegram, YouTube, Chrome, Settings va boshqalar) ochish"
+    override val description = "Telefondagi ilovalarni (Instagram, Telegram, WhatsApp, YouTube, Gmail, Maps, Chrome, Settings) ochish"
     override val parametersHint = "{\"app\": \"Instagram\"}"
 
     override suspend fun execute(args: Map<String, String>): ToolResult {
         val query = (args["app"] ?: args.values.firstOrNull().orEmpty()).trim().lowercase()
         val pm = context.packageManager
+        val pkgName = when {
+            query.contains("instagram") -> "com.instagram.android"
+            query.contains("telegram") -> "org.telegram.messenger"
+            query.contains("whatsapp") -> "com.whatsapp"
+            query.contains("youtube") -> "com.google.android.youtube"
+            query.contains("gmail") -> "com.google.android.gm"
+            query.contains("maps") -> "com.google.android.apps.maps"
+            query.contains("settings") -> "com.android.settings"
+            else -> ""
+        }
+        if (pkgName.isNotBlank()) {
+            val launch = pm.getLaunchIntentForPackage(pkgName)
+            if (launch != null) {
+                return ToolResult(
+                    output = "Ilova ochilmoqda: $pkgName",
+                    displayInput = query,
+                    displayOutput = pkgName,
+                    actionType = "OPEN_APP",
+                    actionPayload = pkgName,
+                )
+            }
+        }
         val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val apps = runCatching { pm.queryIntentActivities(mainIntent, 0) }.getOrDefault(emptyList())
         val matched = apps.firstOrNull { info ->
@@ -268,13 +291,14 @@ private class OpenAppTool(private val context: Context) : AgentTool {
             val fallbackUrl = when {
                 query.contains("instagram") -> "https://instagram.com"
                 query.contains("telegram") -> "https://t.me"
-                query.contains("github") -> "https://github.com"
+                query.contains("whatsapp") -> "https://wa.me"
                 query.contains("youtube") -> "https://youtube.com"
+                query.contains("google account") || query.contains("account") -> "https://myaccount.google.com"
                 else -> ""
             }
             if (fallbackUrl.isNotEmpty()) {
                 ToolResult(
-                    output = "Ilova o'rnatilmagan, veb-versiya ochiladi: $fallbackUrl",
+                    output = "Ilova topilmadi, veb-versiya ochiladi: $fallbackUrl",
                     displayInput = query,
                     displayOutput = fallbackUrl,
                     actionType = "OPEN_URL",
@@ -286,6 +310,23 @@ private class OpenAppTool(private val context: Context) : AgentTool {
         }
     }
 }
+
+private class GoogleAccountTool : AgentTool {
+    override val name = "google_account"
+    override val description = "Google Akkaunt sozlamalari va xavfsizlik sahifasini ochish"
+    override val parametersHint = "{}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult {
+        return ToolResult(
+            output = "Google Akkaunt sahifasi ochilmoqda",
+            displayInput = "Google Account",
+            displayOutput = "myaccount.google.com",
+            actionType = "OPEN_URL",
+            actionPayload = "https://myaccount.google.com",
+        )
+    }
+}
+
 
 private class ShareToAppTool : AgentTool {
     override val name = "share_to_app"

@@ -29,17 +29,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.NoteAdd
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -52,10 +54,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -98,7 +96,7 @@ private val Templates = listOf(
         promptRes = CoreR.string.tpl_file_prompt,
         mode = SearchMode.QUICK,
         focus = Focus.ALL,
-        icon = Icons.Default.NoteAdd,
+        icon = Icons.AutoMirrored.Filled.NoteAdd,
     ),
     DiscoverTemplate(
         id = "image_gen",
@@ -195,6 +193,7 @@ private val Templates = listOf(
 @Composable
 fun DiscoverScreen(
     modifier: Modifier = Modifier,
+    onOpenMenu: () -> Unit = {},
     onRunWorkflow: (query: String, mode: SearchMode, focus: Focus) -> Unit = { _, _, _ -> },
 ) {
     var selectedCategory by rememberSaveable { mutableStateOf(DiscoverCategory.ALL) }
@@ -203,23 +202,11 @@ fun DiscoverScreen(
     } else {
         Templates.filter { it.category == selectedCategory }
     }
-    val primaryGlow = MaterialTheme.colorScheme.primary
 
     Box(
         modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .drawBehind {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(primaryGlow.copy(alpha = 0.12f), Color.Transparent),
-                        center = Offset(size.width * 0.85f, size.height * 0.08f),
-                        radius = size.maxDimension * 0.44f,
-                    ),
-                    radius = size.maxDimension * 0.44f,
-                    center = Offset(size.width * 0.85f, size.height * 0.08f),
-                )
-            }
             .statusBarsPadding()
             .navigationBarsPadding(),
         contentAlignment = Alignment.TopCenter,
@@ -229,20 +216,31 @@ fun DiscoverScreen(
                 .widthIn(max = 720.dp)
                 .fillMaxSize(),
         ) {
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
-                Text(
-                    stringResource(CoreR.string.nav_discover),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Spacer(Modifier.height(4.dp))
+            Column(Modifier.padding(start = 10.dp, end = 20.dp, top = 8.dp, bottom = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onOpenMenu) {
+                        Icon(
+                            Icons.Default.Menu,
+                            contentDescription = stringResource(CoreR.string.home_open_menu),
+                            tint = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+                    Text(
+                        stringResource(CoreR.string.nav_discover),
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
                 Text(
                     stringResource(CoreR.string.discover_subtitle),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 12.dp, top = 2.dp),
                 )
             }
 
+            // Perplexity-style crisp pill filters (Black active, white bordered inactive)
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -254,10 +252,10 @@ fun DiscoverScreen(
                     val selected = selectedCategory == cat
                     Surface(
                         shape = CircleShape,
-                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
                         border = BorderStroke(
                             1.dp,
-                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant,
+                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                         ),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
@@ -269,7 +267,7 @@ fun DiscoverScreen(
                             Text(
                                 stringResource(cat.labelRes),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             )
                         }
@@ -280,72 +278,76 @@ fun DiscoverScreen(
             Spacer(Modifier.height(6.dp))
 
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 165.dp),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 112.dp),
+                columns = GridCells.Adaptive(minSize = 220.dp),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 item(key = "spotlight_banner", span = { GridItemSpan(maxLineSpan) }) {
-                    val accentBorder = Brush.linearGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                            MaterialTheme.colorScheme.outlineVariant,
-                            MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f),
-                        ),
-                    )
                     val spotlightItem = Templates.first()
                     val spotlightPrompt = stringResource(spotlightItem.promptRes)
                     Surface(
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, accentBorder),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(24.dp))
+                            .clip(RoundedCornerShape(20.dp))
                             .clickable {
                                 onRunWorkflow(spotlightPrompt, spotlightItem.mode, spotlightItem.focus)
                             },
                     ) {
-                        Row(
+                        Column(
                             Modifier.padding(18.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.size(48.dp),
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        Icons.Default.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(24.dp),
-                                    )
-                                }
-                            }
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(
+                                    Icons.Default.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(16.dp),
+                                )
                                 Text(
-                                    stringResource(CoreR.string.discover_spotlight_title),
-                                    style = MaterialTheme.typography.titleMedium,
+                                    stringResource(CoreR.string.hero_badge).uppercase(),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Text(
+                                stringResource(CoreR.string.discover_spotlight_title),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                stringResource(CoreR.string.discover_spotlight_desc),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    stringResource(CoreR.string.discover_try_prompt),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
-                                Text(
-                                    stringResource(CoreR.string.discover_spotlight_desc),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(15.dp),
                                 )
                             }
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowForward,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
-                            )
                         }
                     }
                 }
@@ -354,13 +356,13 @@ fun DiscoverScreen(
                     val promptText = stringResource(item.promptRes)
                     val categoryLabel = stringResource(item.category.labelRes)
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 168.dp)
-                            .clip(RoundedCornerShape(22.dp))
+                            .heightIn(min = 162.dp)
+                            .clip(RoundedCornerShape(18.dp))
                             .testTag("discover_card_${item.id}")
                             .clickable { onRunWorkflow(promptText, item.mode, item.focus) },
                     ) {
@@ -374,16 +376,16 @@ fun DiscoverScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                    modifier = Modifier.size(38.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier.size(34.dp),
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             item.icon,
                                             contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(20.dp),
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.size(18.dp),
                                         )
                                     }
                                 }
@@ -395,7 +397,8 @@ fun DiscoverScreen(
                             }
                             Text(
                                 stringResource(item.titleRes),
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -414,4 +417,3 @@ fun DiscoverScreen(
         }
     }
 }
-

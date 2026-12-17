@@ -1,16 +1,24 @@
 package uz.assistent.data.ai
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 sealed interface SseEvent {
     data object Done : SseEvent
     data class Delta(val text: String) : SseEvent
     data object Ignore : SseEvent
 }
+
+data class TokenCount(
+    val promptTokens: Long,
+    val completionTokens: Long,
+    val totalTokens: Long,
+)
 
 /** OpenAI-mos SSE qatorini (`data: {...}`) o'qiydi. Buzuq qator e'tiborsiz qoldiriladi. */
 object OpenAiSse {
@@ -28,6 +36,28 @@ object OpenAiSse {
         } catch (e: Exception) {
             SseEvent.Ignore
         }
+    }
+
+    fun parseUsageFromLine(line: String, json: Json): TokenCount? {
+        if (!line.startsWith("data:")) return null
+        val payload = line.removePrefix("data:").trim()
+        if (payload.isEmpty() || payload == "[DONE]") return null
+        return parseUsage(payload, json)
+    }
+
+    fun parseUsage(body: String, json: Json): TokenCount? = try {
+        val obj = json.parseToJsonElement(body).jsonObject
+        val usage = obj["usage"] as? JsonObject ?: return null
+        val prompt = usage["prompt_tokens"]?.jsonPrimitive?.longOrNull
+            ?: usage["input_tokens"]?.jsonPrimitive?.longOrNull
+            ?: 0L
+        val completion = usage["completion_tokens"]?.jsonPrimitive?.longOrNull
+            ?: usage["output_tokens"]?.jsonPrimitive?.longOrNull
+            ?: 0L
+        val total = usage["total_tokens"]?.jsonPrimitive?.longOrNull ?: (prompt + completion)
+        if (prompt == 0L && completion == 0L && total == 0L) null else TokenCount(prompt, completion, total)
+    } catch (e: Exception) {
+        null
     }
 
     /** Streamsiz javob: choices[0].message.content */

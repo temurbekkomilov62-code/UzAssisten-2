@@ -17,6 +17,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import uz.assistent.domain.ai.ProviderInspector
 import uz.assistent.domain.model.AiConfig
+import uz.assistent.domain.model.DetectedProvider
 import uz.assistent.domain.model.DiscoveredModel
 import uz.assistent.domain.model.ProviderCapabilities
 
@@ -33,6 +34,10 @@ class HttpProviderInspector @Inject constructor(
     private val _capabilities = MutableStateFlow(ProviderCapabilities())
     override val capabilities: StateFlow<ProviderCapabilities> = _capabilities
 
+    override fun detectByKey(apiKey: String): DetectedProvider? = detectProviderByKey(apiKey)
+
+    override fun displayNameForUrl(baseUrl: String): String = providerDisplayName(baseUrl)
+
     override suspend fun inspect(config: AiConfig): ProviderCapabilities {
         val baseUrl = config.baseUrl.trim().trimEnd('/')
         val activeModel = config.model.trim()
@@ -41,9 +46,10 @@ class HttpProviderInspector @Inject constructor(
                 tested = true,
                 isLoading = false,
                 reachable = false,
+                providerName = providerDisplayName(baseUrl),
                 baseUrl = baseUrl,
                 activeModel = activeModel,
-                errorMessage = "API manzili yoki kalit kiritilmagan",
+                errorMessage = "API kalit kiritilmagan",
             )
             _capabilities.value = result
             return result
@@ -51,6 +57,7 @@ class HttpProviderInspector @Inject constructor(
 
         _capabilities.value = _capabilities.value.copy(
             isLoading = true,
+            providerName = providerDisplayName(baseUrl),
             baseUrl = baseUrl,
             activeModel = activeModel,
             errorMessage = "",
@@ -86,6 +93,7 @@ class HttpProviderInspector @Inject constructor(
                             tested = true,
                             isLoading = false,
                             reachable = false,
+                            providerName = providerDisplayName(baseUrl),
                             baseUrl = baseUrl,
                             activeModel = activeModel,
                             visionSupported = looksLikeVisionModel(activeModel, baseUrl),
@@ -102,6 +110,7 @@ class HttpProviderInspector @Inject constructor(
                     tested = true,
                     isLoading = false,
                     reachable = false,
+                    providerName = providerDisplayName(baseUrl),
                     baseUrl = baseUrl,
                     activeModel = activeModel,
                     visionSupported = looksLikeVisionModel(activeModel, baseUrl),
@@ -125,6 +134,39 @@ class HttpProviderInspector @Inject constructor(
     }.getOrDefault("")
 
     companion object {
+        fun detectProviderByKey(apiKey: String): DetectedProvider? {
+            val k = apiKey.trim()
+            if (k.isEmpty()) return null
+            return when {
+                k.startsWith("sk-or-") -> DetectedProvider("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini")
+                k.startsWith("AIza") -> DetectedProvider("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash")
+                k.startsWith("gsk_") -> DetectedProvider("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile")
+                k.startsWith("pplx-") -> DetectedProvider("Perplexity", "https://api.perplexity.ai", "sonar")
+                k.startsWith("xai-") -> DetectedProvider("xAI Grok", "https://api.x.ai/v1", "grok-3-mini")
+                k.startsWith("tgp_v1_") -> DetectedProvider("Together AI", "https://api.together.xyz/v1", "meta-llama/Llama-3.3-70B-Instruct-Turbo")
+                k.startsWith("fw_") -> DetectedProvider("Fireworks AI", "https://api.fireworks.ai/inference/v1", "accounts/fireworks/models/llama-v3p3-70b-instruct")
+                k.startsWith("sk-") -> DetectedProvider("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini")
+                else -> null
+            }
+        }
+
+        fun providerDisplayName(baseUrl: String): String {
+            val lower = baseUrl.lowercase()
+            return when {
+                lower.contains("openrouter.ai") -> "OpenRouter"
+                lower.contains("generativelanguage.googleapis.com") -> "Google Gemini"
+                lower.contains("api.groq.com") -> "Groq"
+                lower.contains("api.perplexity.ai") -> "Perplexity"
+                lower.contains("api.x.ai") -> "xAI Grok"
+                lower.contains("api.together.xyz") -> "Together AI"
+                lower.contains("api.fireworks.ai") -> "Fireworks AI"
+                lower.contains("api.openai.com") -> "OpenAI"
+                uz.assistent.domain.model.VoiceConfig.isLocalUrl(baseUrl) -> "Lokal Server"
+                baseUrl.isNotBlank() -> runCatching { java.net.URI(baseUrl).host }.getOrNull() ?: "Custom API"
+                else -> ""
+            }
+        }
+
         fun parseModelsResponse(
             raw: String,
             config: AiConfig,
@@ -143,14 +185,15 @@ class HttpProviderInspector @Inject constructor(
                 parseModelItem(obj, lowerUrl)
             }.distinctBy { it.id }
 
+            val recommended = pickBestChatModel(models, activeModel, baseUrl)
             val activeEntry = models.firstOrNull {
-                it.id.equals(activeModel, ignoreCase = true) ||
-                    it.id.removePrefix("models/").equals(activeModel.removePrefix("models/"), ignoreCase = true)
+                it.id.equals(recommended, ignoreCase = true) ||
+                    it.id.removePrefix("models/").equals(recommended.removePrefix("models/"), ignoreCase = true)
             }
 
-            val visionSupported = activeEntry?.supportsVision ?: looksLikeVisionModel(activeModel, baseUrl)
+            val visionSupported = activeEntry?.supportsVision ?: looksLikeVisionModel(recommended, baseUrl)
 
-            val imageGenModel = pickBestImageModel(models, activeModel, baseUrl)
+            val imageGenModel = pickBestImageModel(models, recommended, baseUrl)
             val sttModel = pickBestSttModel(models, baseUrl)
             val ttsModel = pickBestTtsModel(models, baseUrl)
 
@@ -158,16 +201,49 @@ class HttpProviderInspector @Inject constructor(
                 tested = true,
                 isLoading = false,
                 reachable = true,
+                providerName = providerDisplayName(baseUrl),
                 baseUrl = baseUrl,
-                activeModel = activeModel,
+                activeModel = recommended,
+                recommendedChatModel = recommended,
                 visionSupported = visionSupported,
                 fileReadingSupported = true,
                 imageGenModel = imageGenModel,
                 sttModel = sttModel,
                 ttsModel = ttsModel,
-                models = sortModelsForDisplay(models, activeModel),
+                models = sortModelsForDisplay(models, recommended),
                 errorMessage = "",
             )
+        }
+
+        private fun pickBestChatModel(
+            models: List<DiscoveredModel>,
+            currentModel: String,
+            baseUrl: String,
+        ): String {
+            if (models.isEmpty()) return currentModel
+            val existing = models.firstOrNull {
+                it.id.equals(currentModel, ignoreCase = true) ||
+                    it.id.removePrefix("models/").equals(currentModel.removePrefix("models/"), ignoreCase = true)
+            }
+            if (existing != null && !existing.isAudioStt && !existing.isAudioTts) {
+                return existing.id
+            }
+            val chatCandidates = models.filter { !it.isAudioStt && !it.isAudioTts }
+            if (chatCandidates.isEmpty()) return currentModel
+            val preferred = listOf(
+                "openai/gpt-4o-mini",
+                "gpt-4o-mini",
+                "gemini-2.5-flash",
+                "llama-3.3-70b-versatile",
+                "sonar",
+                "grok-3-mini",
+                "claude-3.5-sonnet",
+                "gpt-4o",
+            )
+            for (pattern in preferred) {
+                chatCandidates.firstOrNull { it.id.contains(pattern, ignoreCase = true) }?.let { return it.id }
+            }
+            return chatCandidates.firstOrNull { it.supportsVision }?.id ?: chatCandidates.first().id
         }
 
         private fun parseModelItem(obj: JsonObject, lowerBaseUrl: String): DiscoveredModel? {

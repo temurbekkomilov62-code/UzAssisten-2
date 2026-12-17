@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -17,16 +18,14 @@ import uz.assistent.domain.ai.ProviderInspector
 import uz.assistent.domain.model.AiConfig
 import uz.assistent.domain.model.AppLanguage
 import uz.assistent.domain.model.AppSettings
-import uz.assistent.domain.model.DarkMode
-import uz.assistent.domain.model.GitHubConfig
+import uz.assistent.domain.model.DetectedProvider
 import uz.assistent.domain.model.ImageGenConfig
 import uz.assistent.domain.model.MemoryFact
 import uz.assistent.domain.model.ModelProfile
 import uz.assistent.domain.model.ProviderCapabilities
-import uz.assistent.domain.model.SearchConfig
 import uz.assistent.domain.model.SttConfig
 import uz.assistent.domain.model.SttMode
-import uz.assistent.domain.model.ThemeStyle
+import uz.assistent.domain.model.TokenUsageStats
 import uz.assistent.domain.model.TtsProviderType
 import uz.assistent.domain.model.VoiceConfig
 import uz.assistent.domain.repository.SettingsRepository
@@ -42,21 +41,64 @@ class SettingsViewModel @Inject constructor(
     val settings: StateFlow<AppSettings> = repository.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
 
+    val tokenUsage: StateFlow<TokenUsageStats> = repository.tokenUsage
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TokenUsageStats())
+
     val ai: StateFlow<AiConfig> = config.ai
     val capabilities: StateFlow<ProviderCapabilities> = inspector.capabilities
     val modelProfiles: StateFlow<List<ModelProfile>> = config.modelProfiles
-    val search: StateFlow<SearchConfig> = config.search
-    val voice: StateFlow<VoiceConfig> = config.voice
-    val stt: StateFlow<SttConfig> = config.stt
-    val imageGen: StateFlow<ImageGenConfig> = config.imageGen
-    val github: StateFlow<GitHubConfig> = config.github
 
     val memoryFacts: StateFlow<List<MemoryFact>> = memoryRepository.facts()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    private var inspectJob: Job? = null
+
     init {
         if (config.ai.value.isUsable && !inspector.capabilities.value.tested) {
-            viewModelScope.launch { inspector.inspect(config.ai.value) }
+            inspectJob = viewModelScope.launch { inspector.inspect(config.ai.value) }
+        }
+    }
+
+    fun detectProviderForKey(apiKey: String): DetectedProvider? = inspector.detectByKey(apiKey)
+
+    fun providerDisplayName(baseUrl: String): String = inspector.displayNameForUrl(baseUrl)
+
+    fun autoConnectKey(apiKey: String, customBaseUrl: String? = null, customModel: String? = null) {
+        val cleanKey = apiKey.trim()
+        val detected = inspector.detectByKey(cleanKey)
+        val cleanCustomUrl = customBaseUrl?.trim().orEmpty()
+        val resolvedUrl = when {
+            detected != null && cleanCustomUrl.isBlank() -> detected.baseUrl
+            cleanCustomUrl.isNotBlank() -> cleanCustomUrl
+            detected != null -> detected.baseUrl
+            else -> config.ai.value.baseUrl
+        }
+        val cleanCustomModel = customModel?.trim().orEmpty()
+        val resolvedModel = when {
+            cleanCustomModel.isNotBlank() && (detected == null || resolvedUrl == config.ai.value.baseUrl) -> cleanCustomModel
+            detected != null -> detected.defaultModel
+            else -> config.ai.value.model
+        }
+        if (resolvedUrl.isBlank()) return
+        if (cleanKey.isBlank() && !VoiceConfig.isLocalUrl(resolvedUrl)) return
+
+        val initialConfig = AiConfig(baseUrl = resolvedUrl, apiKey = cleanKey, model = resolvedModel)
+        config.saveAi(initialConfig)
+        // Unify voice, STT, and image generation in full Auto mode so 1 key powers everything
+        config.saveVoice(VoiceConfig(provider = TtsProviderType.AUTO))
+        config.saveStt(SttConfig(mode = SttMode.AUTO))
+        config.saveImageGen(ImageGenConfig())
+
+        inspectJob?.cancel()
+        inspectJob = viewModelScope.launch {
+            val caps = inspector.inspect(initialConfig)
+            val bestModel = caps.recommendedChatModel
+            val currentExists = caps.models.any { it.id.equals(initialConfig.model, ignoreCase = true) }
+            if (caps.reachable && bestModel.isNotBlank() && (!currentExists || initialConfig.model.isBlank())) {
+                val updated = initialConfig.copy(model = bestModel)
+                config.saveAi(updated)
+                inspector.inspect(updated)
+            }
         }
     }
 
@@ -64,13 +106,27 @@ class SettingsViewModel @Inject constructor(
         val next = AiConfig(baseUrl.trim(), apiKey.trim(), model.trim())
         config.saveAi(next)
         if (next.isUsable) {
-            viewModelScope.launch { inspector.inspect(next) }
+            inspectJob?.cancel()
+            inspectJob = viewModelScope.launch { inspector.inspect(next) }
         }
     }
 
     fun detectCapabilities(baseUrl: String, model: String, apiKey: String) {
         val target = AiConfig(baseUrl.trim(), apiKey.trim(), model.trim())
-        viewModelScope.launch { inspector.inspect(target) }
+        inspectJob?.cancel()
+        inspectJob = viewModelScope.launch { inspector.inspect(target) }
+    }
+
+    fun selectModel(modelId: String) {
+        val cleanId = modelId.trim()
+        if (cleanId.isEmpty()) return
+        val current = config.ai.value
+        val updated = current.copy(model = cleanId)
+        config.saveAi(updated)
+        if (updated.isUsable) {
+            inspectJob?.cancel()
+            inspectJob = viewModelScope.launch { inspector.inspect(updated) }
+        }
     }
 
     fun saveModelProfile(
@@ -104,7 +160,8 @@ class SettingsViewModel @Inject constructor(
         config.activateModelProfile(id)
         val active = config.ai.value
         if (active.isUsable) {
-            viewModelScope.launch { inspector.inspect(active) }
+            inspectJob?.cancel()
+            inspectJob = viewModelScope.launch { inspector.inspect(active) }
         }
     }
 
@@ -112,73 +169,12 @@ class SettingsViewModel @Inject constructor(
         config.deleteModelProfile(id)
     }
 
-    fun saveSearch(tavilyKey: String) {
-        config.saveSearch(SearchConfig(tavilyKey.trim()))
+    fun setTokenBudget(limit: Long) {
+        viewModelScope.launch { repository.setTokenBudget(limit) }
     }
 
-    fun saveVoice(
-        provider: TtsProviderType,
-        baseUrl: String,
-        apiKey: String,
-        voiceId: String,
-        modelId: String,
-    ) {
-        val current = config.voice.value
-        config.saveVoice(
-            current.copy(
-                provider = provider,
-                baseUrl = baseUrl.trim(),
-                apiKey = apiKey.trim(),
-                voiceId = voiceId.trim(),
-                modelId = modelId.trim(),
-            ),
-        )
-    }
-
-    fun saveGitHub(token: String, username: String) {
-        config.saveGitHub(GitHubConfig(token.trim(), username.trim()))
-    }
-
-    fun saveStt(
-        mode: SttMode,
-        baseUrl: String,
-        apiKey: String,
-        model: String,
-        language: String,
-    ) {
-        config.saveStt(
-            SttConfig(
-                mode = mode,
-                baseUrl = baseUrl.trim(),
-                apiKey = apiKey.trim(),
-                model = model.trim().ifEmpty { "whisper-large-v3-turbo" },
-                language = language.trim().ifEmpty { "uz" },
-            ),
-        )
-    }
-
-    fun saveImageGen(
-        baseUrl: String,
-        apiKey: String,
-        model: String,
-        size: String,
-    ) {
-        config.saveImageGen(
-            ImageGenConfig(
-                baseUrl = baseUrl.trim(),
-                apiKey = apiKey.trim(),
-                model = model.trim().ifEmpty { "dall-e-3" },
-                size = size.trim().ifEmpty { "1024x1024" },
-            ),
-        )
-    }
-
-    fun setThemeStyle(value: ThemeStyle) {
-        viewModelScope.launch { repository.setThemeStyle(value) }
-    }
-
-    fun setDarkMode(value: DarkMode) {
-        viewModelScope.launch { repository.setDarkMode(value) }
+    fun resetTokenUsage() {
+        viewModelScope.launch { repository.resetTokenUsage() }
     }
 
     fun setLanguage(value: AppLanguage) {

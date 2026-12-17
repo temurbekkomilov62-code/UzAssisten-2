@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -15,6 +16,7 @@ import uz.assistent.domain.model.AppLanguage
 import uz.assistent.domain.model.AppSettings
 import uz.assistent.domain.model.DarkMode
 import uz.assistent.domain.model.ThemeStyle
+import uz.assistent.domain.model.TokenUsageStats
 import uz.assistent.domain.repository.SettingsRepository
 
 private val Context.settingsStore by preferencesDataStore(name = "settings")
@@ -32,9 +34,20 @@ class DataStoreSettingsRepository @Inject constructor(
         val agentTools = booleanPreferencesKey("agent_tools_enabled")
         val webFallback = booleanPreferencesKey("web_search_fallback_enabled")
         val streamAnimations = booleanPreferencesKey("stream_animations_enabled")
+
+        val promptTokens = longPreferencesKey("tok_prompt")
+        val completionTokens = longPreferencesKey("tok_completion")
+        val totalTokens = longPreferencesKey("tok_total")
+        val requestCount = longPreferencesKey("tok_requests")
+        val lastPromptTokens = longPreferencesKey("tok_last_prompt")
+        val lastCompletionTokens = longPreferencesKey("tok_last_completion")
+        val lastTotalTokens = longPreferencesKey("tok_last_total")
+        val tokenBudget = longPreferencesKey("tok_budget")
     }
 
     override val settings: Flow<AppSettings> = context.settingsStore.data.map { it.toSettings() }
+
+    override val tokenUsage: Flow<TokenUsageStats> = context.settingsStore.data.map { it.toTokenUsage() }
 
     override suspend fun setThemeStyle(value: ThemeStyle) {
         context.settingsStore.edit { it[Keys.theme] = value.name }
@@ -60,13 +73,56 @@ class DataStoreSettingsRepository @Inject constructor(
         context.settingsStore.edit { it[Keys.streamAnimations] = enabled }
     }
 
+    override suspend fun recordTokenUsage(promptTokens: Long, completionTokens: Long) {
+        val safePrompt = promptTokens.coerceAtLeast(0L)
+        val safeCompletion = completionTokens.coerceAtLeast(0L)
+        val addedTotal = safePrompt + safeCompletion
+        if (addedTotal <= 0L) return
+        context.settingsStore.edit { prefs ->
+            prefs[Keys.promptTokens] = (prefs[Keys.promptTokens] ?: 0L) + safePrompt
+            prefs[Keys.completionTokens] = (prefs[Keys.completionTokens] ?: 0L) + safeCompletion
+            prefs[Keys.totalTokens] = (prefs[Keys.totalTokens] ?: 0L) + addedTotal
+            prefs[Keys.requestCount] = (prefs[Keys.requestCount] ?: 0L) + 1L
+            prefs[Keys.lastPromptTokens] = safePrompt
+            prefs[Keys.lastCompletionTokens] = safeCompletion
+            prefs[Keys.lastTotalTokens] = addedTotal
+        }
+    }
+
+    override suspend fun setTokenBudget(limit: Long) {
+        context.settingsStore.edit { it[Keys.tokenBudget] = limit.coerceAtLeast(0L) }
+    }
+
+    override suspend fun resetTokenUsage() {
+        context.settingsStore.edit { prefs ->
+            prefs[Keys.promptTokens] = 0L
+            prefs[Keys.completionTokens] = 0L
+            prefs[Keys.totalTokens] = 0L
+            prefs[Keys.requestCount] = 0L
+            prefs[Keys.lastPromptTokens] = 0L
+            prefs[Keys.lastCompletionTokens] = 0L
+            prefs[Keys.lastTotalTokens] = 0L
+        }
+    }
+
     private fun Preferences.toSettings() = AppSettings(
-        themeStyle = enumOrDefault(this[Keys.theme], ThemeStyle.TEAL),
-        darkMode = enumOrDefault(this[Keys.dark], DarkMode.SYSTEM),
+        themeStyle = enumOrDefault(this[Keys.theme], ThemeStyle.MONO),
+        darkMode = enumOrDefault(this[Keys.dark], DarkMode.LIGHT),
         language = enumOrDefault(this[Keys.language], AppLanguage.SYSTEM),
         agentToolsEnabled = this[Keys.agentTools] ?: true,
         webSearchFallbackEnabled = this[Keys.webFallback] ?: true,
         streamAnimationsEnabled = this[Keys.streamAnimations] ?: true,
+    )
+
+    private fun Preferences.toTokenUsage() = TokenUsageStats(
+        promptTokens = this[Keys.promptTokens] ?: 0L,
+        completionTokens = this[Keys.completionTokens] ?: 0L,
+        totalTokens = this[Keys.totalTokens] ?: 0L,
+        requestCount = this[Keys.requestCount] ?: 0L,
+        lastPromptTokens = this[Keys.lastPromptTokens] ?: 0L,
+        lastCompletionTokens = this[Keys.lastCompletionTokens] ?: 0L,
+        lastTotalTokens = this[Keys.lastTotalTokens] ?: 0L,
+        tokenBudget = this[Keys.tokenBudget] ?: 0L,
     )
 }
 
