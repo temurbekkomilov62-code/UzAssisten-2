@@ -36,7 +36,10 @@ jobs:
             rm -rf /tmp/cmdtools.zip /tmp/cmdtools_extract
           fi
           yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_SDK_ROOT" --licenses >/dev/null || true
-          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_SDK_ROOT" "platform-tools"
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_SDK_ROOT" \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
           echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
           echo "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$ANDROID_SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
@@ -44,29 +47,77 @@ jobs:
       - name: Prepare Debug Keystore
         run: |
           if [ ! -f debug.keystore ]; then
-            keytool -genkeypair \
-              -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -keypass android \
-              -alias androiddebugkey \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair \
+                -v \
+                -keystore debug.keystore \
+                -storepass android \
+                -keypass android \
+                -alias androiddebugkey \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+
+      - name: Verify Firebase Config
+        shell: bash
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            if [[ "$GOOGLE_SERVICES_JSON" == \{* ]]; then
+              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            else
+              printf '%s' "$GOOGLE_SERVICES_JSON" | base64 -d > app/google-services.json
+            fi
+          fi
+          if [ ! -f app/google-services.json ]; then
+            echo "::error::app/google-services.json fayli GitHub repoda yo'q! AI Studio'dan qayta push qiling yoki GitHub Secrets'ga GOOGLE_SERVICES_JSON qo'shing."
+            exit 1
+          fi
+          if [ ! -f app/src/main/res/values/firebase_applet_config.xml ]; then
+            echo "::error::app/src/main/res/values/firebase_applet_config.xml fayli topilmadi!"
+            exit 1
           fi
 
       - name: Make Gradle Wrapper executable
         run: chmod +x ./gradlew
 
       - name: Assemble Debug APK
+        shell: bash
         run: |
+          set +e
           ./gradlew :app:assembleDebug \
             --no-daemon \
             --no-parallel \
-            --stacktrace \
+            --max-workers=2 \
+            --console=plain \
             -x test \
-            -Dorg.gradle.jvmargs="-Xmx4096m -XX:+HeapDumpOnOutOfMemoryError"
+            -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
+            -Dkotlin.daemon.jvmargs="-Xmx1536m -Dfile.encoding=UTF-8" 2>&1 | tee /tmp/gradle-build.log
+          EXIT_CODE=${PIPESTATUS[0]}
+          if [ "$EXIT_CODE" -ne 0 ]; then
+            echo "================ BUILD XATOSI QISQACHA ================"
+            SUMMARY=$(awk '/^\* What went wrong:/,/^BUILD FAILED/' /tmp/gradle-build.log | head -n 50)
+            if [ -n "$SUMMARY" ]; then
+              printf '%s\n' "$SUMMARY"
+            else
+              tail -n 40 /tmp/gradle-build.log
+            fi
+            echo "======================================================="
+            exit "$EXIT_CODE"
+          fi
+
+      - name: Upload Build Failure Log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-build-log
+          path: /tmp/gradle-build.log
 
       - name: Prepare APK output
         run: |
