@@ -69,11 +69,7 @@ jobs:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            if [[ "$GOOGLE_SERVICES_JSON" == \{* ]]; then
-              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-            else
-              printf '%s' "$GOOGLE_SERVICES_JSON" | base64 -d > app/google-services.json
-            fi
+            python3 -c 'import base64, json, os, pathlib; r = os.environ.get("GOOGLE_SERVICES_JSON", "").strip(); r = r if r.startswith("{") else base64.b64decode(r).decode("utf-8").strip(); json.loads(r); pathlib.Path("app/google-services.json").write_text(r + "\n", encoding="utf-8")'
           fi
           if [ ! -f app/google-services.json ]; then
             echo "::error::app/google-services.json fayli GitHub repoda yo'q! AI Studio'dan qayta push qiling yoki GitHub Secrets'ga GOOGLE_SERVICES_JSON qo'shing."
