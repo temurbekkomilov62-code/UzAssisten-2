@@ -160,6 +160,7 @@ class HttpProviderInspector @Inject constructor(
                 k.startsWith("xai-") -> DetectedProvider("xAI Grok", "https://api.x.ai/v1", "grok-3-mini")
                 k.startsWith("tgp_v1_") -> DetectedProvider("Together AI", "https://api.together.xyz/v1", "meta-llama/Llama-3.3-70B-Instruct-Turbo")
                 k.startsWith("fw_") -> DetectedProvider("Fireworks AI", "https://api.fireworks.ai/inference/v1", "accounts/fireworks/models/llama-v3p3-70b-instruct")
+                k.startsWith("apx-") || k.startsWith("apinex-") -> DetectedProvider("APInex", "https://api.apinex.bond/v1", "gpt-4o-mini")
                 k.startsWith("sk-") -> DetectedProvider("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini")
                 else -> null
             }
@@ -176,6 +177,7 @@ class HttpProviderInspector @Inject constructor(
                 lower.contains("api.together.xyz") -> "Together AI"
                 lower.contains("api.fireworks.ai") -> "Fireworks AI"
                 lower.contains("api.openai.com") -> "OpenAI"
+                lower.contains("apinex.bond") || lower.contains("apinex.ai") -> "APInex"
                 uz.assistent.domain.model.VoiceConfig.isLocalUrl(baseUrl) -> "Lokal Server"
                 baseUrl.isNotBlank() -> runCatching { java.net.URI(baseUrl).host }.getOrNull() ?: "Custom API"
                 else -> ""

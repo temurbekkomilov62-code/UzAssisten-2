@@ -86,6 +86,7 @@ import uz.assistent.domain.model.VoiceConfig
 private data class AiPreset(val label: String, val baseUrl: String, val model: String)
 
 private val QuickPresets = listOf(
+    AiPreset("APInex", "https://api.apinex.bond/v1", "gpt-4o-mini"),
     AiPreset("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
     AiPreset("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
     AiPreset("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
@@ -380,6 +381,27 @@ fun SettingsScreen(
                                 shape = RoundedCornerShape(14.dp),
                                 label = { Text(stringResource(CoreR.string.field_model)) },
                             )
+                            if (baseUrl.contains("apinex.bond", ignoreCase = true) || providerLabel.equals("APInex", ignoreCase = true)) {
+                                Text(
+                                    "APInex mashhur modellari:",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Row(
+                                    Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    listOf("gpt-4o-mini", "claude-3.5-sonnet", "deepseek-chat", "deepseek-reasoner", "gemini-2.5-flash", "gpt-4o").forEach { m ->
+                                        AssistChip(
+                                            onClick = {
+                                                model = m
+                                                savedToast = false
+                                            },
+                                            label = { Text(m) },
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

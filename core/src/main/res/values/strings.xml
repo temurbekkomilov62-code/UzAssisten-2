@@ -364,4 +364,5 @@
     <string name="google_ws_calendar">Calendar</string>
     <string name="google_ws_keep">Keep</string>
     <string name="google_account_chip_guest">Google Kirish</string>
+    <string name="default_web_client_id" translatable="false">837589214954-c0fc72dn36a9gfo1uabn1f1ern5pj2rg.apps.googleusercontent.com</string>
 </resources>
