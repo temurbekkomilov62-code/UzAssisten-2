@@ -97,9 +97,12 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material3.CircularProgressIndicator
 import uz.assistent.core.R as CoreR
 import uz.assistent.core.ui.AttachmentReader
 import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
+import uz.assistent.domain.ai.CloudAccountState
 import uz.assistent.domain.model.Attachment
 import uz.assistent.domain.model.Focus
 import uz.assistent.domain.model.SearchMode
@@ -112,6 +115,9 @@ fun HomeScreen(
     onOpenMenu: () -> Unit = {},
     onOpenVoiceCall: () -> Unit = {},
     onSubmit: (query: String, mode: SearchMode) -> Unit = { _, _ -> },
+    cloudAccount: CloudAccountState = CloudAccountState(),
+    isGoogleSigningIn: Boolean = false,
+    onGoogleSignIn: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
@@ -432,6 +438,46 @@ fun HomeScreen(
                         label = stringResource(CoreR.string.quick_cap_tools),
                         onClick = { query = quickReminderPrompt },
                     )
+                    if (!cloudAccount.isSignedIn) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .height(38.dp)
+                                .clip(CircleShape)
+                                .clickable(enabled = !isGoogleSigningIn, onClick = onGoogleSignIn)
+                                .testTag("home_google_signin_pill"),
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (isGoogleSigningIn) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                } else {
+                                    Icon(
+                                        Icons.Default.AccountCircle,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                                Text(
+                                    stringResource(CoreR.string.google_account_chip_guest),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
                 }
             }
 

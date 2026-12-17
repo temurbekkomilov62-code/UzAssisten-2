@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,10 +38,22 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.DataUsage
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.HourglassEmpty
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -64,11 +77,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -671,31 +686,140 @@ internal fun ErrorCard(
     detail: String,
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit,
+    onRetry: (() -> Unit)? = null,
 ) {
-    val message = stringResource(
+    val clipboardManager = LocalClipboardManager.current
+    val context = LocalContext.current
+    val copiedToastMsg = stringResource(CoreR.string.err_copied_toast)
+
+    val title = stringResource(
         when (error) {
             ChatError.NOT_CONFIGURED -> CoreR.string.err_not_configured
             ChatError.AUTH -> CoreR.string.err_auth
             ChatError.RATE_LIMIT -> CoreR.string.err_rate
+            ChatError.QUOTA_EXCEEDED -> CoreR.string.err_quota_exceeded
+            ChatError.MODEL_NOT_FOUND -> CoreR.string.err_model_not_found
+            ChatError.SERVER_ERROR -> CoreR.string.err_server
+            ChatError.CONTEXT_LENGTH_EXCEEDED -> CoreR.string.err_context_length
             ChatError.NETWORK -> CoreR.string.err_network
             ChatError.BUDGET_EXCEEDED -> CoreR.string.token_budget_exceeded
             ChatError.UNKNOWN -> CoreR.string.err_unknown
         },
     )
+
+    val icon = when (error) {
+        ChatError.NOT_CONFIGURED -> Icons.Default.Key
+        ChatError.AUTH -> Icons.Default.Lock
+        ChatError.RATE_LIMIT -> Icons.Default.HourglassEmpty
+        ChatError.QUOTA_EXCEEDED -> Icons.Default.AccountBalanceWallet
+        ChatError.MODEL_NOT_FOUND -> Icons.Default.SearchOff
+        ChatError.SERVER_ERROR -> Icons.Default.CloudOff
+        ChatError.CONTEXT_LENGTH_EXCEEDED -> Icons.Default.DataUsage
+        ChatError.NETWORK -> Icons.Default.WifiOff
+        ChatError.BUDGET_EXCEEDED -> Icons.Default.AccountBalanceWallet
+        ChatError.UNKNOWN -> Icons.Default.ErrorOutline
+    }
+
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.25f)),
+        modifier = Modifier.fillMaxWidth().testTag("chat_error_card"),
     ) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(message, style = MaterialTheme.typography.bodyMedium)
-            if (detail.isNotBlank() && error == ChatError.UNKNOWN) {
-                Text(detail.take(200), style = MaterialTheme.typography.bodySmall)
+        Column(
+            Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(22.dp).padding(top = 2.dp),
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                    if (detail.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                        ) {
+                            Text(
+                                detail.take(350),
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
             }
-            if (error == ChatError.NOT_CONFIGURED || error == ChatError.AUTH || error == ChatError.BUDGET_EXCEEDED) {
-                TextButton(onClick = onOpenSettings) { Text(stringResource(CoreR.string.open_settings)) }
-            } else {
-                TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) }
+
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (detail.isNotBlank()) {
+                    TextButton(
+                        onClick = {
+                            clipboardManager.setText(AnnotatedString("$title\n$detail"))
+                            Toast.makeText(context, copiedToastMsg, Toast.LENGTH_SHORT).show()
+                        },
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(CoreR.string.action_copy_error))
+                    }
+                }
+
+                if (onRetry != null && (error == ChatError.NETWORK || error == ChatError.RATE_LIMIT || error == ChatError.SERVER_ERROR || error == ChatError.UNKNOWN || error == ChatError.CONTEXT_LENGTH_EXCEEDED)) {
+                    Button(
+                        onClick = onRetry,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(CoreR.string.action_retry))
+                    }
+                    Spacer(Modifier.width(6.dp))
+                }
+
+                if (error == ChatError.NOT_CONFIGURED || error == ChatError.AUTH || error == ChatError.MODEL_NOT_FOUND || error == ChatError.BUDGET_EXCEEDED || error == ChatError.QUOTA_EXCEEDED) {
+                    Button(
+                        onClick = onOpenSettings,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(CoreR.string.open_settings))
+                    }
+                    Spacer(Modifier.width(6.dp))
+                }
+
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(CoreR.string.action_dismiss))
+                }
             }
         }
     }

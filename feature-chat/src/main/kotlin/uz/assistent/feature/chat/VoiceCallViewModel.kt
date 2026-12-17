@@ -9,8 +9,11 @@ import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -33,6 +36,7 @@ import uz.assistent.domain.model.ToolStep
 import uz.assistent.domain.model.VoiceConfig
 import uz.assistent.domain.pipeline.PipelineEvent
 import uz.assistent.domain.repository.SettingsRepository
+import uz.assistent.domain.tools.ScreenAgentBridge
 
 enum class VoicePhase { IDLE, LISTENING, THINKING, SPEAKING }
 
@@ -74,6 +78,10 @@ class VoiceCallViewModel @Inject constructor(
         ),
     )
     val state: StateFlow<VoiceCallUiState> = _state.asStateFlow()
+    val isScreenAgentEnabled: StateFlow<Boolean> = ScreenAgentBridge.isServiceEnabled
+
+    private val _pendingActions = MutableSharedFlow<ToolStep>(extraBufferCapacity = 8)
+    val pendingActions: SharedFlow<ToolStep> = _pendingActions.asSharedFlow()
 
     private var conversationId: Long = -1L
     private var pipelineJob: Job? = null
@@ -195,7 +203,20 @@ class VoiceCallViewModel @Inject constructor(
                 return@launch
             }
 
-            val attachments = listOfNotNull(frameAttachment)
+            val screenEnabled = ScreenAgentBridge.isServiceEnabled.value
+            val qLower = question.lowercase()
+            val wantsScreenVisual = screenEnabled &&
+                frameAttachment == null &&
+                _state.value.isVisionSupported &&
+                (qLower.contains("ekran") || qLower.contains("screen") || qLower.contains("экран") || qLower.contains("ko'r"))
+            val screenShot = if (wantsScreenVisual) ScreenAgentBridge.captureScreenshot() else null
+            val screenSummary = if (screenEnabled && (wantsScreenVisual || qLower.contains("bos") || qLower.contains("yoz") || qLower.contains("ilova"))) {
+                ScreenAgentBridge.readScreen().summary
+            } else {
+                ""
+            }
+
+            val attachments = listOfNotNull(frameAttachment ?: screenShot)
             val isNew = conversationId < 0
             val history = if (isNew) emptyList() else conversations.history(conversationId)
             if (isNew) {
@@ -214,7 +235,7 @@ class VoiceCallViewModel @Inject constructor(
                 else -> PromptLang.UZ
             }
             val livePrompt = if (attachments.isNotEmpty()) {
-                "Bu Gemini Live uslubidagi jonli ovoz va kamera ko'rish suhbati. Foydalanuvchi kamerada ko'rsatayotgan tasvirni tahlil qilib, qisqa, aniq va og'zaki nutqqa qulay (2-4 gap) javob ber."
+                "Bu Gemini Live uslubidagi jonli ovoz va ko'rish suhbati. Tasvir yoki ekranni tahlil qilib, qisqa, aniq va og'zaki nutqqa qulay (2-4 gap) javob ber."
             } else {
                 "Bu jonli ovozli suhbat. Javobni qisqa, tabiiy va og'zaki nutqqa qulay (2-4 gap) qilib ber."
             }
@@ -223,16 +244,28 @@ class VoiceCallViewModel @Inject constructor(
                 language = promptLang,
                 memory = memText,
                 spaceInstructions = livePrompt,
+                screenContext = screenSummary,
             )
 
             val answer = StringBuilder()
             val tools = ArrayList<ToolStep>()
             try {
-                pipeline.run(history, question, SearchMode.QUICK, ctx, attachments).collect { event ->
+                pipeline.run(
+                    history = history,
+                    question = question,
+                    mode = SearchMode.QUICK,
+                    ctx = ctx,
+                    attachments = attachments,
+                    includeRelated = false,
+                    isVoiceLive = true,
+                ).collect { event ->
                     when (event) {
                         is PipelineEvent.ToolExecuted -> {
                             tools += event.step
                             _state.update { it.copy(lastTools = tools.toList()) }
+                            if (event.step.actionType.isNotBlank()) {
+                                _pendingActions.tryEmit(event.step)
+                            }
                         }
                         is PipelineEvent.Token -> {
                             answer.append(event.text)
@@ -254,8 +287,31 @@ class VoiceCallViewModel @Inject constructor(
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: uz.assistent.domain.ai.AiException) {
+                val detailLower = e.message.orEmpty().lowercase()
+                val msg = when {
+                    e.httpCode == 401 || e.httpCode == 403 ->
+                        "API kaliti noto'g'ri yoki ruxsat yo'q (${e.httpCode}). ${e.message.orEmpty()}"
+                    e.httpCode == 402 || detailLower.contains("insufficient_quota") || detailLower.contains("insufficient credit") ->
+                        "API hisobingizda balans yoki oylik kvota tugagan (402). Provayder kabinetini tekshiring."
+                    e.httpCode == 429 ->
+                        "So'rovlar juda tez yuborildi (429). Bir necha soniya kutib qayta gapiring."
+                    e.httpCode == 404 ->
+                        "Tanlangan model topilmadi (404). ${e.message.orEmpty()}"
+                    e.httpCode in 500..599 ->
+                        "Serverda vaqtinchalik uzilish (${e.httpCode}). ${e.message.orEmpty()}"
+                    else -> e.message?.takeIf { it.isNotBlank() } ?: "AI xatosi (${e.httpCode})"
+                }.trim()
+                _state.update { it.copy(phase = VoicePhase.IDLE, error = msg) }
+            } catch (e: java.io.IOException) {
+                val msg = when (e) {
+                    is java.net.UnknownHostException -> "Server manzili topilmadi. Internetni tekshiring."
+                    is java.net.SocketTimeoutException -> "Server javob berish vaqti tugadi (Timeout)."
+                    else -> "Tarmoq xatosi: ${e.message ?: "ulanish uzildi"}"
+                }
+                _state.update { it.copy(phase = VoicePhase.IDLE, error = msg) }
             } catch (e: Exception) {
-                _state.update { it.copy(phase = VoicePhase.IDLE, error = e.message ?: "Xatolik") }
+                _state.update { it.copy(phase = VoicePhase.IDLE, error = e.message ?: "Kutilmagan xatolik yuz berdi") }
             }
         }
     }

@@ -223,6 +223,14 @@ fun ChatScreen(
         if (itemCount > 0) listState.animateScrollToItem(itemCount - 1)
     }
 
+    LaunchedEffect(viewModel) {
+        viewModel.pendingActions.collect { step ->
+            if (isAutoExecutableAction(step.actionType)) {
+                executePhoneAction(context, step)
+            }
+        }
+    }
+
     Column(
         modifier
             .fillMaxSize()
@@ -463,7 +471,13 @@ fun ChatScreen(
                 }
                 state.error?.let { err ->
                     item(key = "error") {
-                        ErrorCard(err, state.errorDetail, onOpenSettings, viewModel::dismissError)
+                        ErrorCard(
+                            error = err,
+                            detail = state.errorDetail,
+                            onOpenSettings = onOpenSettings,
+                            onDismiss = viewModel::dismissError,
+                            onRetry = viewModel::retry,
+                        )
                     }
                 }
             }

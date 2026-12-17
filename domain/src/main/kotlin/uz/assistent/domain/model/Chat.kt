@@ -84,6 +84,7 @@ data class PromptContext(
     val memory: String = "",
     val spaceInstructions: String = "",
     val fileContext: String = "",
+    val screenContext: String = "",
     val focus: Focus = Focus.ALL,
 )
 

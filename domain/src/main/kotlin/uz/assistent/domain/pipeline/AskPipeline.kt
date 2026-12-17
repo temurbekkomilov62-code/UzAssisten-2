@@ -40,6 +40,8 @@ class AskPipeline(
         mode: SearchMode,
         ctx: PromptContext,
         attachments: List<Attachment> = emptyList(),
+        includeRelated: Boolean = true,
+        isVoiceLive: Boolean = false,
     ): Flow<PipelineEvent> = flow {
         val toolSteps = ArrayList<ToolStep>()
         val qLower = question.lowercase()
@@ -50,8 +52,26 @@ class AskPipeline(
             qLower.contains("ha") || qLower.contains("yoq")
         )
 
-        if (tools.isNotEmpty() && attachments.none { it.base64Data.isNotEmpty() } && !isConversational) {
-            val toolMap = tools.associateBy { it.name }
+        val toolMap = tools.associateBy { it.name }
+        val fastMatch = uz.assistent.domain.tools.FastCommandMatcher.match(question)
+        if (fastMatch != null && toolMap.containsKey(fastMatch.call.name)) {
+            emit(PipelineEvent.Status(PipelineEvent.Step.USING_TOOLS))
+            val tool = toolMap.getValue(fastMatch.call.name)
+            val result = safe { tool.execute(fastMatch.call.arguments) }
+            if (result != null) {
+                val step = ToolStep(
+                    toolName = tool.name,
+                    inputSummary = result.displayInput.ifBlank { fastMatch.call.arguments.values.joinToString(", ") },
+                    outputSummary = result.displayOutput.ifBlank { result.output.take(180) },
+                    actionType = result.actionType,
+                    actionPayload = result.actionPayload,
+                )
+                toolSteps += step
+                emit(PipelineEvent.ToolExecuted(step))
+            }
+        }
+
+        if (fastMatch == null && tools.isNotEmpty() && attachments.none { it.base64Data.isNotEmpty() } && !isConversational) {
             val scratch = StringBuilder()
             val recentHistory = history.takeLast(2).map {
                 it.copy(
@@ -91,14 +111,24 @@ class AskPipeline(
             }
         }
 
-        val handledLocally = toolSteps.isNotEmpty() &&
-            mode == SearchMode.QUICK &&
-            toolSteps.none { it.toolName == "fetch_url" }
+        val enrichedCtx = if (
+            ctx.screenContext.isBlank() &&
+            uz.assistent.domain.tools.ScreenAgentBridge.isServiceEnabled.value &&
+            (qLower.contains("ekran") || qLower.contains("screen") || qLower.contains("экран") || qLower.contains("buni") || qLower.contains("bos"))
+        ) {
+            val snap = safe { uz.assistent.domain.tools.ScreenAgentBridge.readScreen() }
+            if (snap != null && snap.summary.isNotBlank()) ctx.copy(screenContext = snap.summary) else ctx
+        } else {
+            ctx
+        }
+
+        val handledLocally = (fastMatch?.skipWebSearch == true && toolSteps.isNotEmpty()) ||
+            (toolSteps.isNotEmpty() && mode == SearchMode.QUICK && toolSteps.none { it.toolName == "fetch_url" })
 
         var sources = emptyList<Source>()
-        if (search != null && !handledLocally && !isConversational && mode != SearchMode.QUICK) {
+        if (search != null && !handledLocally && !isConversational && mode != SearchMode.QUICK && !isVoiceLive) {
             emit(PipelineEvent.Status(PipelineEvent.Step.REFORMULATING))
-            val plan = planQueries(history, question, mode, ctx)
+            val plan = planQueries(history, question, mode, enrichedCtx)
             if (plan.needsSearch && plan.queries.isNotEmpty()) {
                 emit(PipelineEvent.Status(PipelineEvent.Step.SEARCHING))
                 sources = gather(search, plan.queries, 6)
@@ -108,8 +138,8 @@ class AskPipeline(
 
         emit(PipelineEvent.Status(PipelineEvent.Step.ANSWERING))
         val messages = buildList {
-            add(ChatMessage(role = Role.SYSTEM, content = SystemPrompts.main(ctx, mode, sources, toolSteps)))
-            history.takeLast(12).forEach { msg ->
+            add(ChatMessage(role = Role.SYSTEM, content = SystemPrompts.main(enrichedCtx, mode, sources, toolSteps)))
+            history.takeLast(if (isVoiceLive) 6 else 12).forEach { msg ->
                 val attachmentNote = msg.attachments
                     .filter { it.textContent.isNotBlank() || it.name.isNotBlank() }
                     .joinToString("\n") { att ->
@@ -138,8 +168,8 @@ class AskPipeline(
             answer.append(it)
             emit(PipelineEvent.Token(it))
         }
-        if (answer.isNotBlank()) {
-            val related = safe { relatedQuestions(question, answer.toString(), ctx) }.orEmpty()
+        if (includeRelated && !isVoiceLive && fastMatch == null && answer.isNotBlank()) {
+            val related = safe { relatedQuestions(question, answer.toString(), enrichedCtx) }.orEmpty()
             if (related.isNotEmpty()) emit(PipelineEvent.Related(related))
         }
     }

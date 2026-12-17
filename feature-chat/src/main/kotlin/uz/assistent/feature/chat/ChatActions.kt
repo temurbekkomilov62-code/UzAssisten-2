@@ -60,7 +60,27 @@ internal fun saveImageToGallery(context: Context, file: File): Boolean = runCatc
     true
 }.getOrDefault(false)
 
+internal fun isAutoExecutableAction(actionType: String): Boolean = actionType in setOf(
+    "SET_ALARM",
+    "SET_TIMER",
+    "OPEN_URL",
+    "COMPOSE_EMAIL",
+    "OPEN_APP",
+    "YOUTUBE_SEARCH",
+    "OPEN_TELEGRAM",
+    "OPEN_WHATSAPP",
+    "MAPS_SEARCH",
+    "DIAL_PHONE",
+    "SEND_SMS",
+    "SHARE_TEXT",
+)
+
 internal fun executePhoneAction(context: Context, step: ToolStep) {
+    fun launchActivity(intent: Intent) {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+    }
+
     runCatching {
         when (step.actionType) {
             "SET_ALARM" -> {
@@ -73,7 +93,7 @@ internal fun executePhoneAction(context: Context, step: ToolStep) {
                     putExtra(AlarmClock.EXTRA_MINUTES, parts.getOrNull(1)?.toIntOrNull() ?: 0)
                     putExtra(AlarmClock.EXTRA_MESSAGE, label)
                 }
-                context.startActivity(intent)
+                launchActivity(intent)
             }
             "SET_TIMER" -> {
                 val parts = step.actionPayload.split("|", limit = 2)
@@ -83,10 +103,47 @@ internal fun executePhoneAction(context: Context, step: ToolStep) {
                     putExtra(AlarmClock.EXTRA_LENGTH, seconds)
                     putExtra(AlarmClock.EXTRA_MESSAGE, label)
                 }
-                context.startActivity(intent)
+                launchActivity(intent)
             }
-            "OPEN_URL" -> {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(step.actionPayload)))
+            "OPEN_URL", "OPEN_TELEGRAM", "OPEN_WHATSAPP" -> {
+                launchActivity(Intent(Intent.ACTION_VIEW, Uri.parse(step.actionPayload)))
+            }
+            "YOUTUBE_SEARCH" -> {
+                val encoded = Uri.encode(step.actionPayload)
+                val appIntent = Intent(Intent.ACTION_SEARCH).apply {
+                    setPackage("com.google.android.youtube")
+                    putExtra("query", step.actionPayload)
+                }
+                val launchedApp = runCatching {
+                    launchActivity(appIntent)
+                    true
+                }.getOrDefault(false)
+                if (!launchedApp) {
+                    launchActivity(
+                        Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://www.youtube.com/results?search_query=$encoded"),
+                        ),
+                    )
+                }
+            }
+            "MAPS_SEARCH" -> {
+                val encoded = Uri.encode(step.actionPayload)
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$encoded"))
+                launchActivity(intent)
+            }
+            "DIAL_PHONE" -> {
+                val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${step.actionPayload}"))
+                launchActivity(intent)
+            }
+            "SEND_SMS" -> {
+                val parts = step.actionPayload.split("|", limit = 2)
+                val phone = parts.getOrNull(0).orEmpty()
+                val msg = parts.getOrNull(1).orEmpty()
+                val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(phone)}")).apply {
+                    if (msg.isNotBlank()) putExtra("sms_body", msg)
+                }
+                launchActivity(intent)
             }
             "COMPOSE_EMAIL" -> {
                 val parts = step.actionPayload.split("|", limit = 3)
@@ -96,16 +153,37 @@ internal fun executePhoneAction(context: Context, step: ToolStep) {
                     if (!parts.getOrNull(1).isNullOrBlank()) putExtra(Intent.EXTRA_SUBJECT, parts[1])
                     if (!parts.getOrNull(2).isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, parts[2])
                 }
-                context.startActivity(intent)
+                launchActivity(intent)
             }
             "OPEN_APP" -> {
                 val launch = context.packageManager.getLaunchIntentForPackage(step.actionPayload)
-                if (launch != null) context.startActivity(launch)
+                if (launch != null) {
+                    launchActivity(launch)
+                } else {
+                    val webFallback = when {
+                        step.actionPayload.contains("youtube") -> "https://www.youtube.com"
+                        step.actionPayload.contains("telegram") -> "https://t.me"
+                        step.actionPayload.contains("instagram") -> "https://www.instagram.com"
+                        step.actionPayload.contains("whatsapp") -> "https://wa.me"
+                        step.actionPayload.contains("maps") -> "https://maps.google.com"
+                        else -> ""
+                    }
+                    if (webFallback.isNotEmpty()) {
+                        launchActivity(Intent(Intent.ACTION_VIEW, Uri.parse(webFallback)))
+                    } else {
+                        error("Launch intent topilmadi")
+                    }
+                }
             }
             "SHARE_TEXT" -> {
                 shareText(context, "UzAssistent", step.actionPayload)
             }
+            "OPEN_SCREEN_AGENT_SETTINGS" -> {
+                launchActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
         }
+    }.onFailure {
+        Toast.makeText(context, context.getString(CoreR.string.action_launch_failed), Toast.LENGTH_SHORT).show()
     }
 }
 

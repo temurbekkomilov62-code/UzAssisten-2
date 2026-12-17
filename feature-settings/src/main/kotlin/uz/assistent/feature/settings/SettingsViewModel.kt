@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import uz.assistent.domain.ai.CloudAccountState
+import uz.assistent.domain.ai.CloudSyncManager
 import uz.assistent.domain.ai.ConfigRepository
 import uz.assistent.domain.ai.MemoryRepository
 import uz.assistent.domain.ai.ProviderInspector
@@ -29,6 +31,7 @@ import uz.assistent.domain.model.TokenUsageStats
 import uz.assistent.domain.model.TtsProviderType
 import uz.assistent.domain.model.VoiceConfig
 import uz.assistent.domain.repository.SettingsRepository
+import uz.assistent.domain.tools.ScreenAgentBridge
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
@@ -36,6 +39,7 @@ class SettingsViewModel @Inject constructor(
     private val config: ConfigRepository,
     private val memoryRepository: MemoryRepository,
     private val inspector: ProviderInspector,
+    private val cloudSyncManager: CloudSyncManager,
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = repository.settings
@@ -45,8 +49,13 @@ class SettingsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TokenUsageStats())
 
     val ai: StateFlow<AiConfig> = config.ai
+    val imageGen: StateFlow<ImageGenConfig> = config.imageGen
+    val stt: StateFlow<SttConfig> = config.stt
+    val voice: StateFlow<VoiceConfig> = config.voice
     val capabilities: StateFlow<ProviderCapabilities> = inspector.capabilities
+    val isScreenAgentEnabled: StateFlow<Boolean> = ScreenAgentBridge.isServiceEnabled
     val modelProfiles: StateFlow<List<ModelProfile>> = config.modelProfiles
+    val cloudAccount: StateFlow<CloudAccountState> = cloudSyncManager.accountState
 
     val memoryFacts: StateFlow<List<MemoryFact>> = memoryRepository.facts()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -129,6 +138,60 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun selectImageModel(modelId: String) {
+        val cleanId = modelId.trim()
+        if (cleanId.isEmpty() || cleanId == "AUTO") {
+            config.saveImageGen(ImageGenConfig())
+        } else {
+            val cur = config.ai.value
+            config.saveImageGen(
+                ImageGenConfig(
+                    baseUrl = cur.baseUrl,
+                    apiKey = cur.apiKey,
+                    model = cleanId,
+                ),
+            )
+        }
+    }
+
+    fun selectSttModel(modelId: String) {
+        val cleanId = modelId.trim()
+        when {
+            cleanId == "SYSTEM" -> config.saveStt(SttConfig(mode = SttMode.SYSTEM))
+            cleanId.isEmpty() || cleanId == "AUTO" -> config.saveStt(SttConfig(mode = SttMode.AUTO))
+            else -> {
+                val cur = config.ai.value
+                config.saveStt(
+                    SttConfig(
+                        mode = SttMode.CLOUD_WHISPER,
+                        baseUrl = cur.baseUrl,
+                        apiKey = cur.apiKey,
+                        model = cleanId,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun selectTtsModel(modelId: String) {
+        val cleanId = modelId.trim()
+        when {
+            cleanId == "SYSTEM" -> config.saveVoice(VoiceConfig(provider = TtsProviderType.SYSTEM))
+            cleanId.isEmpty() || cleanId == "AUTO" -> config.saveVoice(VoiceConfig(provider = TtsProviderType.AUTO))
+            else -> {
+                val cur = config.ai.value
+                config.saveVoice(
+                    VoiceConfig(
+                        provider = TtsProviderType.OPENAI_COMPAT,
+                        baseUrl = cur.baseUrl,
+                        apiKey = cur.apiKey,
+                        modelId = cleanId,
+                    ),
+                )
+            }
+        }
+    }
+
     fun saveModelProfile(
         name: String,
         baseUrl: String,
@@ -206,5 +269,13 @@ class SettingsViewModel @Inject constructor(
 
     fun deleteMemory(id: Long) {
         viewModelScope.launch { memoryRepository.delete(id) }
+    }
+
+    fun syncCloudNow() {
+        viewModelScope.launch { cloudSyncManager.syncAllNow() }
+    }
+
+    fun clearCloudError() {
+        viewModelScope.launch { cloudSyncManager.clearCloudError() }
     }
 }

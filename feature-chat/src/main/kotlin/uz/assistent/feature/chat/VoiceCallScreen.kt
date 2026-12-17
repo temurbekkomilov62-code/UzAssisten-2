@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -50,10 +51,12 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -106,8 +109,18 @@ fun VoiceCallScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val isScreenAgentEnabled by viewModel.isScreenAgentEnabled.collectAsStateWithLifecycle()
     var showLangMenu by remember { mutableStateOf(false) }
+    var showScreenDialog by remember { mutableStateOf(false) }
     var liveAmplitude by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(viewModel) {
+        viewModel.pendingActions.collect { step ->
+            if (isAutoExecutableAction(step.actionType)) {
+                executePhoneAction(context, step)
+            }
+        }
+    }
 
     var hasMicPermission by remember {
         mutableStateOf(
@@ -269,16 +282,23 @@ fun VoiceCallScreen(
         }
         delay(280L)
         var speechStarted = false
+        var activeFrames = 0
         var silentMs = 0L
         var elapsedMs = 0L
         while (isActive && viewModel.state.value.phase == VoicePhase.LISTENING && audioRecorder.isRecording) {
             val amp = audioRecorder.currentAmplitude()
             liveAmplitude = (amp / 10_000f).coerceIn(0f, 1f)
-            if (amp > 1400) {
-                speechStarted = true
+            if (amp > 1800) {
+                activeFrames++
+                if (activeFrames >= 3) {
+                    speechStarted = true
+                }
                 silentMs = 0L
-            } else if (speechStarted && amp < 850) {
-                silentMs += 120L
+            } else {
+                activeFrames = 0
+                if (speechStarted && amp < 850) {
+                    silentMs += 120L
+                }
             }
             if ((speechStarted && silentMs >= 1350L) || (speechStarted && elapsedMs >= 25_000L)) {
                 liveAmplitude = 0f
@@ -495,6 +515,44 @@ fun VoiceCallScreen(
                                 onClick = { viewModel.setUseCloudStt(false) },
                             )
                         }
+                    }
+                }
+
+                Spacer(Modifier.width(8.dp))
+
+                Surface(
+                    shape = CircleShape,
+                    color = if (isScreenAgentEnabled) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isScreenAgentEnabled) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(36.dp)
+                        .clip(CircleShape)
+                        .testTag("voice_screen_agent_chip")
+                        .clickable { showScreenDialog = true },
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(if (isScreenAgentEnabled) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant),
+                        )
+                        Text(
+                            stringResource(
+                                if (isScreenAgentEnabled) CoreR.string.screen_agent_chip_on else CoreR.string.screen_agent_chip_off,
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isScreenAgentEnabled) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
                     }
                 }
             }
@@ -743,13 +801,92 @@ fun VoiceCallScreen(
             }
 
             state.error?.let { err ->
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    err,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                    textAlign = TextAlign.Center,
-                )
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.3f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp),
+                ) {
+                    Column(
+                        Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                stringResource(CoreR.string.voice_error_title),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = { viewModel.setError(null) },
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = stringResource(CoreR.string.action_dismiss),
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            err,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(start = 28.dp),
+                        )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (err.contains("kalit", ignoreCase = true) || err.contains("API", ignoreCase = true)) {
+                                Button(
+                                    onClick = onOpenSettings,
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.error,
+                                        contentColor = MaterialTheme.colorScheme.onError,
+                                    ),
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Text(stringResource(CoreR.string.open_settings))
+                                }
+                            } else {
+                                Button(
+                                    onClick = {
+                                        viewModel.setError(null)
+                                        handleOrbOrMicTap()
+                                    },
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.error,
+                                        contentColor = MaterialTheme.colorScheme.onError,
+                                    ),
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(stringResource(CoreR.string.voice_error_retry))
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // Gemini Live Bottom Dock: Camera + Flip + Mic/Pause + End Call
@@ -828,6 +965,56 @@ fun VoiceCallScreen(
                 }
             }
         }
+    }
+
+    if (showScreenDialog) {
+        androidx.compose.material3.AlertDialog(
+            containerColor = MaterialTheme.colorScheme.surface,
+            onDismissRequest = { showScreenDialog = false },
+            title = { Text(stringResource(CoreR.string.screen_agent_section_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        if (isScreenAgentEnabled) CoreR.string.screen_agent_active_hint else CoreR.string.screen_agent_disclosure,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showScreenDialog = false
+                        if (isScreenAgentEnabled) {
+                            viewModel.submitSpokenQuery("Hozir ekranda nima bor?") { reply ->
+                                speechPlayer.speak(
+                                    text = reply,
+                                    onStart = { viewModel.setPhase(VoicePhase.SPEAKING) },
+                                    onComplete = { viewModel.setPhase(VoicePhase.IDLE) },
+                                )
+                            }
+                        } else {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
+                        }
+                    },
+                ) {
+                    Text(
+                        stringResource(
+                            if (isScreenAgentEnabled) CoreR.string.screen_agent_read_now else CoreR.string.screen_agent_enable_btn,
+                        ),
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showScreenDialog = false }) {
+                    Text(stringResource(CoreR.string.cancel))
+                }
+            },
+        )
     }
 }
 

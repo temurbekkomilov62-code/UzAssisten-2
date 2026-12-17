@@ -10,6 +10,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -32,55 +35,103 @@ class OpenAiCompatProvider(
 ) : AiProvider {
 
     override fun stream(messages: List<ChatMessage>): Flow<String> = flow {
-        val call = client.newCall(request(messages, stream = true))
         var reportedUsage: TokenCount? = null
         var outputChars = 0
         var streamStarted = false
-        try {
-            call.execute().use { resp ->
-                if (!resp.isSuccessful) throw AiException(resp.code, resp.body?.string().orEmpty().take(500))
-                val source = resp.body?.source() ?: throw AiException(resp.code, "empty body")
-                streamStarted = true
-                while (true) {
-                    currentCoroutineContext().ensureActive()
-                    val line = source.readUtf8Line() ?: break
-                    OpenAiSse.parseUsageFromLine(line, json)?.let { reportedUsage = it }
-                    when (val event = OpenAiSse.parseLine(line, json)) {
-                        SseEvent.Done -> break
-                        is SseEvent.Delta -> {
-                            outputChars += event.text.length
-                            emit(event.text)
+        var attempt = 0
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val call = client.newCall(request(messages, stream = true))
+            var shouldRetry429 = false
+            var retryWaitMs = 0L
+            try {
+                call.execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        val raw = resp.body?.string().orEmpty()
+                        if (resp.code == 429 && attempt < 2) {
+                            shouldRetry429 = true
+                            retryWaitMs = retryDelayMs(resp.header("Retry-After"), attempt)
+                        } else {
+                            throw AiException(resp.code, extractErrorMessage(raw))
                         }
-                        SseEvent.Ignore -> Unit
+                    } else {
+                        val source = resp.body?.source() ?: throw AiException(resp.code, "empty body")
+                        streamStarted = true
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val line = source.readUtf8Line() ?: break
+                            OpenAiSse.parseUsageFromLine(line, json)?.let { reportedUsage = it }
+                            when (val event = OpenAiSse.parseLine(line, json)) {
+                                SseEvent.Done -> break
+                                is SseEvent.Delta -> {
+                                    outputChars += event.text.length
+                                    emit(event.text)
+                                }
+                                SseEvent.Ignore -> Unit
+                            }
+                        }
                     }
                 }
+            } finally {
+                call.cancel()
             }
-        } finally {
-            call.cancel()
-            if (streamStarted && (reportedUsage != null || outputChars > 0)) {
-                val usage = reportedUsage
-                val promptTok = usage?.promptTokens ?: estimatePromptTokens(messages)
-                val compTok = usage?.completionTokens ?: estimateTextTokens(outputChars)
-                if (promptTok > 0L || compTok > 0L) {
-                    onUsage(promptTok, compTok)
-                }
+            if (shouldRetry429) {
+                attempt++
+                kotlinx.coroutines.delay(retryWaitMs)
+                continue
+            }
+            break
+        }
+        if (streamStarted && (reportedUsage != null || outputChars > 0)) {
+            val usage = reportedUsage
+            val promptTok = usage?.promptTokens ?: estimatePromptTokens(messages)
+            val compTok = usage?.completionTokens ?: estimateTextTokens(outputChars)
+            if (promptTok > 0L || compTok > 0L) {
+                onUsage(promptTok, compTok)
             }
         }
     }.flowOn(Dispatchers.IO)
 
     override suspend fun complete(messages: List<ChatMessage>): String = withContext(Dispatchers.IO) {
-        client.newCall(request(messages, stream = false)).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw AiException(resp.code, body.take(500))
-            val answer = OpenAiSse.parseCompletion(body, json)
-            val usage = OpenAiSse.parseUsage(body, json)
-            val promptTok = usage?.promptTokens ?: estimatePromptTokens(messages)
-            val compTok = usage?.completionTokens ?: estimateTextTokens(answer.length)
-            if (promptTok > 0L || compTok > 0L) {
-                onUsage(promptTok, compTok)
+        var attempt = 0
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val call = client.newCall(request(messages, stream = false))
+            var waitMs = -1L
+            val result = call.execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    if (resp.code == 429 && attempt < 2) {
+                        waitMs = retryDelayMs(resp.header("Retry-After"), attempt)
+                        null
+                    } else {
+                        throw AiException(resp.code, extractErrorMessage(body))
+                    }
+                } else {
+                    val answer = OpenAiSse.parseCompletion(body, json)
+                    val usage = OpenAiSse.parseUsage(body, json)
+                    val promptTok = usage?.promptTokens ?: estimatePromptTokens(messages)
+                    val compTok = usage?.completionTokens ?: estimateTextTokens(answer.length)
+                    if (promptTok > 0L || compTok > 0L) {
+                        onUsage(promptTok, compTok)
+                    }
+                    answer
+                }
             }
-            answer
+            if (result != null) return@withContext result
+            attempt++
+            kotlinx.coroutines.delay(waitMs)
         }
+        @Suppress("UNREACHABLE_CODE")
+        ""
+    }
+
+    private fun retryDelayMs(retryAfterHeader: String?, attempt: Int): Long {
+        val headerSec = retryAfterHeader?.trim()?.toLongOrNull()
+        if (headerSec != null && headerSec > 0L) {
+            return (headerSec * 1000L).coerceIn(500L, 3500L)
+        }
+        return if (attempt == 0) 1100L else 2200L
     }
 
     private fun request(messages: List<ChatMessage>, stream: Boolean): Request {
@@ -147,4 +198,15 @@ class OpenAiCompatProvider(
 
     private fun estimateTextTokens(chars: Int): Long =
         if (chars <= 0) 0L else ((chars + 3) / 4).toLong().coerceAtLeast(1L)
+
+    private fun extractErrorMessage(body: String): String {
+        if (body.isBlank()) return ""
+        return runCatching {
+            val root = json.parseToJsonElement(body).jsonObject
+            root["error"]?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull
+                ?: root["message"]?.jsonPrimitive?.contentOrNull
+                ?: root["detail"]?.jsonPrimitive?.contentOrNull
+                ?: body.take(400)
+        }.getOrDefault(body.take(400))
+    }
 }
