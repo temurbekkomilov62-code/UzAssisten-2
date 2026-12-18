@@ -1,10 +1,17 @@
-name: OpenCode AI Review
+name: OpenCode AI Review (Kotlin)
 
 on:
   push:
     branches: [ main ]
+    paths:
+      - '**/*.kt'
+      - '**/*.kts'
+      - '.github/workflows/opencode.yml'
   pull_request:
     branches: [ main ]
+    paths:
+      - '**/*.kt'
+      - '**/*.kts'
 
 jobs:
   review:
@@ -12,6 +19,8 @@ jobs:
     steps:
       - name: Kodni yuklab olish
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
       - name: Node.js o'rnatish
         uses: actions/setup-node@v4
@@ -21,9 +30,15 @@ jobs:
       - name: OpenCode o'rnatish
         run: npm install -g opencode-ai
 
-      - name: AI tahlilini ishga tushirish
+      - name: Kotlin kodlarini tahlil qilish
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          echo "OpenCode tayyor, repozitoriy tekshirilmoqda..."
-          opencode --version
+          CHANGED_FILES=$(git diff --name-only HEAD~1 HEAD -- '*.kt' '*.kts' || true)
+          if [ -z "$CHANGED_FILES" ]; then
+            echo "Yangi o'zgargan Kotlin (.kt) fayllar topilmadi."
+            exit 0
+          fi
+          echo "Tekshirilayotgan Kotlin fayllar:"
+          echo "$CHANGED_FILES"
+          opencode run "Quyidagi Kotlin fayllardagi xatolarni, null-safety muammolarini va yaxshilash mumkin bo'lgan joylarni o'zbek tilida qisqa va aniq tahlil qilib ber: $CHANGED_FILES"
