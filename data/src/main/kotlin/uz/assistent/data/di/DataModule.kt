@@ -24,12 +24,14 @@ import uz.assistent.data.db.SpaceDao
 import uz.assistent.data.memory.RoomMemoryRepository
 import uz.assistent.data.settings.DataStoreSettingsRepository
 import uz.assistent.data.spaces.RoomSpaceRepository
+import uz.assistent.data.tools.AndroidPhoneAppsGateway
 import uz.assistent.data.voice.HttpSpeechTranscriptionEngine
 import uz.assistent.data.voice.HttpVoiceSynthesisEngine
 import uz.assistent.domain.ai.ConfigRepository
 import uz.assistent.domain.ai.ConversationRepository
 import uz.assistent.domain.ai.DraftPromptRepository
 import uz.assistent.domain.ai.MemoryRepository
+import uz.assistent.domain.ai.PhoneAppsGateway
 import uz.assistent.domain.ai.PipelineFactory
 import uz.assistent.domain.ai.ProviderInspector
 import uz.assistent.domain.ai.SpaceRepository
@@ -47,6 +49,7 @@ abstract class DataModule {
     @Binds abstract fun spaces(impl: RoomSpaceRepository): SpaceRepository
     @Binds abstract fun memory(impl: RoomMemoryRepository): MemoryRepository
     @Binds abstract fun draftPrompt(impl: InMemoryDraftPromptRepository): DraftPromptRepository
+    @Binds abstract fun phoneApps(impl: AndroidPhoneAppsGateway): PhoneAppsGateway
     @Binds abstract fun voiceEngine(impl: HttpVoiceSynthesisEngine): VoiceSynthesisEngine
     @Binds abstract fun speechEngine(impl: HttpSpeechTranscriptionEngine): SpeechTranscriptionEngine
     @Binds abstract fun pipelineFactory(impl: PipelineFactoryImpl): PipelineFactory

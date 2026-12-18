@@ -2,6 +2,7 @@ package uz.assistent.feature.chat
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
 import android.widget.Toast
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
@@ -39,8 +42,10 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -57,6 +62,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,10 +83,13 @@ import androidx.core.content.ContextCompat
 import java.io.File
 import java.text.NumberFormat
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import uz.assistent.core.R as CoreR
 import uz.assistent.core.ui.AttachmentReader
 import uz.assistent.core.ui.CanvasArtifact
 import uz.assistent.core.ui.MarkdownText
+import uz.assistent.core.ui.PhoneAppActionExecutor
 import uz.assistent.core.ui.ReminderScheduler
 import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
 import uz.assistent.domain.model.AiConfig
@@ -89,6 +98,7 @@ import uz.assistent.domain.model.AttachmentKind
 import uz.assistent.domain.model.DiscoveredModel
 import uz.assistent.domain.model.Focus
 import uz.assistent.domain.model.ModelProfile
+import uz.assistent.domain.model.PhoneAppActionKind
 import uz.assistent.domain.model.SearchMode
 import uz.assistent.domain.model.Source
 import uz.assistent.domain.model.Space
@@ -554,6 +564,108 @@ internal fun ToolStepsSection(
                                 modifier = Modifier.testTag("activate_reminder_button"),
                             ) {
                                 Text(stringResource(CoreR.string.reminder_action_activate))
+                            }
+                        }
+                    }
+                }
+                "APP_ACTION" -> {
+                    val payload = remember(step.actionPayload) {
+                        PhoneAppActionExecutor.parsePayload(step.actionPayload)
+                    }
+                    val appPkg = payload?.packageName.orEmpty()
+                    val iconBmp by produceState<Bitmap?>(initialValue = null, appPkg) {
+                        value = if (appPkg.isNotBlank()) {
+                            withContext(Dispatchers.IO) { PhoneAppActionExecutor.loadAppIcon(context, appPkg) }
+                        } else {
+                            null
+                        }
+                    }
+                    val actionKind = PhoneAppActionKind.fromWire(payload?.action.orEmpty())
+                    val actionLabel = stringResource(
+                        when (actionKind) {
+                            PhoneAppActionKind.OPEN -> CoreR.string.app_action_open
+                            PhoneAppActionKind.MESSAGE -> CoreR.string.app_action_message
+                            PhoneAppActionKind.SEARCH -> CoreR.string.app_action_search
+                            PhoneAppActionKind.NAVIGATE -> CoreR.string.app_action_navigate
+                            PhoneAppActionKind.CALL -> CoreR.string.app_action_call
+                            PhoneAppActionKind.SMS -> CoreR.string.app_action_sms
+                            PhoneAppActionKind.EMAIL -> CoreR.string.app_action_email
+                            PhoneAppActionKind.CALENDAR -> CoreR.string.app_action_calendar
+                            PhoneAppActionKind.SHARE -> CoreR.string.app_action_share
+                            PhoneAppActionKind.SETTINGS -> CoreR.string.app_action_settings
+                        },
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier.size(38.dp),
+                                ) {
+                                    val bmp = iconBmp
+                                    if (bmp != null) {
+                                        Image(
+                                            bitmap = bmp.asImageBitmap(),
+                                            contentDescription = payload?.appLabel,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)),
+                                        )
+                                    } else {
+                                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                Icons.Default.Apps,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        "${payload?.appLabel?.ifBlank { step.inputSummary } ?: step.inputSummary} • $actionLabel",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    val detail = step.outputSummary.ifBlank {
+                                        listOfNotNull(
+                                            payload?.target?.takeIf { it.isNotBlank() },
+                                            payload?.title?.takeIf { it.isNotBlank() },
+                                            payload?.text?.takeIf { it.isNotBlank() },
+                                        ).joinToString(" • ")
+                                    }
+                                    if (detail.isNotBlank()) {
+                                        Text(
+                                            detail,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                            Button(
+                                onClick = { onRunPhoneAction(step) },
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("run_app_action_button"),
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(CoreR.string.app_action_run_cta))
                             }
                         }
                     }

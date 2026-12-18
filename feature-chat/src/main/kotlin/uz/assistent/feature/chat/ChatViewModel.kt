@@ -13,14 +13,18 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -111,6 +115,13 @@ class ChatViewModel @Inject constructor(
 
     private val _isTranscribing = MutableStateFlow(false)
     val isTranscribing: StateFlow<Boolean> = _isTranscribing.asStateFlow()
+
+    val autoRunAppActions: StateFlow<Boolean> = settingsRepository.settings
+        .map { it.autoRunAppActions }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    private val _liveAppActionStep = MutableSharedFlow<ToolStep>(extraBufferCapacity = 8)
+    val liveAppActionStep: SharedFlow<ToolStep> = _liveAppActionStep.asSharedFlow()
 
     private val conversationId = MutableStateFlow(savedState.get<Long>("id") ?: -1L)
     private val streaming = MutableStateFlow<StreamingState?>(null)
@@ -279,6 +290,9 @@ class ChatViewModel @Inject constructor(
                         is PipelineEvent.ToolExecuted -> {
                             toolSteps += event.step
                             streaming.update { it?.copy(toolSteps = toolSteps.toList()) }
+                            if (event.step.actionType in setOf("APP_ACTION", "OPEN_APP", "SET_ALARM", "SET_TIMER")) {
+                                _liveAppActionStep.tryEmit(event.step)
+                            }
                         }
                         is PipelineEvent.SourcesFound -> {
                             sources = event.sources

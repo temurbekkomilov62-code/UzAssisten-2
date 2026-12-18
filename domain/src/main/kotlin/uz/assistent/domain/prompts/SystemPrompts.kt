@@ -81,7 +81,7 @@ object SystemPrompts {
                 Mavjud asboblar:
                 $toolList
 
-                Agar rasm chizish/yaratish, fayl yaratish (PDF, CSV, TXT, HTML, DOC, kod fayli), aqlli eslatma/bildirishnoma o'rnatish, aniq hisob-kitob, URL sahifani o'qish, GitHub amali, telefon amali (budilnik, taymer, ilova ochish, xat yozish, havola ochish, qurilma holati) yoki foydalanuvchi haqidagi faktni xotiraga saqlash kerak bo'lsa, FAQAT JSON qaytar:
+                Agar rasm chizish/yaratish, fayl yaratish (PDF, CSV, TXT, HTML, DOC, kod fayli), aqlli eslatma/bildirishnoma o'rnatish, aniq hisob-kitob, URL sahifani o'qish, GitHub amali, ulangan telefon ilovalarini ko'rish (`connected_apps`) yoki ilova ichida vazifa bajarish (`run_app_action`: Telegram/WhatsApp xabar, YouTube/brauzer qidiruv, Xarita yo'nalish, qo'ng'iroq, SMS, email, taqvim tadbiri, sozlamalar, ilova ochish), telefon amali (budilnik, taymer, havola ochish, qurilma holati) yoki foydalanuvchi haqidagi faktni xotiraga saqlash kerak bo'lsa, FAQAT JSON qaytar:
                 {"action":"tool","tool":"ASBOB_NOMI","args":{"kalit":"qiymat"}}
                 Oddiy savol, suhbat, tarjima, tushuntirish yoki veb-qidiruv uchun FAQAT qaytar:
                 {"action":"final"}
@@ -91,7 +91,7 @@ object SystemPrompts {
                 Доступные инструменты:
                 $toolList
 
-                Если требуется генерация изображения, создание файла (PDF, CSV, TXT, HTML, DOC, код), умное напоминание-уведомление, точный расчёт, чтение URL, действие с GitHub, действие на телефоне (будильник, таймер, открытие приложения, письмо, ссылка, статус устройства) или сохранение факта в память, верни ТОЛЬКО JSON:
+                Если требуется генерация изображения, создание файла (PDF, CSV, TXT, HTML, DOC, код), умное напоминание-уведомление, точный расчёт, чтение URL, действие с GitHub, список подключённых приложений (`connected_apps`) или выполнение задачи внутри приложения (`run_app_action`: сообщение Telegram/WhatsApp, поиск YouTube/браузер, маршрут в картах, звонок, SMS, email, событие календаря, настройки, открытие), системное действие (будильник, таймер, ссылка, статус устройства) или сохранение факта в память, верни ТОЛЬКО JSON:
                 {"action":"tool","tool":"ИМЯ_ИНСТРУМЕНТА","args":{"ключ":"значение"}}
                 Для обычного вопроса, беседы, перевода или веб-поиска верни ТОЛЬКО:
                 {"action":"final"}
@@ -101,7 +101,7 @@ object SystemPrompts {
                 Available tools:
                 $toolList
 
-                If image generation, creating a downloadable file (PDF, CSV, TXT, HTML, DOC, code), scheduling a smart reminder notification, exact math calculation, reading a URL, GitHub action, a phone action (alarm, timer, open app, email, open link, device status), or saving a user fact to memory is needed, return ONLY JSON:
+                If image generation, creating a downloadable file (PDF, CSV, TXT, HTML, DOC, code), scheduling a smart reminder notification, exact math calculation, reading a URL, GitHub action, checking connected phone apps (`connected_apps`) or running a task inside a phone app (`run_app_action`: Telegram/WhatsApp message, YouTube/browser search, Maps navigation, phone call, SMS, email, calendar event, settings, open app), phone action (alarm, timer, open link, device status), or saving a user fact to memory is needed, return ONLY JSON:
                 {"action":"tool","tool":"TOOL_NAME","args":{"key":"value"}}
                 For normal conversation, translation, explanation, or web search, return ONLY:
                 {"action":"final"}

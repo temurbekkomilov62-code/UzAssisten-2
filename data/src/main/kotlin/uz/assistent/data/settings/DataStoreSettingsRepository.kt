@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -34,6 +35,8 @@ class DataStoreSettingsRepository @Inject constructor(
         val agentTools = booleanPreferencesKey("agent_tools_enabled")
         val webFallback = booleanPreferencesKey("web_search_fallback_enabled")
         val streamAnimations = booleanPreferencesKey("stream_animations_enabled")
+        val connectedApps = stringSetPreferencesKey("connected_apps")
+        val autoRunAppActions = booleanPreferencesKey("auto_run_app_actions")
 
         val promptTokens = longPreferencesKey("tok_prompt")
         val completionTokens = longPreferencesKey("tok_completion")
@@ -71,6 +74,20 @@ class DataStoreSettingsRepository @Inject constructor(
 
     override suspend fun setStreamAnimationsEnabled(enabled: Boolean) {
         context.settingsStore.edit { it[Keys.streamAnimations] = enabled }
+    }
+
+    override suspend fun setAppConnected(packageName: String, connected: Boolean) {
+        val clean = packageName.trim()
+        if (clean.isEmpty()) return
+        context.settingsStore.edit { prefs ->
+            val current = prefs[Keys.connectedApps].orEmpty().toMutableSet()
+            if (connected) current.add(clean) else current.remove(clean)
+            prefs[Keys.connectedApps] = current
+        }
+    }
+
+    override suspend fun setAutoRunAppActions(enabled: Boolean) {
+        context.settingsStore.edit { it[Keys.autoRunAppActions] = enabled }
     }
 
     override suspend fun recordTokenUsage(promptTokens: Long, completionTokens: Long) {
@@ -112,6 +129,8 @@ class DataStoreSettingsRepository @Inject constructor(
         agentToolsEnabled = this[Keys.agentTools] ?: true,
         webSearchFallbackEnabled = this[Keys.webFallback] ?: true,
         streamAnimationsEnabled = this[Keys.streamAnimations] ?: true,
+        connectedApps = this[Keys.connectedApps].orEmpty(),
+        autoRunAppActions = this[Keys.autoRunAppActions] ?: true,
     )
 
     private fun Preferences.toTokenUsage() = TokenUsageStats(

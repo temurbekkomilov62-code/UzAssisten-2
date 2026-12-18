@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.DataUsage
 import androidx.compose.material.icons.filled.Explore
@@ -88,6 +89,7 @@ import uz.assistent.feature.chat.VoiceCallScreen
 import uz.assistent.feature.discover.DiscoverScreen
 import uz.assistent.feature.home.HomeScreen
 import uz.assistent.feature.library.LibraryScreen
+import uz.assistent.feature.settings.ConnectedAppsScreen
 import uz.assistent.feature.settings.SettingsScreen
 import uz.assistent.feature.spaces.SpacesScreen
 
@@ -105,6 +107,7 @@ enum class TopDestination(
 
 object Routes {
     const val SETTINGS = "settings"
+    const val APPS = "connected_apps"
     const val VOICE_CALL = "voice_call"
     const val CHAT = "chat?id={id}&q={q}&mode={mode}&spaceId={spaceId}&focus={focus}"
 
@@ -177,6 +180,10 @@ fun UzAssistentApp(
                 onOpenVoiceCall = {
                     scope.launch { drawerState.close() }
                     navController.navigate(Routes.VOICE_CALL)
+                },
+                onOpenConnectedApps = {
+                    scope.launch { drawerState.close() }
+                    navController.navigate(Routes.APPS)
                 },
                 onOpenChat = { id ->
                     scope.launch { drawerState.close() }
@@ -254,7 +261,18 @@ fun UzAssistentApp(
                     )
                 }
                 composable(Routes.SETTINGS) {
-                    SettingsScreen(onBack = { navController.popBackStack() })
+                    SettingsScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenConnectedApps = { navController.navigate(Routes.APPS) },
+                    )
+                }
+                composable(Routes.APPS) {
+                    ConnectedAppsScreen(
+                        onBack = { navController.popBackStack() },
+                        onRunWithAi = { prompt ->
+                            navController.navigate(Routes.chat(query = prompt, mode = SearchMode.QUICK))
+                        },
+                    )
                 }
             }
         }
@@ -270,6 +288,7 @@ private fun AppDrawerSheet(
     onNewChat: () -> Unit,
     onNavigateTop: (String) -> Unit,
     onOpenVoiceCall: () -> Unit,
+    onOpenConnectedApps: () -> Unit,
     onOpenChat: (Long) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -383,6 +402,14 @@ private fun AppDrawerSheet(
                 label = { Text(stringResource(CoreR.string.voice_call_button)) },
                 colors = navColors,
                 modifier = Modifier.testTag("drawer_voice_button"),
+            )
+            NavigationDrawerItem(
+                selected = currentRoute == Routes.APPS,
+                onClick = onOpenConnectedApps,
+                icon = { Icon(Icons.Default.Apps, contentDescription = null) },
+                label = { Text(stringResource(CoreR.string.nav_connected_apps)) },
+                colors = navColors,
+                modifier = Modifier.testTag("drawer_connected_apps_button"),
             )
             NavigationDrawerItem(
                 selected = currentRoute == TopDestination.LIBRARY.route,

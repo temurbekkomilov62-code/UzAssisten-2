@@ -24,6 +24,8 @@ data class AppSettings(
     val agentToolsEnabled: Boolean = true,
     val webSearchFallbackEnabled: Boolean = true,
     val streamAnimationsEnabled: Boolean = true,
+    val connectedApps: Set<String> = emptySet(),
+    val autoRunAppActions: Boolean = true,
 )
 
 data class TokenUsageStats(

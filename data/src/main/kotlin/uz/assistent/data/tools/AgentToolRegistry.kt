@@ -31,8 +31,11 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import uz.assistent.domain.ai.AgentTool
 import uz.assistent.domain.ai.ConfigRepository
 import uz.assistent.domain.ai.MemoryRepository
+import uz.assistent.domain.ai.PhoneAppsGateway
 import uz.assistent.domain.ai.ProviderInspector
 import uz.assistent.domain.ai.ToolResult
+import uz.assistent.domain.model.PhoneAppActionKind
+import uz.assistent.domain.model.PhoneAppActionPayload
 import uz.assistent.domain.tools.MathEvaluator
 
 @Singleton
@@ -42,6 +45,7 @@ class AgentToolRegistry @Inject constructor(
     private val memory: MemoryRepository,
     private val config: ConfigRepository,
     private val inspector: ProviderInspector,
+    private val phoneAppsGateway: PhoneAppsGateway,
 ) {
     val allTools: List<AgentTool> by lazy {
         listOf(
@@ -53,9 +57,10 @@ class AgentToolRegistry @Inject constructor(
             SetTimerTool(),
             OpenUrlTool(),
             ComposeEmailTool(),
-            OpenAppTool(context),
+            ConnectedAppsTool(phoneAppsGateway),
+            RunAppActionTool(phoneAppsGateway),
+            OpenAppTool(context, phoneAppsGateway),
             ShareToAppTool(),
-            GoogleAccountTool(),
             GitHubReposTool(client, config),
             GitHubReadFileTool(client, config),
             GitHubCreateIssueTool(client, config),
@@ -240,13 +245,112 @@ private class ComposeEmailTool : AgentTool {
     }
 }
 
-private class OpenAppTool(private val context: Context) : AgentTool {
-    override val name = "open_app"
-    override val description = "Telefondagi ilovalarni (Instagram, Telegram, WhatsApp, YouTube, Gmail, Maps, Chrome, Settings) ochish"
-    override val parametersHint = "{\"app\": \"Instagram\"}"
+private class ConnectedAppsTool(
+    private val phoneAppsGateway: PhoneAppsGateway,
+) : AgentTool {
+    override val name = "connected_apps"
+    override val description = "Telefondagi o'rnatilgan va ulangan ilovalar ro'yxatini hamda har bir ilovada bajarish mumkin bo'lgan amallarni olish"
+    override val parametersHint = "{\"filter\": \"connected | all\"}"
 
     override suspend fun execute(args: Map<String, String>): ToolResult {
-        val query = (args["app"] ?: args.values.firstOrNull().orEmpty()).trim().lowercase()
+        val apps = phoneAppsGateway.listInstalledApps()
+        val onlyConnected = args["filter"]?.trim()?.equals("connected", ignoreCase = true) == true
+        val connected = apps.filter { it.isConnected }
+        val shown = if (onlyConnected && connected.isNotEmpty()) connected else apps.take(25)
+        val summary = if (shown.isEmpty()) {
+            "Telefonda ilovalar ro'yxati topilmadi."
+        } else {
+            buildString {
+                appendLine("Ulangan ilovalar (${connected.size} ta):")
+                if (connected.isEmpty()) {
+                    appendLine("- Hali ilova ulanmagan (Telefondagi ilovalar bo'limidan ulash mumkin).")
+                } else {
+                    connected.forEach { app ->
+                        appendLine("- ${app.label} [${app.packageName}]: ${app.supportedActions.joinToString { it.wireName }}")
+                    }
+                }
+                if (!onlyConnected) {
+                    val others = shown.filterNot { it.isConnected }
+                    if (others.isNotEmpty()) {
+                        appendLine("O'rnatilgan boshqa ilovalar:")
+                        others.forEach { app ->
+                            appendLine("- ${app.label} [${app.packageName}]: ${app.supportedActions.joinToString { it.wireName }}")
+                        }
+                    }
+                }
+            }.trim()
+        }
+        return ToolResult(
+            output = summary,
+            displayInput = if (onlyConnected) "Ulanganlar" else "Telefon ilovalari",
+            displayOutput = "${connected.size} ulangan / ${apps.size} jami",
+        )
+    }
+}
+
+private class RunAppActionTool(
+    private val phoneAppsGateway: PhoneAppsGateway,
+) : AgentTool {
+    override val name = "run_app_action"
+    override val description = "Telefondagi ilova ichida amalni bajarish: ilovani ochish, Telegram/WhatsApp xabar yuborish, YouTube/brauzerda qidirish, Xaritada yo'nalish qurish, qo'ng'iroq terish, SMS/email yozish, taqvim tadbiri qo'shish, matn ulashish yoki sozlamani ochish"
+    override val parametersHint = "{\"app\": \"Telegram\", \"action\": \"message|search|navigate|call|sms|email|calendar|share|settings|open\", \"target\": \"@username/+998.../manzil\", \"text\": \"matn yoki qidiruv\", \"title\": \"sarlavha\"}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult {
+        val appQuery = (args["app"] ?: args["name"] ?: "").trim()
+        val actionKind = PhoneAppActionKind.fromWire(args["action"] ?: "open")
+        val target = (args["target"] ?: args["to"] ?: args["query"] ?: args["address"] ?: "").trim()
+        val text = (args["text"] ?: args["message"] ?: args["body"] ?: args["query"] ?: "").trim()
+        val title = (args["title"] ?: args["subject"] ?: "").trim()
+
+        val resolved = if (appQuery.isNotBlank()) phoneAppsGateway.resolveApp(appQuery) else null
+        val appLabel = resolved?.label ?: appQuery.ifBlank { actionKind.wireName.replaceFirstChar { it.uppercase() } }
+        val payload = PhoneAppActionPayload(
+            packageName = resolved?.packageName.orEmpty(),
+            appLabel = appLabel,
+            action = actionKind.wireName,
+            target = target,
+            text = text,
+            title = title,
+        )
+        val encoded = Json.encodeToString(PhoneAppActionPayload.serializer(), payload)
+        val detailParts = listOf(target, title, text).filter { it.isNotBlank() }.joinToString(" • ").take(70)
+        val connectionNote = when {
+            resolved == null && appQuery.isNotBlank() -> " (ilova topilmadi, tizim orqali bajariladi)"
+            resolved?.isConnected == true -> " (ulangan ilova)"
+            else -> ""
+        }
+        return ToolResult(
+            output = "Ilova amali tayyorlandi$connectionNote: $appLabel -> ${actionKind.wireName}" +
+                (if (detailParts.isNotBlank()) " ($detailParts)" else ""),
+            displayInput = "$appLabel • ${actionKind.wireName}",
+            displayOutput = detailParts.ifBlank { appLabel },
+            actionType = "APP_ACTION",
+            actionPayload = encoded,
+        )
+    }
+}
+
+private class OpenAppTool(
+    private val context: Context,
+    private val phoneAppsGateway: PhoneAppsGateway,
+) : AgentTool {
+    override val name = "open_app"
+    override val description = "Telefondagi ilovalarni (Instagram, Telegram, WhatsApp, YouTube, Gmail, Maps, Chrome, Settings) ochish"
+    override val parametersHint = "{\"app\": \"Telegram\"}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult {
+        val raw = (args["app"] ?: args.values.firstOrNull().orEmpty()).trim()
+        val query = raw.lowercase()
+        val resolved = phoneAppsGateway.resolveApp(raw)
+        if (resolved != null) {
+            return ToolResult(
+                output = "Ilova topildi: ${resolved.label} (${resolved.packageName})",
+                displayInput = resolved.label,
+                displayOutput = resolved.packageName,
+                actionType = "OPEN_APP",
+                actionPayload = resolved.packageName,
+            )
+        }
         val pm = context.packageManager
         val pkgName = when {
             query.contains("instagram") -> "com.instagram.android"
@@ -258,72 +362,33 @@ private class OpenAppTool(private val context: Context) : AgentTool {
             query.contains("settings") -> "com.android.settings"
             else -> ""
         }
-        if (pkgName.isNotBlank()) {
-            val launch = pm.getLaunchIntentForPackage(pkgName)
-            if (launch != null) {
-                return ToolResult(
-                    output = "Ilova ochilmoqda: $pkgName",
-                    displayInput = query,
-                    displayOutput = pkgName,
-                    actionType = "OPEN_APP",
-                    actionPayload = pkgName,
-                )
-            }
-        }
-        val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = runCatching { pm.queryIntentActivities(mainIntent, 0) }.getOrDefault(emptyList())
-        val matched = apps.firstOrNull { info ->
-            val label = info.loadLabel(pm).toString().lowercase()
-            val pkg = info.activityInfo.packageName.lowercase()
-            label.contains(query) || pkg.contains(query)
-        }
-        return if (matched != null) {
-            val pkg = matched.activityInfo.packageName
-            val label = matched.loadLabel(pm).toString()
-            ToolResult(
-                output = "Ilova topildi: $label ($pkg)",
-                displayInput = label,
-                displayOutput = pkg,
+        if (pkgName.isNotBlank() && pm.getLaunchIntentForPackage(pkgName) != null) {
+            return ToolResult(
+                output = "Ilova ochilmoqda: $pkgName",
+                displayInput = raw,
+                displayOutput = pkgName,
                 actionType = "OPEN_APP",
-                actionPayload = pkg,
+                actionPayload = pkgName,
+            )
+        }
+        val fallbackUrl = when {
+            query.contains("instagram") -> "https://instagram.com"
+            query.contains("telegram") -> "https://t.me"
+            query.contains("whatsapp") -> "https://wa.me"
+            query.contains("youtube") -> "https://youtube.com"
+            else -> ""
+        }
+        return if (fallbackUrl.isNotEmpty()) {
+            ToolResult(
+                output = "Ilova topilmadi, veb-versiya ochiladi: $fallbackUrl",
+                displayInput = raw,
+                displayOutput = fallbackUrl,
+                actionType = "OPEN_URL",
+                actionPayload = fallbackUrl,
             )
         } else {
-            val fallbackUrl = when {
-                query.contains("instagram") -> "https://instagram.com"
-                query.contains("telegram") -> "https://t.me"
-                query.contains("whatsapp") -> "https://wa.me"
-                query.contains("youtube") -> "https://youtube.com"
-                query.contains("google account") || query.contains("account") -> "https://myaccount.google.com"
-                else -> ""
-            }
-            if (fallbackUrl.isNotEmpty()) {
-                ToolResult(
-                    output = "Ilova topilmadi, veb-versiya ochiladi: $fallbackUrl",
-                    displayInput = query,
-                    displayOutput = fallbackUrl,
-                    actionType = "OPEN_URL",
-                    actionPayload = fallbackUrl,
-                )
-            } else {
-                ToolResult("Ilova topilmadi: $query", query, "Topilmadi")
-            }
+            ToolResult("Ilova topilmadi: $raw", raw, "Topilmadi")
         }
-    }
-}
-
-private class GoogleAccountTool : AgentTool {
-    override val name = "google_account"
-    override val description = "Google Akkaunt sozlamalari va xavfsizlik sahifasini ochish"
-    override val parametersHint = "{}"
-
-    override suspend fun execute(args: Map<String, String>): ToolResult {
-        return ToolResult(
-            output = "Google Akkaunt sahifasi ochilmoqda",
-            displayInput = "Google Account",
-            displayOutput = "myaccount.google.com",
-            actionType = "OPEN_URL",
-            actionPayload = "https://myaccount.google.com",
-        )
     }
 }
 

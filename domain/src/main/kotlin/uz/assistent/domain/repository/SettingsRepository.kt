@@ -16,6 +16,8 @@ interface SettingsRepository {
     suspend fun setAgentToolsEnabled(enabled: Boolean)
     suspend fun setWebSearchFallbackEnabled(enabled: Boolean)
     suspend fun setStreamAnimationsEnabled(enabled: Boolean)
+    suspend fun setAppConnected(packageName: String, connected: Boolean)
+    suspend fun setAutoRunAppActions(enabled: Boolean)
     suspend fun recordTokenUsage(promptTokens: Long, completionTokens: Long)
     suspend fun setTokenBudget(limit: Long)
     suspend fun resetTokenUsage()

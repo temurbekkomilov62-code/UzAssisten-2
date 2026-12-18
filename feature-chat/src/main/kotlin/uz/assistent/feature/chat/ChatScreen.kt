@@ -68,6 +68,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -117,6 +118,8 @@ fun ChatScreen(
     val sessionTokens by viewModel.sessionTokens.collectAsStateWithLifecycle()
     val isCloudSttAvailable by viewModel.isCloudSttAvailable.collectAsStateWithLifecycle()
     val isTranscribing by viewModel.isTranscribing.collectAsStateWithLifecycle()
+    val autoRunAppActions by viewModel.autoRunAppActions.collectAsStateWithLifecycle()
+    val latestAutoRun by rememberUpdatedState(autoRunAppActions)
     var input by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf(viewModel.initialMode) }
     val attachments = remember { mutableStateListOf<Attachment>() }
@@ -129,6 +132,14 @@ fun ChatScreen(
     var showAttachMenu by remember { mutableStateOf(false) }
     var isRecordingVoice by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+
+    LaunchedEffect(Unit) {
+        viewModel.liveAppActionStep.collect { step ->
+            if (latestAutoRun) {
+                executePhoneAction(context, step)
+            }
+        }
+    }
 
     val speechPlayer = remember {
         HybridSpeechPlayer(context, scope, viewModel.voiceEngine)
