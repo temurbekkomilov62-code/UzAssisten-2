@@ -9,8 +9,11 @@ import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -19,8 +22,10 @@ import kotlinx.coroutines.launch
 import uz.assistent.domain.ai.ConfigRepository
 import uz.assistent.domain.ai.ConversationRepository
 import uz.assistent.domain.ai.MemoryRepository
+import uz.assistent.domain.ai.PhoneAppsGateway
 import uz.assistent.domain.ai.PipelineFactory
 import uz.assistent.domain.ai.ProviderInspector
+import uz.assistent.domain.ai.ScreenAgentController
 import uz.assistent.domain.ai.SpeechTranscriptionEngine
 import uz.assistent.domain.ai.VoiceSynthesisEngine
 import uz.assistent.domain.model.Attachment
@@ -64,7 +69,12 @@ class VoiceCallViewModel @Inject constructor(
     private val config: ConfigRepository,
     private val inspector: ProviderInspector,
     private val settingsRepository: SettingsRepository,
+    private val phoneAppsGateway: PhoneAppsGateway,
+    private val screenAgentController: ScreenAgentController,
 ) : ViewModel() {
+
+    private val _liveAppActionStep = MutableSharedFlow<ToolStep>(extraBufferCapacity = 8)
+    val liveAppActionStep: SharedFlow<ToolStep> = _liveAppActionStep.asSharedFlow()
 
     private val _state = MutableStateFlow(
         VoiceCallUiState(
@@ -208,21 +218,46 @@ class VoiceCallViewModel @Inject constructor(
             )
 
             val memText = memory.snapshot().joinToString("\n") { "- ${it.fact}" }
+            val currentSettings = settingsRepository.settings.first()
+            val accountSummary = settingsRepository.accountProfile.first().toPromptSummary()
+            val installedApps = runCatching { phoneAppsGateway.listInstalledApps() }.getOrDefault(emptyList())
+            val connectedList = installedApps.filter { it.packageName in currentSettings.connectedApps }
+            val appsSummary = buildString {
+                if (connectedList.isNotEmpty()) {
+                    appendLine("Ulangan ilovalar (${connectedList.size}):")
+                    connectedList.take(20).forEach { app ->
+                        appendLine("- ${app.label} (${app.packageName}) [${app.supportedActions.joinToString(",") { it.wireName }}]")
+                    }
+                } else if (installedApps.isNotEmpty()) {
+                    appendLine("Qurilmadagi asosiy ilovalar:")
+                    installedApps.take(15).forEach { app ->
+                        appendLine("- ${app.label} (${app.packageName}) [${app.supportedActions.joinToString(",") { it.wireName }}]")
+                    }
+                }
+            }.trim()
+            val screenSummary = if (screenAgentController.isEnabled()) {
+                "FAOL — ilovaga kirib ekranni o'qish, bosish va yozish mumkin."
+            } else {
+                "YOQILMAGAN — tizim ilova harakatlari ishlaydi."
+            }
             val promptLang = when {
                 _state.value.speechLocaleTag.startsWith("ru") -> PromptLang.RU
                 _state.value.speechLocaleTag.startsWith("en") -> PromptLang.EN
                 else -> PromptLang.UZ
             }
             val livePrompt = if (attachments.isNotEmpty()) {
-                "Bu Gemini Live uslubidagi jonli ovoz va kamera ko'rish suhbati. Foydalanuvchi kamerada ko'rsatayotgan tasvirni tahlil qilib, qisqa, aniq va og'zaki nutqqa qulay (2-4 gap) javob ber."
+                "Bu jonli ovoz va kamera ko'rish suhbati. Kameradagi tasvirni tahlil qilib, kerak bo'lsa telefon/ilova amallarini bajar va qisqa, og'zaki nutqqa qulay (2-4 gap) javob ber."
             } else {
-                "Bu jonli ovozli suhbat. Javobni qisqa, tabiiy va og'zaki nutqqa qulay (2-4 gap) qilib ber."
+                "Bu jonli ovozli suhbat. Foydalanuvchi telefon yoki ilova amallarini (ilovaga kirish, xabar, qo'ng'iroq, budilnik, qidiruv, ekran boshqaruvi) so'rasa darhol vositalardan foydalanib bajar va natijani qisqa, tabiiy (2-4 gap) qilib ayt."
             }
             val ctx = PromptContext(
                 date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()),
                 language = promptLang,
                 memory = memText,
                 spaceInstructions = livePrompt,
+                connectedAppsSummary = appsSummary,
+                screenAgentSummary = screenSummary,
+                accountSummary = accountSummary,
             )
 
             val answer = StringBuilder()
@@ -233,6 +268,9 @@ class VoiceCallViewModel @Inject constructor(
                         is PipelineEvent.ToolExecuted -> {
                             tools += event.step
                             _state.update { it.copy(lastTools = tools.toList()) }
+                            if (event.step.actionType in LIVE_APP_ACTION_TYPES) {
+                                _liveAppActionStep.tryEmit(event.step)
+                            }
                         }
                         is PipelineEvent.Token -> {
                             answer.append(event.text)
@@ -263,5 +301,17 @@ class VoiceCallViewModel @Inject constructor(
     fun stopGeneration() {
         pipelineJob?.cancel()
         _state.update { it.copy(phase = VoicePhase.IDLE) }
+    }
+
+    companion object {
+        private val LIVE_APP_ACTION_TYPES = setOf(
+            "APP_ACTION",
+            "OPEN_APP",
+            "SET_ALARM",
+            "SET_TIMER",
+            "OPEN_URL",
+            "COMPOSE_EMAIL",
+            "SHARE_TEXT",
+        )
     }
 }

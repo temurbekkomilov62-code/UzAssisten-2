@@ -66,10 +66,9 @@ jobs:
         shell: bash
         run: |
           rm -rf data/src/main/kotlin/uz/assistent/data/cloud \
-                 data/src/main/kotlin/uz/assistent/data/auth \
-                 app/src/main/res/xml/uz_screen_agent_config.xml
+                 data/src/main/kotlin/uz/assistent/data/auth
           while IFS= read -r -d '' file; do
-            if grep -qE 'com\.google\.firebase|com\.google\.android\.libraries\.identity\.googleid|androidx\.credentials|FirestoreCloudSyncManager|CloudSync|GoogleAuth|GoogleSignIn|GoogleAccountTool|ScreenAgent|uz_screen_agent' "$file"; then
+            if grep -qE 'com\.google\.firebase|com\.google\.android\.libraries\.identity\.googleid|androidx\.credentials|FirestoreCloudSyncManager|CloudSync|GoogleAuth|GoogleSignIn|GoogleAccountTool' "$file"; then
               echo "Removing orphaned legacy file: $file"
               rm -f "$file"
             fi

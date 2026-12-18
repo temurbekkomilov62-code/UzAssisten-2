@@ -130,7 +130,9 @@ fun ChatScreen(
     var showTokenSheet by remember { mutableStateOf(false) }
     var showExportMenu by remember { mutableStateOf(false) }
     var showAttachMenu by remember { mutableStateOf(false) }
+    var editingMessage by remember { mutableStateOf<Pair<Long, String>?>(null) }
     var isRecordingVoice by remember { mutableStateOf(false) }
+    val copiedToast = stringResource(CoreR.string.copied_toast)
     val listState = rememberLazyListState()
 
     LaunchedEffect(Unit) {
@@ -394,7 +396,16 @@ fun ChatScreen(
             ) {
                 items(state.messages, key = { it.id }) { msg ->
                     if (msg.role == Role.USER) {
-                        UserBubble(msg.content, msg.attachments)
+                        UserBubble(
+                            text = msg.content,
+                            attachments = msg.attachments,
+                            onCopy = {
+                                copyToClipboard(context, msg.content)
+                                Toast.makeText(context, copiedToast, Toast.LENGTH_SHORT).show()
+                            },
+                            onEdit = { editingMessage = msg.id to msg.content },
+                            onDelete = { viewModel.deleteMessage(msg.id) },
+                        )
                     } else {
                         AssistantMessage(
                             text = msg.content,
@@ -416,11 +427,16 @@ fun ChatScreen(
                                     )
                                 }
                             },
-                            onCopy = { copyToClipboard(context, msg.content) },
+                            onCopy = {
+                                copyToClipboard(context, msg.content)
+                                Toast.makeText(context, copiedToast, Toast.LENGTH_SHORT).show()
+                            },
                             onShare = { shareText(context, "UzAssistent", msg.content) },
                             onOpenCanvas = { canvasArtifact = it },
                             onRunPhoneAction = { step -> executePhoneAction(context, step) },
                             onRelated = { viewModel.send(it, mode) },
+                            onRegenerate = { viewModel.regenerateFromAssistant(msg.id, mode) },
+                            onDelete = { viewModel.deleteMessage(msg.id) },
                         )
                     }
                 }
@@ -690,9 +706,12 @@ fun ChatScreen(
                             Surface(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.errorContainer,
-                                modifier = Modifier.size(44.dp),
+                                modifier = Modifier.size(48.dp),
                             ) {
-                                IconButton(onClick = viewModel::stop, modifier = Modifier.size(44.dp).testTag("chat_stop_button")) {
+                                IconButton(
+                                    onClick = viewModel::stop,
+                                    modifier = Modifier.size(48.dp).testTag("chat_stop_button"),
+                                ) {
                                     Icon(
                                         Icons.Default.Stop,
                                         contentDescription = stringResource(CoreR.string.chat_stop),
@@ -706,7 +725,7 @@ fun ChatScreen(
                             Surface(
                                 shape = CircleShape,
                                 color = if (canSend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
-                                modifier = Modifier.size(44.dp),
+                                modifier = Modifier.size(48.dp),
                             ) {
                                 IconButton(
                                     onClick = {
@@ -715,7 +734,7 @@ fun ChatScreen(
                                         attachments.clear()
                                     },
                                     enabled = canSend,
-                                    modifier = Modifier.size(44.dp).testTag("chat_send_button"),
+                                    modifier = Modifier.size(48.dp).testTag("chat_send_button"),
                                 ) {
                                     Icon(
                                         Icons.AutoMirrored.Filled.Send,
@@ -776,6 +795,17 @@ fun ChatScreen(
             onSelectMode = { mode = it },
             onSelectFocus = viewModel::setFocus,
             onDismiss = { showModeSheet = false },
+        )
+    }
+
+    editingMessage?.let { (msgId, oldText) ->
+        EditMessageDialog(
+            initialText = oldText,
+            onDismiss = { editingMessage = null },
+            onConfirm = { updated ->
+                editingMessage = null
+                viewModel.editUserMessageAndResend(msgId, updated, mode)
+            },
         )
     }
 }

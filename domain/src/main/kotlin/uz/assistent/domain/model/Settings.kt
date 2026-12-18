@@ -41,3 +41,20 @@ data class TokenUsageStats(
     val isBudgetExceeded: Boolean
         get() = tokenBudget > 0L && totalTokens >= tokenBudget
 }
+
+data class UserAccountProfile(
+    val displayName: String = "",
+    val email: String = "",
+    val phone: String = "",
+    val roleOrBio: String = "",
+) {
+    val isConfigured: Boolean
+        get() = displayName.isNotBlank() || email.isNotBlank() || phone.isNotBlank() || roleOrBio.isNotBlank()
+
+    fun toPromptSummary(): String = listOfNotNull(
+        displayName.takeIf { it.isNotBlank() }?.let { "Ism: $it" },
+        email.takeIf { it.isNotBlank() }?.let { "Email: $it" },
+        phone.takeIf { it.isNotBlank() }?.let { "Telefon: $it" },
+        roleOrBio.takeIf { it.isNotBlank() }?.let { "Soha/Izoh: $it" },
+    ).joinToString(" | ")
+}

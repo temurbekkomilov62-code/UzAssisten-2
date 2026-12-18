@@ -38,13 +38,17 @@ import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -55,6 +59,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -155,12 +160,18 @@ internal fun ChatEmptyState(
 }
 
 @Composable
-internal fun UserBubble(text: String, attachments: List<Attachment>) {
+internal fun UserBubble(
+    text: String,
+    attachments: List<Attachment>,
+    onCopy: () -> Unit = {},
+    onEdit: () -> Unit = {},
+    onDelete: () -> Unit = {},
+) {
     val context = LocalContext.current
     Column(
         Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (attachments.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -198,6 +209,44 @@ internal fun UserBubble(text: String, attachments: List<Attachment>) {
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
             )
         }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.End,
+        ) {
+            IconButton(
+                onClick = onCopy,
+                modifier = Modifier.testTag("user_msg_copy_button"),
+            ) {
+                Icon(
+                    Icons.Default.ContentCopy,
+                    contentDescription = stringResource(CoreR.string.action_copy),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+            IconButton(
+                onClick = onEdit,
+                modifier = Modifier.testTag("user_msg_edit_button"),
+            ) {
+                Icon(
+                    Icons.Default.Edit,
+                    contentDescription = stringResource(CoreR.string.action_edit),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier.testTag("user_msg_delete_button"),
+            ) {
+                Icon(
+                    Icons.Default.Delete,
+                    contentDescription = stringResource(CoreR.string.delete),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+        }
     }
 }
 
@@ -231,6 +280,8 @@ internal fun AssistantMessage(
     onOpenCanvas: (CanvasArtifact) -> Unit,
     onRunPhoneAction: (ToolStep) -> Unit,
     onRelated: (String) -> Unit,
+    onRegenerate: () -> Unit = {},
+    onDelete: () -> Unit = {},
     showFooterActions: Boolean = true,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -256,36 +307,54 @@ internal fun AssistantMessage(
         if (sources.isNotEmpty()) SourcesRow(sources)
         if (toolSteps.isNotEmpty()) ToolStepsSection(toolSteps, onRunPhoneAction)
         if (text.isNotEmpty()) MarkdownText(text, onOpenCanvas = onOpenCanvas)
-        if (showFooterActions && text.isNotEmpty()) {
+        if (showFooterActions && (text.isNotEmpty() || toolSteps.isNotEmpty())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onSpeakToggle) {
+                if (text.isNotEmpty()) {
+                    IconButton(onClick = onSpeakToggle) {
+                        Icon(
+                            if (isSpeaking) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = stringResource(if (isSpeaking) CoreR.string.action_stop_speak else CoreR.string.action_speak),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                    IconButton(onClick = onCopy, modifier = Modifier.testTag("assistant_copy_button")) {
+                        Icon(
+                            Icons.Default.ContentCopy,
+                            contentDescription = stringResource(CoreR.string.action_copy),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                    IconButton(onClick = onShare, modifier = Modifier.testTag("assistant_share_button")) {
+                        Icon(
+                            Icons.Default.Share,
+                            contentDescription = stringResource(CoreR.string.action_share),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                    IconButton(onClick = { onOpenCanvas(CanvasArtifact("UzAssistent Canvas", "markdown", text)) }) {
+                        Icon(
+                            Icons.Default.OpenInFull,
+                            contentDescription = stringResource(CoreR.string.action_canvas),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                }
+                IconButton(onClick = onRegenerate, modifier = Modifier.testTag("assistant_regenerate_button")) {
                     Icon(
-                        if (isSpeaking) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
-                        contentDescription = stringResource(if (isSpeaking) CoreR.string.action_stop_speak else CoreR.string.action_speak),
+                        Icons.Default.Refresh,
+                        contentDescription = stringResource(CoreR.string.action_regenerate),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(19.dp),
                     )
                 }
-                IconButton(onClick = onCopy) {
+                IconButton(onClick = onDelete, modifier = Modifier.testTag("assistant_delete_button")) {
                     Icon(
-                        Icons.Default.ContentCopy,
-                        contentDescription = stringResource(CoreR.string.action_copy),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
-                IconButton(onClick = onShare) {
-                    Icon(
-                        Icons.Default.Share,
-                        contentDescription = stringResource(CoreR.string.action_share),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
-                IconButton(onClick = { onOpenCanvas(CanvasArtifact("UzAssistent Canvas", "markdown", text)) }) {
-                    Icon(
-                        Icons.Default.OpenInFull,
-                        contentDescription = stringResource(CoreR.string.action_canvas),
+                        Icons.Default.Delete,
+                        contentDescription = stringResource(CoreR.string.delete),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(19.dp),
                     )
@@ -1091,4 +1160,48 @@ internal fun ModeAndFocusSheet(
             }
         }
     }
+}
+
+@Composable
+internal fun EditMessageDialog(
+    initialText: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var draft by remember(initialText) { mutableStateOf(initialText) }
+    AlertDialog(
+        containerColor = MaterialTheme.colorScheme.surface,
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(CoreR.string.edit_message_title)) },
+        text = {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                maxLines = 6,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("edit_message_input"),
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(draft) },
+                enabled = draft.isNotBlank(),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("edit_message_confirm_button"),
+            ) {
+                Text(stringResource(CoreR.string.edit_resend_cta))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(stringResource(CoreR.string.cancel))
+            }
+        },
+    )
 }

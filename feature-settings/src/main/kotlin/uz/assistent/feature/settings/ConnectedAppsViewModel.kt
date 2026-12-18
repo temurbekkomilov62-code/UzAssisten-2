@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import uz.assistent.domain.ai.PhoneAppsGateway
+import uz.assistent.domain.ai.ScreenAgentController
 import uz.assistent.domain.model.InstalledPhoneApp
 import uz.assistent.domain.repository.SettingsRepository
 
@@ -23,26 +24,31 @@ data class ConnectedAppsUiState(
     val searchQuery: String = "",
     val onlyConnected: Boolean = false,
     val autoRunAppActions: Boolean = true,
+    val isScreenAgentEnabled: Boolean = false,
 )
 
 @HiltViewModel
 class ConnectedAppsViewModel @Inject constructor(
     private val phoneAppsGateway: PhoneAppsGateway,
     private val settingsRepository: SettingsRepository,
+    private val screenAgentController: ScreenAgentController,
 ) : ViewModel() {
 
     private val rawApps = MutableStateFlow<List<InstalledPhoneApp>>(emptyList())
     private val isLoading = MutableStateFlow(true)
     private val searchQuery = MutableStateFlow("")
     private val onlyConnected = MutableStateFlow(false)
+    private val screenAgentPoll = MutableStateFlow(screenAgentController.isEnabled())
 
     val uiState: StateFlow<ConnectedAppsUiState> = combine(
-        isLoading,
-        rawApps,
-        settingsRepository.settings,
+        combine(isLoading, rawApps, settingsRepository.settings) { loading, apps, settings ->
+            Triple(loading, apps, settings)
+        },
         searchQuery,
         onlyConnected,
-    ) { loading, apps, settings, query, connectedOnly ->
+        screenAgentController.isActive,
+        screenAgentPoll,
+    ) { (loading, apps, settings), query, connectedOnly, bridgeActive, settingsActive ->
         val merged = apps
             .map { app -> app.copy(isConnected = app.packageName in settings.connectedApps) }
             .sortedWith(
@@ -67,6 +73,7 @@ class ConnectedAppsViewModel @Inject constructor(
             searchQuery = query,
             onlyConnected = connectedOnly,
             autoRunAppActions = settings.autoRunAppActions,
+            isScreenAgentEnabled = bridgeActive || settingsActive,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ConnectedAppsUiState())
 
@@ -75,11 +82,16 @@ class ConnectedAppsViewModel @Inject constructor(
     }
 
     fun refresh() {
+        screenAgentPoll.value = screenAgentController.isEnabled()
         viewModelScope.launch {
             isLoading.value = true
             rawApps.value = runCatching { phoneAppsGateway.listInstalledApps() }.getOrDefault(emptyList())
             isLoading.value = false
         }
+    }
+
+    fun refreshScreenAgentStatus() {
+        screenAgentPoll.value = screenAgentController.isEnabled()
     }
 
     fun setSearchQuery(query: String) {

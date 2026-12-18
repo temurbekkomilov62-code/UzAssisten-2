@@ -111,23 +111,31 @@ object PhoneAppActionExecutor {
                 when {
                     pkgLower.contains("telegram") || pkgLower.contains("nekogram") || pkgLower.contains("plusmessenger") -> {
                         val username = target.removePrefix("@").trim()
-                        val directOk = if (username.isNotBlank() && !username.contains(' ')) {
-                            val tgUri = Uri.parse(
-                                "tg://resolve?domain=${Uri.encode(username)}" +
-                                    if (text.isNotBlank()) "&text=${Uri.encode(text)}" else "",
-                            )
-                            val tgIntent = Intent(Intent.ACTION_VIEW, tgUri).apply {
-                                if (pkg.isNotBlank()) setPackage(pkg)
+                        val directOk = when {
+                            username.isNotBlank() && !username.contains(' ') -> {
+                                val tgUri = Uri.parse(
+                                    "tg://resolve?domain=${Uri.encode(username)}" +
+                                        if (text.isNotBlank()) "&text=${Uri.encode(text)}" else "",
+                                )
+                                val tgIntent = Intent(Intent.ACTION_VIEW, tgUri).apply {
+                                    if (pkg.isNotBlank()) setPackage(pkg)
+                                }
+                                tryStart(context, tgIntent) || tryStart(
+                                    context,
+                                    Intent(
+                                        Intent.ACTION_VIEW,
+                                        Uri.parse("https://t.me/${Uri.encode(username)}"),
+                                    ),
+                                )
                             }
-                            tryStart(context, tgIntent) || tryStart(
-                                context,
-                                Intent(
-                                    Intent.ACTION_VIEW,
-                                    Uri.parse("https://t.me/${Uri.encode(username)}"),
-                                ),
-                            )
-                        } else {
-                            false
+                            text.isNotBlank() -> {
+                                val msgUri = Uri.parse("tg://msg?text=${Uri.encode(text)}")
+                                val msgIntent = Intent(Intent.ACTION_VIEW, msgUri).apply {
+                                    if (pkg.isNotBlank()) setPackage(pkg)
+                                }
+                                tryStart(context, msgIntent)
+                            }
+                            else -> launchPackage(context, pkg)
                         }
                         directOk || sendTextToPackageOrChooser(context, pkg, title, text.ifBlank { target })
                     }

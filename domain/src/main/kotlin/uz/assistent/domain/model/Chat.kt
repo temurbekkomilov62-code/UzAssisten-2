@@ -85,6 +85,9 @@ data class PromptContext(
     val spaceInstructions: String = "",
     val fileContext: String = "",
     val focus: Focus = Focus.ALL,
+    val connectedAppsSummary: String = "",
+    val screenAgentSummary: String = "",
+    val accountSummary: String = "",
 )
 
 /** OpenAI-mos API sozlamasi (Perplexity Sonar, lokal serverlar ham shu orqali). */

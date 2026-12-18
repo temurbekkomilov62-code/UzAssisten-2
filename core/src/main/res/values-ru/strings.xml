@@ -270,7 +270,7 @@
     <string name="tpl_study_desc">Практический план быстрого освоения нового навыка или предмета</string>
     <string name="tpl_study_prompt">Составь практический 7-дневный план изучения Python и анализа данных с нуля.</string>
     <string name="api_section_title">API (Полное авто)</string>
-    <string name="api_key_placeholder">Введите API-ключ (sk-…, AIza…, gsk_…, sk-or-…)</string>
+    <string name="api_key_placeholder">Введите API-ключ (sk-…, sk-apx-…, AIza…, gsk_…, sk-or-…)</string>
     <string name="api_provider_detected">Определён провайдер: %1$s</string>
     <string name="api_provider_detecting">Определение провайдера и модулей…</string>
     <string name="api_provider_connected">%1$s • %2$d мод.</string>
@@ -346,4 +346,27 @@
     <string name="app_action_run_cta">Открыть в приложении</string>
     <string name="app_action_failed">Не найдено приложение для этого действия</string>
     <string name="screen_agent_service_desc">Помогает UzAssistent выполнять задачи в подключённых приложениях</string>
+    <string name="action_edit">Изменить</string>
+    <string name="action_regenerate">Пересоздать</string>
+    <string name="copied_toast">Скопировано</string>
+    <string name="edit_message_title">Редактировать сообщение</string>
+    <string name="edit_resend_cta">Сохранить и отправить</string>
+    <string name="screen_agent_title">Управление экраном и приложениями</string>
+    <string name="screen_agent_desc">Включите спец. возможности, чтобы UzAssistent мог открывать приложения, читать экран, вводить текст и нажимать кнопки</string>
+    <string name="screen_agent_active">Активно • Готово к работе</string>
+    <string name="screen_agent_inactive">Не включено</string>
+    <string name="screen_agent_enable_cta">Включить управление экраном</string>
+    <string name="screen_agent_open_failed">Не удалось открыть настройки спец. возможностей</string>
+    <string name="settings_account_title">Профиль и Аккаунт</string>
+    <string name="settings_account_desc">Заполните профиль, чтобы ассистент учитывал ваши данные в ответах и задачах на телефоне</string>
+    <string name="profile_name">Имя</string>
+    <string name="profile_email">Email</string>
+    <string name="profile_phone">Телефон</string>
+    <string name="profile_bio">Роль или заметка</string>
+    <string name="account_save">Сохранить профиль</string>
+    <string name="account_saved_toast">Профиль сохранён</string>
+    <string name="permissions_status_title">Подключения и разрешения</string>
+    <string name="status_connected">Подключено</string>
+    <string name="status_not_connected">Не подключено</string>
+    <string name="voice_tools_active">Выполненные действия</string>
 </resources>

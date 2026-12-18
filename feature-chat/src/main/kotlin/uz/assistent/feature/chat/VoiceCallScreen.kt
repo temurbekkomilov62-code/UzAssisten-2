@@ -94,6 +94,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import uz.assistent.core.R as CoreR
 import uz.assistent.core.ui.HybridSpeechPlayer
+import uz.assistent.core.ui.PhoneAppActionExecutor
 import uz.assistent.core.ui.VoiceAudioRecorder
 
 @Composable
@@ -108,6 +109,12 @@ fun VoiceCallScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     var showLangMenu by remember { mutableStateOf(false) }
     var liveAmplitude by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(Unit) {
+        viewModel.liveAppActionStep.collect { step ->
+            PhoneAppActionExecutor.executeStep(context, step)
+        }
+    }
 
     var hasMicPermission by remember {
         mutableStateOf(
@@ -688,6 +695,40 @@ fun VoiceCallScreen(
                 }
 
                 Spacer(Modifier.height(14.dp))
+                if (state.lastTools.isNotEmpty()) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        state.lastTools.forEach { step ->
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .padding(horizontal = 4.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        if (step.actionType.isNotBlank()) {
+                                            PhoneAppActionExecutor.executeStep(context, step)
+                                        }
+                                    },
+                            ) {
+                                Text(
+                                    "${step.toolName}: ${step.inputSummary}".take(34),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                    }
+                }
                 Column(
                     Modifier
                         .fillMaxWidth()

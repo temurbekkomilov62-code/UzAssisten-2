@@ -42,15 +42,14 @@ class AskPipeline(
         attachments: List<Attachment> = emptyList(),
     ): Flow<PipelineEvent> = flow {
         val toolSteps = ArrayList<ToolStep>()
-        val qLower = question.lowercase()
-        val isConversational = qLower.length < 35 && (
-            qLower.contains("salom") || qLower.contains("hello") || qLower.contains("hi") ||
-            qLower.contains("привет") || qLower.contains("rahmat") || qLower.contains("qale") ||
-            qLower.contains("qalay") || qLower.contains("kim") || qLower.contains("assalom") ||
-            qLower.contains("ha") || qLower.contains("yoq")
-        )
+        val trimmedQ = question.trim()
+        val isConversational = trimmedQ.length < 28 && Regex(
+            "^(salom|assalomu?\\s+alaykum|hello|hi|hey|привет|rahmat|ok|xo'?p|ha|yo'?q|qalesan|qalaysiz)[!?.\\s]*$",
+            RegexOption.IGNORE_CASE,
+        ).matches(trimmedQ)
 
         if (tools.isNotEmpty() && attachments.none { it.base64Data.isNotEmpty() } && !isConversational) {
+            emit(PipelineEvent.Status(PipelineEvent.Step.USING_TOOLS))
             val toolMap = tools.associateBy { it.name }
             val scratch = StringBuilder()
             val recentHistory = history.takeLast(2).map {
@@ -62,10 +61,10 @@ class AskPipeline(
                     toolSteps = emptyList(),
                 )
             }
-            // Single pass for tool planning if needed
-            for (stepIndex in 0 until 1) {
+            // Multi-step tool execution: e.g. open app -> read screen -> type/tap
+            for (stepIndex in 0 until 4) {
                 val prompt = buildList {
-                    add(ChatMessage(role = Role.SYSTEM, content = SystemPrompts.toolPlanner(ctx.language, tools, ctx.date)))
+                    add(ChatMessage(role = Role.SYSTEM, content = SystemPrompts.toolPlanner(ctx.language, tools, ctx.date, ctx)))
                     addAll(recentHistory)
                     val userPrompt = if (scratch.isEmpty()) question else "$question\n\nOldingi natijalar:\n$scratch"
                     add(ChatMessage(role = Role.USER, content = userPrompt))
@@ -85,7 +84,7 @@ class AskPipeline(
                         )
                         toolSteps += step
                         emit(PipelineEvent.ToolExecuted(step))
-                        scratch.appendLine("${tool.name}: ${result.output.take(800)}")
+                        scratch.appendLine("${tool.name}: ${result.output.take(900)}")
                     }
                 }
             }
@@ -96,7 +95,7 @@ class AskPipeline(
             toolSteps.none { it.toolName == "fetch_url" }
 
         var sources = emptyList<Source>()
-        if (search != null && !handledLocally && !isConversational && mode != SearchMode.QUICK) {
+        if (search != null && !handledLocally) {
             emit(PipelineEvent.Status(PipelineEvent.Step.REFORMULATING))
             val plan = planQueries(history, question, mode, ctx)
             if (plan.needsSearch && plan.queries.isNotEmpty()) {

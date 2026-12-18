@@ -1,5 +1,8 @@
 package uz.assistent.feature.settings
 
+import android.content.Intent
+import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -35,6 +38,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -57,6 +61,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -74,6 +80,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
 import java.util.Locale
@@ -88,6 +97,7 @@ import uz.assistent.domain.model.VoiceConfig
 private data class AiPreset(val label: String, val baseUrl: String, val model: String)
 
 private val QuickPresets = listOf(
+    AiPreset("APInex", "https://api.apinex.bond/v1", "free/deepseek-v4-flash"),
     AiPreset("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
     AiPreset("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
     AiPreset("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
@@ -110,12 +120,31 @@ fun SettingsScreen(
     onOpenConnectedApps: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val s by viewModel.settings.collectAsStateWithLifecycle()
+    val account by viewModel.accountProfile.collectAsStateWithLifecycle()
+    val isScreenAgentEnabled by viewModel.isScreenAgentEnabled.collectAsStateWithLifecycle()
     val ai by viewModel.ai.collectAsStateWithLifecycle()
     val capabilities by viewModel.capabilities.collectAsStateWithLifecycle()
     val modelProfiles by viewModel.modelProfiles.collectAsStateWithLifecycle()
     val tokenUsage by viewModel.tokenUsage.collectAsStateWithLifecycle()
     val memories by viewModel.memoryFacts.collectAsStateWithLifecycle()
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshScreenAgentStatus()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    var profileName by remember(account.displayName) { mutableStateOf(account.displayName) }
+    var profileEmail by remember(account.email) { mutableStateOf(account.email) }
+    var profilePhone by remember(account.phone) { mutableStateOf(account.phone) }
+    var profileBio by remember(account.roleOrBio) { mutableStateOf(account.roleOrBio) }
 
     var apiKey by remember(ai.apiKey) { mutableStateOf(ai.apiKey) }
     var baseUrl by remember(ai.baseUrl) { mutableStateOf(ai.baseUrl) }
@@ -477,6 +506,124 @@ fun SettingsScreen(
                         Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // 4. ACCOUNT & PROFILE SECTION
+            SectionCard(title = stringResource(CoreR.string.settings_account_title)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.Person,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                        }
+                        Text(
+                            stringResource(CoreR.string.settings_account_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    OutlinedTextField(
+                        value = profileName,
+                        onValueChange = { profileName = it },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        label = { Text(stringResource(CoreR.string.profile_name)) },
+                        modifier = Modifier.fillMaxWidth().testTag("profile_name_input"),
+                    )
+                    OutlinedTextField(
+                        value = profileEmail,
+                        onValueChange = { profileEmail = it },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        label = { Text(stringResource(CoreR.string.profile_email)) },
+                        modifier = Modifier.fillMaxWidth().testTag("profile_email_input"),
+                    )
+                    OutlinedTextField(
+                        value = profilePhone,
+                        onValueChange = { profilePhone = it },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        label = { Text(stringResource(CoreR.string.profile_phone)) },
+                        modifier = Modifier.fillMaxWidth().testTag("profile_phone_input"),
+                    )
+                    OutlinedTextField(
+                        value = profileBio,
+                        onValueChange = { profileBio = it },
+                        maxLines = 2,
+                        shape = RoundedCornerShape(14.dp),
+                        label = { Text(stringResource(CoreR.string.profile_bio)) },
+                        modifier = Modifier.fillMaxWidth().testTag("profile_bio_input"),
+                    )
+                    Button(
+                        onClick = {
+                            viewModel.saveAccountProfile(profileName, profileEmail, profilePhone, profileBio)
+                            Toast.makeText(
+                                context,
+                                context.getString(CoreR.string.account_saved_toast),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        },
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("profile_save_button"),
+                    ) {
+                        Text(stringResource(CoreR.string.account_save))
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Text(
+                        stringResource(CoreR.string.permissions_status_title),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    StatusActionRow(
+                        label = stringResource(CoreR.string.settings_ai),
+                        status = if (ai.isUsable) providerLabel.ifBlank { stringResource(CoreR.string.status_connected) } else stringResource(CoreR.string.status_not_connected),
+                        isActive = ai.isUsable,
+                        onClick = {},
+                    )
+                    StatusActionRow(
+                        label = stringResource(CoreR.string.nav_connected_apps),
+                        status = stringResource(CoreR.string.connected_apps_count_badge, s.connectedApps.size),
+                        isActive = s.connectedApps.isNotEmpty(),
+                        onClick = onOpenConnectedApps,
+                    )
+                    StatusActionRow(
+                        label = stringResource(CoreR.string.screen_agent_title),
+                        status = stringResource(if (isScreenAgentEnabled) CoreR.string.screen_agent_active else CoreR.string.screen_agent_inactive),
+                        isActive = isScreenAgentEnabled,
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    },
+                                )
+                            }.onFailure {
+                                Toast.makeText(
+                                    context,
+                                    context.getString(CoreR.string.screen_agent_open_failed),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
                     )
                 }
             }
@@ -1032,6 +1179,49 @@ private fun <T> ChipRow(
                 onClick = { onSelect(item) },
                 colors = chipColors,
                 label = { Text(label(item)) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatusActionRow(
+    label: String,
+    status: String,
+    isActive: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
+        )
+        Surface(
+            shape = CircleShape,
+            color = if (isActive) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+        ) {
+            Text(
+                status,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             )
         }
     }

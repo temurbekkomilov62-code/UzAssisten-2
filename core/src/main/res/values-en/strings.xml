@@ -270,7 +270,7 @@
     <string name="tpl_study_desc">Practical day-by-day plan to master a new skill quickly</string>
     <string name="tpl_study_prompt">Build a practical 7-day plan for learning Python and data analysis from scratch.</string>
     <string name="api_section_title">API (Fully Auto)</string>
-    <string name="api_key_placeholder">Paste API key (sk-…, AIza…, gsk_…, sk-or-…)</string>
+    <string name="api_key_placeholder">Paste API key (sk-…, sk-apx-…, AIza…, gsk_…, sk-or-…)</string>
     <string name="api_provider_detected">Detected provider: %1$s</string>
     <string name="api_provider_detecting">Detecting provider and capabilities…</string>
     <string name="api_provider_connected">%1$s • %2$d models</string>
@@ -346,4 +346,27 @@
     <string name="app_action_run_cta">Run in app</string>
     <string name="app_action_failed">No app found to handle this action</string>
     <string name="screen_agent_service_desc">Helps UzAssistent perform tasks across connected phone apps</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_regenerate">Regenerate</string>
+    <string name="copied_toast">Copied</string>
+    <string name="edit_message_title">Edit message</string>
+    <string name="edit_resend_cta">Save &amp; send</string>
+    <string name="screen_agent_title">Screen &amp; App Control</string>
+    <string name="screen_agent_desc">Enable Accessibility permission so UzAssistent can open apps, read what is on screen, type, and tap</string>
+    <string name="screen_agent_active">Active • Read &amp; write ready</string>
+    <string name="screen_agent_inactive">Inactive</string>
+    <string name="screen_agent_enable_cta">Enable screen control</string>
+    <string name="screen_agent_open_failed">Could not open Accessibility settings</string>
+    <string name="settings_account_title">Account &amp; Profile</string>
+    <string name="settings_account_desc">Personalize your profile so the assistant knows your details for replies and phone tasks</string>
+    <string name="profile_name">Display name</string>
+    <string name="profile_email">Email address</string>
+    <string name="profile_phone">Phone number</string>
+    <string name="profile_bio">Role or notes</string>
+    <string name="account_save">Save profile</string>
+    <string name="account_saved_toast">Profile saved</string>
+    <string name="permissions_status_title">Connections &amp; Permissions</string>
+    <string name="status_connected">Connected</string>
+    <string name="status_not_connected">Not connected</string>
+    <string name="voice_tools_active">Executed actions</string>
 </resources>

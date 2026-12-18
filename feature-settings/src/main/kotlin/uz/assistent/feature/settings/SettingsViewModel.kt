@@ -8,13 +8,16 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import uz.assistent.domain.ai.ConfigRepository
 import uz.assistent.domain.ai.MemoryRepository
 import uz.assistent.domain.ai.ProviderInspector
+import uz.assistent.domain.ai.ScreenAgentController
 import uz.assistent.domain.model.AiConfig
 import uz.assistent.domain.model.AppLanguage
 import uz.assistent.domain.model.AppSettings
@@ -27,6 +30,7 @@ import uz.assistent.domain.model.SttConfig
 import uz.assistent.domain.model.SttMode
 import uz.assistent.domain.model.TokenUsageStats
 import uz.assistent.domain.model.TtsProviderType
+import uz.assistent.domain.model.UserAccountProfile
 import uz.assistent.domain.model.VoiceConfig
 import uz.assistent.domain.repository.SettingsRepository
 
@@ -36,13 +40,24 @@ class SettingsViewModel @Inject constructor(
     private val config: ConfigRepository,
     private val memoryRepository: MemoryRepository,
     private val inspector: ProviderInspector,
+    private val screenAgentController: ScreenAgentController,
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = repository.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
 
+    val accountProfile: StateFlow<UserAccountProfile> = repository.accountProfile
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UserAccountProfile())
+
     val tokenUsage: StateFlow<TokenUsageStats> = repository.tokenUsage
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TokenUsageStats())
+
+    private val screenAgentPoll = MutableStateFlow(screenAgentController.isEnabled())
+    val isScreenAgentEnabled: StateFlow<Boolean> = combine(
+        screenAgentController.isActive,
+        screenAgentPoll,
+    ) { active, enabled -> active || enabled }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), screenAgentController.isEnabled())
 
     val ai: StateFlow<AiConfig> = config.ai
     val capabilities: StateFlow<ProviderCapabilities> = inspector.capabilities
@@ -206,5 +221,27 @@ class SettingsViewModel @Inject constructor(
 
     fun deleteMemory(id: Long) {
         viewModelScope.launch { memoryRepository.delete(id) }
+    }
+
+    fun saveAccountProfile(
+        displayName: String,
+        email: String,
+        phone: String,
+        roleOrBio: String,
+    ) {
+        viewModelScope.launch {
+            repository.saveAccountProfile(
+                UserAccountProfile(
+                    displayName = displayName.trim(),
+                    email = email.trim(),
+                    phone = phone.trim(),
+                    roleOrBio = roleOrBio.trim(),
+                ),
+            )
+        }
+    }
+
+    fun refreshScreenAgentStatus() {
+        screenAgentPoll.value = screenAgentController.isEnabled()
     }
 }

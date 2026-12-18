@@ -56,7 +56,10 @@ object SystemPrompts {
                 SearchMode.DEEP -> append("\n\n").append(t.deepReport)
             }
             t.focus[ctx.focus]?.let { append("\n").append(it) }
+            if (ctx.accountSummary.isNotBlank()) append("\n\n# Account / User Profile\n").append(ctx.accountSummary.trim())
             if (ctx.memory.isNotBlank()) append("\n\n# ").append(t.headMemory).append('\n').append(ctx.memory.trim())
+            if (ctx.connectedAppsSummary.isNotBlank()) append("\n\n# Connected Phone Apps\n").append(ctx.connectedAppsSummary.trim())
+            if (ctx.screenAgentSummary.isNotBlank()) append("\n\n# Screen Agent\n").append(ctx.screenAgentSummary.trim())
             if (ctx.spaceInstructions.isNotBlank()) append("\n\n# ").append(t.headSpace).append('\n').append(ctx.spaceInstructions.trim())
             if (ctx.fileContext.isNotBlank()) append("\n\n# ").append(t.headFile).append('\n').append(ctx.fileContext.trim())
             if (toolSteps.isNotEmpty()) {
@@ -73,37 +76,51 @@ object SystemPrompts {
         }
     }
 
-    fun toolPlanner(lang: PromptLang, tools: List<AgentTool>, date: String): String {
+    fun toolPlanner(
+        lang: PromptLang,
+        tools: List<AgentTool>,
+        date: String,
+        ctx: PromptContext? = null,
+    ): String {
         val toolList = tools.joinToString("\n") { "- ${it.name}: ${it.description} | args: ${it.parametersHint}" }
+        val extraContext = buildString {
+            ctx?.accountSummary?.takeIf { it.isNotBlank() }?.let { appendLine("Foydalanuvchi profili: $it") }
+            ctx?.connectedAppsSummary?.takeIf { it.isNotBlank() }?.let { appendLine("Ulangan ilovalar:\n$it") }
+            ctx?.screenAgentSummary?.takeIf { it.isNotBlank() }?.let { appendLine("Ekran agenti holati: $it") }
+        }.trim()
+        val extraBlock = if (extraContext.isNotBlank()) "\n\nKontekst:\n$extraContext" else ""
         return when (lang) {
             PromptLang.UZ -> """
-                Sen agent rejalashtiruvchisan. Bugungi sana: $date.
+                Sen agent rejalashtiruvchisan. Bugungi sana: $date.$extraBlock
                 Mavjud asboblar:
                 $toolList
 
-                Agar rasm chizish/yaratish, fayl yaratish (PDF, CSV, TXT, HTML, DOC, kod fayli), aqlli eslatma/bildirishnoma o'rnatish, aniq hisob-kitob, URL sahifani o'qish, GitHub amali, ulangan telefon ilovalarini ko'rish (`connected_apps`) yoki ilova ichida vazifa bajarish (`run_app_action`: Telegram/WhatsApp xabar, YouTube/brauzer qidiruv, Xarita yo'nalish, qo'ng'iroq, SMS, email, taqvim tadbiri, sozlamalar, ilova ochish), telefon amali (budilnik, taymer, havola ochish, qurilma holati) yoki foydalanuvchi haqidagi faktni xotiraga saqlash kerak bo'lsa, FAQAT JSON qaytar:
+                MUHIM: Agar foydalanuvchi ulangan telefon ilovasi bilan amal bajarishni so'rasa (ochish, xabar yozish, qidirish, qo'ng'iroq, yo'nalish, ekranni ko'rish, yozish, bosish, aylantirish), avval darhol `run_app_action` yoki `screen_read`/`screen_tap`/`screen_type` chaqir! Agar oldingi natijada amal allaqachon bajarilgan bo'lsa `{"action":"final"}` qaytar.
+                Agar rasm chizish/yaratish, fayl yaratish (PDF, CSV, TXT, HTML, DOC, kod fayli), aqlli eslatma/bildirishnoma o'rnatish, aniq hisob-kitob, URL sahifani o'qish, GitHub amali, ulangan telefon ilovalari (`connected_apps`, `run_app_action`), ekran boshqaruvi (`screen_read`, `screen_tap`, `screen_type`, `screen_scroll`, `screen_navigate`), telefon amali (budilnik, taymer, havola ochish, qurilma holati) yoki xotiraga saqlash kerak bo'lsa, FAQAT JSON qaytar:
                 {"action":"tool","tool":"ASBOB_NOMI","args":{"kalit":"qiymat"}}
-                Oddiy savol, suhbat, tarjima, tushuntirish yoki veb-qidiruv uchun FAQAT qaytar:
+                Oddiy savol, suhbat, tarjima, tushuntirish yoki barcha kerakli asboblar bajarilib bo'lganda FAQAT qaytar:
                 {"action":"final"}
             """.trimIndent()
             PromptLang.RU -> """
-                Ты планировщик инструментов агента. Сегодняшняя дата: $date.
+                Ты планировщик инструментов агента. Сегодняшняя дата: $date.$extraBlock
                 Доступные инструменты:
                 $toolList
 
-                Если требуется генерация изображения, создание файла (PDF, CSV, TXT, HTML, DOC, код), умное напоминание-уведомление, точный расчёт, чтение URL, действие с GitHub, список подключённых приложений (`connected_apps`) или выполнение задачи внутри приложения (`run_app_action`: сообщение Telegram/WhatsApp, поиск YouTube/браузер, маршрут в картах, звонок, SMS, email, событие календаря, настройки, открытие), системное действие (будильник, таймер, ссылка, статус устройства) или сохранение факта в память, верни ТОЛЬКО JSON:
+                ВАЖНО: Если пользователь просит выполнить действие в приложении телефона (открыть, написать, найти, позвонить, проложить маршрут, прочитать экран, ввести текст, нажать, прокрутить), сразу вызови `run_app_action` или `screen_read`/`screen_tap`/`screen_type`. Когда действие уже выполнено в предыдущем шаге, верни `{"action":"final"}`.
+                Если требуется генерация изображения, создание файла, напоминание, расчёт, чтение URL, GitHub, приложения (`connected_apps`, `run_app_action`), управление экраном (`screen_read`, `screen_tap`, `screen_type`, `screen_scroll`, `screen_navigate`), системное действие или память, верни ТОЛЬКО JSON:
                 {"action":"tool","tool":"ИМЯ_ИНСТРУМЕНТА","args":{"ключ":"значение"}}
-                Для обычного вопроса, беседы, перевода или веб-поиска верни ТОЛЬКО:
+                Для обычного вопроса или когда действия завершены, верни ТОЛЬКО:
                 {"action":"final"}
             """.trimIndent()
             PromptLang.EN -> """
-                You are an agent tool planner. Today's date: $date.
+                You are an agent tool planner. Today's date: $date.$extraBlock
                 Available tools:
                 $toolList
 
-                If image generation, creating a downloadable file (PDF, CSV, TXT, HTML, DOC, code), scheduling a smart reminder notification, exact math calculation, reading a URL, GitHub action, checking connected phone apps (`connected_apps`) or running a task inside a phone app (`run_app_action`: Telegram/WhatsApp message, YouTube/browser search, Maps navigation, phone call, SMS, email, calendar event, settings, open app), phone action (alarm, timer, open link, device status), or saving a user fact to memory is needed, return ONLY JSON:
+                IMPORTANT: If the user asks to perform an action in a phone app (open, message, search, call, navigate, read screen, type, tap, scroll), immediately call `run_app_action` or `screen_read`/`screen_tap`/`screen_type`. Once the action is already completed in previous results, return `{"action":"final"}`.
+                If image generation, file creation, reminder, math calculation, URL reading, GitHub, phone apps (`connected_apps`, `run_app_action`), screen control (`screen_read`, `screen_tap`, `screen_type`, `screen_scroll`, `screen_navigate`), phone action (alarm, timer, link, device status), or saving a user fact is needed, return ONLY JSON:
                 {"action":"tool","tool":"TOOL_NAME","args":{"key":"value"}}
-                For normal conversation, translation, explanation, or web search, return ONLY:
+                For normal conversation or once actions are done, return ONLY:
                 {"action":"final"}
             """.trimIndent()
         }

@@ -34,8 +34,10 @@ import uz.assistent.domain.ai.ConfigRepository
 import uz.assistent.domain.ai.ConversationRepository
 import uz.assistent.domain.ai.DraftPromptRepository
 import uz.assistent.domain.ai.MemoryRepository
+import uz.assistent.domain.ai.PhoneAppsGateway
 import uz.assistent.domain.ai.PipelineFactory
 import uz.assistent.domain.ai.ProviderInspector
+import uz.assistent.domain.ai.ScreenAgentController
 import uz.assistent.domain.ai.SpaceRepository
 import uz.assistent.domain.ai.SpeechTranscriptionEngine
 import uz.assistent.domain.ai.VoiceSynthesisEngine
@@ -89,6 +91,8 @@ class ChatViewModel @Inject constructor(
     private val speechEngine: SpeechTranscriptionEngine,
     private val settingsRepository: SettingsRepository,
     private val inspector: ProviderInspector,
+    private val phoneAppsGateway: PhoneAppsGateway,
+    private val screenAgentController: ScreenAgentController,
     val voiceEngine: VoiceSynthesisEngine,
 ) : ViewModel() {
 
@@ -227,7 +231,8 @@ class ChatViewModel @Inject constructor(
         attachments: List<Attachment> = emptyList(),
     ) {
         val question = text.trim()
-        if ((question.isEmpty() && attachments.isEmpty()) || job?.isActive == true) return
+        if (question.isEmpty() && attachments.isEmpty()) return
+        job?.cancel()
         error.value = null
         job = viewModelScope.launch {
             val lang = promptLang()
@@ -256,6 +261,28 @@ class ChatViewModel @Inject constructor(
                 "### ${it.name}\n$excerpt"
             }
             val space = activeSpace.value
+            val currentSettings = settingsRepository.settings.first()
+            val accountSummary = settingsRepository.accountProfile.first().toPromptSummary()
+            val installedApps = runCatching { phoneAppsGateway.listInstalledApps() }.getOrDefault(emptyList())
+            val connectedList = installedApps.filter { it.packageName in currentSettings.connectedApps }
+            val appsSummary = buildString {
+                if (connectedList.isNotEmpty()) {
+                    appendLine("Ulangan ilovalar (${connectedList.size}):")
+                    connectedList.take(20).forEach { app ->
+                        appendLine("- ${app.label} (${app.packageName}) [${app.supportedActions.joinToString(",") { it.wireName }}]")
+                    }
+                } else if (installedApps.isNotEmpty()) {
+                    appendLine("Qurilmadagi asosiy ilovalar:")
+                    installedApps.take(15).forEach { app ->
+                        appendLine("- ${app.label} (${app.packageName}) [${app.supportedActions.joinToString(",") { it.wireName }}]")
+                    }
+                }
+            }.trim()
+            val screenSummary = if (screenAgentController.isEnabled()) {
+                "FAOL — ilova ochilgandan so'ng screen_read, screen_tap, screen_type, screen_scroll, screen_navigate vositalari bilan ekran ichida harakat qilish mumkin."
+            } else {
+                "YOQILMAGAN — tizim ilova harakatlari (run_app_action) ishlaydi; ekran ichini ko'rish va yozish uchun Maxsus imkoniyatlar ruxsati kerak."
+            }
             val ctx = PromptContext(
                 date = today(),
                 language = lang,
@@ -263,6 +290,9 @@ class ChatViewModel @Inject constructor(
                 spaceInstructions = space?.instructions.orEmpty(),
                 fileContext = fileText,
                 focus = focusState.value,
+                connectedAppsSummary = appsSummary,
+                screenAgentSummary = screenSummary,
+                accountSummary = accountSummary,
             )
 
             var id = conversationId.value
@@ -290,7 +320,7 @@ class ChatViewModel @Inject constructor(
                         is PipelineEvent.ToolExecuted -> {
                             toolSteps += event.step
                             streaming.update { it?.copy(toolSteps = toolSteps.toList()) }
-                            if (event.step.actionType in setOf("APP_ACTION", "OPEN_APP", "SET_ALARM", "SET_TIMER")) {
+                            if (event.step.actionType in LIVE_APP_ACTION_TYPES) {
                                 _liveAppActionStep.tryEmit(event.step)
                             }
                         }
@@ -353,10 +383,61 @@ class ChatViewModel @Inject constructor(
 
     fun stop() {
         job?.cancel()
+        job = null
+        streaming.value = null
+    }
+
+    fun deleteMessage(messageId: Long) {
+        viewModelScope.launch {
+            conversations.deleteMessage(messageId)
+        }
+    }
+
+    fun editUserMessageAndResend(messageId: Long, newText: String, mode: SearchMode) {
+        val clean = newText.trim()
+        if (clean.isEmpty()) return
+        val convId = conversationId.value
+        if (convId < 0) return
+        val target = state.value.messages.firstOrNull { it.id == messageId } ?: return
+        viewModelScope.launch {
+            job?.cancel()
+            job = null
+            streaming.value = null
+            conversations.deleteMessagesFrom(convId, messageId)
+            send(clean, mode, target.attachments)
+        }
+    }
+
+    fun regenerateFromAssistant(assistantMessageId: Long, mode: SearchMode) {
+        val convId = conversationId.value
+        if (convId < 0) return
+        val msgs = state.value.messages
+        val idx = msgs.indexOfFirst { it.id == assistantMessageId }
+        if (idx < 0) return
+        val userMsg = msgs.subList(0, idx).lastOrNull { it.role == Role.USER } ?: return
+        viewModelScope.launch {
+            job?.cancel()
+            job = null
+            streaming.value = null
+            conversations.deleteMessagesFrom(convId, userMsg.id)
+            send(userMsg.content, mode, userMsg.attachments)
+        }
     }
 
     fun dismissError() {
         error.value = null
+    }
+
+    companion object {
+        private val LIVE_APP_ACTION_TYPES = setOf(
+            "APP_ACTION",
+            "OPEN_APP",
+            "SET_ALARM",
+            "SET_TIMER",
+            "OPEN_URL",
+            "COMPOSE_EMAIL",
+            "SHARE_TEXT",
+        )
     }
 
     private fun mapHttp(code: Int) = when (code) {

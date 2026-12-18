@@ -1,0 +1,229 @@
+package uz.assistent.app.accessibility
+
+import android.accessibilityservice.AccessibilityService
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import uz.assistent.domain.ai.ScreenAgentBridge
+import uz.assistent.domain.ai.ScreenAgentDriver
+import uz.assistent.domain.ai.ScreenNodeInfo
+import uz.assistent.domain.ai.ScreenSnapshot
+
+class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        ScreenAgentBridge.attach(this)
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+
+    override fun onInterrupt() = Unit
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        ScreenAgentBridge.detach(this)
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        ScreenAgentBridge.detach(this)
+        super.onDestroy()
+    }
+
+    override fun readScreen(): ScreenSnapshot {
+        val root = rootInActiveWindow ?: return ScreenSnapshot()
+        val activePkg = root.packageName?.toString().orEmpty()
+        val collected = ArrayList<ScreenNodeInfo>()
+        collectDisplayNodes(root, collected)
+        return ScreenSnapshot(
+            activePackage = activePkg,
+            nodes = collected,
+        )
+    }
+
+    override fun tap(query: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val clean = query.trim()
+        if (clean.isEmpty()) return false
+
+        if (clean.startsWith("#")) {
+            val idx = clean.drop(1).toIntOrNull()
+            if (idx != null) {
+                val allNodes = ArrayList<AccessibilityNodeInfo>()
+                collectDisplayNodesRaw(root, allNodes)
+                val target = allNodes.getOrNull(idx)
+                if (target != null && clickNodeOrParent(target)) return true
+            }
+        }
+
+        val needle = clean.lowercase()
+        val candidates = ArrayList<AccessibilityNodeInfo>()
+        findMatchingNodes(root, needle, candidates)
+        for (node in candidates) {
+            if (clickNodeOrParent(node)) return true
+        }
+        return false
+    }
+
+    override fun typeText(text: String, targetFieldQuery: String, submitAfter: Boolean): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val editables = ArrayList<AccessibilityNodeInfo>()
+        collectEditableNodes(root, editables)
+        if (editables.isEmpty()) return false
+
+        val needle = targetFieldQuery.trim().lowercase()
+        val chosen = when {
+            needle.isNotEmpty() -> editables.firstOrNull { node ->
+                nodeLabel(node).lowercase().contains(needle)
+            } ?: editables.firstOrNull { it.isFocused } ?: editables.first()
+            else -> editables.firstOrNull { it.isFocused } ?: editables.first()
+        }
+
+        chosen.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        chosen.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }
+        val typed = chosen.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        if (!typed) return false
+
+        if (submitAfter) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val imeDone = chosen.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+                if (imeDone) return true
+            }
+            val sendLabels = listOf("send", "yuborish", "jo'natish", "отправить", "search", "qidirish", "найти", "go")
+            for (lbl in sendLabels) {
+                if (tap(lbl)) break
+            }
+        }
+        return true
+    }
+
+    override fun scroll(forward: Boolean): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val scrollable = findScrollableNode(root) ?: return false
+        val action = if (forward) {
+            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+        } else {
+            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        }
+        return scrollable.performAction(action)
+    }
+
+    override fun pressBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
+
+    override fun pressHome(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
+
+    private fun collectDisplayNodes(
+        node: AccessibilityNodeInfo,
+        out: MutableList<ScreenNodeInfo>,
+    ) {
+        if (out.size >= 60) return
+        val label = nodeLabel(node)
+        val interesting = label.isNotBlank() || node.isEditable || node.isClickable
+        if (interesting && label.isNotBlank()) {
+            out += ScreenNodeInfo(
+                index = out.size,
+                label = label.take(120),
+                className = node.className?.toString()?.substringAfterLast('.').orEmpty(),
+                clickable = node.isClickable,
+                editable = node.isEditable,
+                scrollable = node.isScrollable,
+                focused = node.isFocused,
+            )
+        } else if (node.isEditable && label.isBlank()) {
+            out += ScreenNodeInfo(
+                index = out.size,
+                label = "Kiritish maydoni",
+                className = node.className?.toString()?.substringAfterLast('.').orEmpty(),
+                clickable = node.isClickable,
+                editable = true,
+                scrollable = node.isScrollable,
+                focused = node.isFocused,
+            )
+        }
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            collectDisplayNodes(child, out)
+        }
+    }
+
+    private fun collectDisplayNodesRaw(
+        node: AccessibilityNodeInfo,
+        out: MutableList<AccessibilityNodeInfo>,
+    ) {
+        if (out.size >= 60) return
+        val label = nodeLabel(node)
+        if ((label.isNotBlank() || node.isEditable)) {
+            out += node
+        }
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            collectDisplayNodesRaw(child, out)
+        }
+    }
+
+    private fun collectEditableNodes(
+        node: AccessibilityNodeInfo,
+        out: MutableList<AccessibilityNodeInfo>,
+    ) {
+        if (node.isEditable) out += node
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            collectEditableNodes(child, out)
+        }
+    }
+
+    private fun findMatchingNodes(
+        node: AccessibilityNodeInfo,
+        needle: String,
+        out: MutableList<AccessibilityNodeInfo>,
+    ) {
+        val lbl = nodeLabel(node).lowercase()
+        if (lbl.isNotBlank() && lbl.contains(needle)) {
+            out += node
+        }
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            findMatchingNodes(child, needle, out)
+        }
+    }
+
+    private fun findScrollableNode(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (node.isScrollable) return node
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val found = findScrollableNode(child)
+            if (found != null) return found
+        }
+        return null
+    }
+
+    private fun clickNodeOrParent(node: AccessibilityNodeInfo): Boolean {
+        var cur: AccessibilityNodeInfo? = node
+        var depth = 0
+        while (cur != null && depth < 5) {
+            if (cur.isClickable && cur.isEnabled) {
+                if (cur.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            }
+            cur = cur.parent
+            depth++
+        }
+        return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    }
+
+    private fun nodeLabel(node: AccessibilityNodeInfo): String {
+        val text = node.text?.toString()?.trim().orEmpty()
+        if (text.isNotBlank()) return text
+        val desc = node.contentDescription?.toString()?.trim().orEmpty()
+        if (desc.isNotBlank()) return desc
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val hint = node.hintText?.toString()?.trim().orEmpty()
+            if (hint.isNotBlank()) return hint
+        }
+        return ""
+    }
+}

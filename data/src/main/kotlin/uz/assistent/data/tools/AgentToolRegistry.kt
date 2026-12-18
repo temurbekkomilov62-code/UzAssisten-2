@@ -16,6 +16,8 @@ import java.util.TimeZone
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -33,9 +35,12 @@ import uz.assistent.domain.ai.ConfigRepository
 import uz.assistent.domain.ai.MemoryRepository
 import uz.assistent.domain.ai.PhoneAppsGateway
 import uz.assistent.domain.ai.ProviderInspector
+import uz.assistent.domain.ai.ScreenAgentController
 import uz.assistent.domain.ai.ToolResult
 import uz.assistent.domain.model.PhoneAppActionKind
 import uz.assistent.domain.model.PhoneAppActionPayload
+import uz.assistent.domain.model.UserAccountProfile
+import uz.assistent.domain.repository.SettingsRepository
 import uz.assistent.domain.tools.MathEvaluator
 
 @Singleton
@@ -46,20 +51,28 @@ class AgentToolRegistry @Inject constructor(
     private val config: ConfigRepository,
     private val inspector: ProviderInspector,
     private val phoneAppsGateway: PhoneAppsGateway,
+    private val screenAgent: ScreenAgentController,
+    private val settingsRepository: SettingsRepository,
 ) {
     val allTools: List<AgentTool> by lazy {
         listOf(
             CalculateTool(),
             FetchUrlTool(client),
             RememberFactTool(memory),
+            UserProfileTool(settingsRepository),
             DeviceStatusTool(context),
             SetAlarmTool(),
             SetTimerTool(),
             OpenUrlTool(),
             ComposeEmailTool(),
             ConnectedAppsTool(phoneAppsGateway),
-            RunAppActionTool(phoneAppsGateway),
+            RunAppActionTool(phoneAppsGateway, screenAgent),
             OpenAppTool(context, phoneAppsGateway),
+            ScreenReadTool(context, screenAgent),
+            ScreenTapTool(screenAgent),
+            ScreenTypeTool(screenAgent),
+            ScreenScrollTool(screenAgent),
+            ScreenNavigateTool(screenAgent),
             ShareToAppTool(),
             GitHubReposTool(client, config),
             GitHubReadFileTool(client, config),
@@ -290,6 +303,7 @@ private class ConnectedAppsTool(
 
 private class RunAppActionTool(
     private val phoneAppsGateway: PhoneAppsGateway,
+    private val screenAgent: ScreenAgentController,
 ) : AgentTool {
     override val name = "run_app_action"
     override val description = "Telefondagi ilova ichida amalni bajarish: ilovani ochish, Telegram/WhatsApp xabar yuborish, YouTube/brauzerda qidirish, Xaritada yo'nalish qurish, qo'ng'iroq terish, SMS/email yozish, taqvim tadbiri qo'shish, matn ulashish yoki sozlamani ochish"
@@ -319,13 +333,180 @@ private class RunAppActionTool(
             resolved?.isConnected == true -> " (ulangan ilova)"
             else -> ""
         }
+        val screenHint = if (screenAgent.isEnabled()) {
+            " | Ekran agenti faol: ilova ochilgach screen_read, screen_tap, screen_type bilan ichida yozish va bosish mumkin."
+        } else {
+            ""
+        }
         return ToolResult(
-            output = "Ilova amali tayyorlandi$connectionNote: $appLabel -> ${actionKind.wireName}" +
-                (if (detailParts.isNotBlank()) " ($detailParts)" else ""),
+            output = "Ilova amali ishga tushirildi$connectionNote: $appLabel -> ${actionKind.wireName}" +
+                (if (detailParts.isNotBlank()) " ($detailParts)" else "") + screenHint,
             displayInput = "$appLabel • ${actionKind.wireName}",
             displayOutput = detailParts.ifBlank { appLabel },
             actionType = "APP_ACTION",
             actionPayload = encoded,
+        )
+    }
+}
+
+private class UserProfileTool(
+    private val settingsRepository: SettingsRepository,
+) : AgentTool {
+    override val name = "user_profile"
+    override val description = "Foydalanuvchi akkaunt profilini (ism, email, telefon, soha) ko'rish yoki yangilash"
+    override val parametersHint = "{\"mode\": \"get|update\", \"name\": \"...\", \"email\": \"...\", \"phone\": \"...\", \"bio\": \"...\"}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult {
+        val current = runCatching { settingsRepository.accountProfile.first() }.getOrDefault(UserAccountProfile())
+        val mode = args["mode"]?.trim()?.lowercase().orEmpty()
+        val hasUpdates = listOf("name", "email", "phone", "bio").any { !args[it].isNullOrBlank() }
+        if (mode == "update" || hasUpdates) {
+            val updated = current.copy(
+                displayName = args["name"]?.trim()?.takeIf { it.isNotBlank() } ?: current.displayName,
+                email = args["email"]?.trim()?.takeIf { it.isNotBlank() } ?: current.email,
+                phone = args["phone"]?.trim()?.takeIf { it.isNotBlank() } ?: current.phone,
+                roleOrBio = args["bio"]?.trim()?.takeIf { it.isNotBlank() } ?: current.roleOrBio,
+            )
+            settingsRepository.saveAccountProfile(updated)
+            return ToolResult(
+                output = "Akkaunt profili yangilandi: ${updated.toPromptSummary()}",
+                displayInput = updated.displayName.ifBlank { "Profil" },
+                displayOutput = "Saqlandi",
+            )
+        }
+        val summary = current.toPromptSummary().ifBlank { "Profil ma'lumotlari hali kiritilmagan." }
+        return ToolResult(
+            output = summary,
+            displayInput = "Akkaunt profili",
+            displayOutput = current.displayName.ifBlank { "Bo'sh" },
+        )
+    }
+}
+
+private class ScreenReadTool(
+    private val context: Context,
+    private val screenAgent: ScreenAgentController,
+) : AgentTool {
+    override val name = "screen_read"
+    override val description = "Hozir ekranda ochilgan ilovani ko'rish: barcha tugmalar, matnlar va yozish maydonlarini o'qish (Accessibility ruxsati kerak)"
+    override val parametersHint = "{}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult {
+        if (!screenAgent.isEnabled()) {
+            return ToolResult(
+                output = "Ekran agenti (Accessibility Service) yoqilmagan. Telefondagi ilovalar bo'limidan 'Ekran va ilova boshqaruvi' ruxsatini yoqing.",
+                displayInput = "Ekranni ko'rish",
+                displayOutput = "Ruxsat yoqilmagan",
+            )
+        }
+        // Wait briefly if another app is transitioning into foreground
+        var snap = screenAgent.readScreen()
+        var attempts = 0
+        while (attempts < 4 && (snap == null || snap.activePackage == context.packageName)) {
+            delay(350)
+            snap = screenAgent.readScreen()
+            attempts++
+        }
+        val text = snap?.toPromptText() ?: "Ekranni o'qib bo'lmadi."
+        return ToolResult(
+            output = text,
+            displayInput = snap?.activePackage?.substringAfterLast('.').orEmpty().ifBlank { "Ekran" },
+            displayOutput = "${snap?.nodes?.size ?: 0} element ko'rindi",
+        )
+    }
+}
+
+private class ScreenTapTool(
+    private val screenAgent: ScreenAgentController,
+) : AgentTool {
+    override val name = "screen_tap"
+    override val description = "Ekrandagi tugma, chat, menyu yoki elementni matni/indeksi (#0, #1...) bo'yicha bosish"
+    override val parametersHint = "{\"target\": \"Yuborish yoki #3\"}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult {
+        if (!screenAgent.isEnabled()) {
+            return ToolResult("Ekran agenti ruxsati yoqilmagan.", "Bosish", "Ruxsat yo'q")
+        }
+        val query = (args["target"] ?: args["label"] ?: args["text"] ?: args.values.firstOrNull().orEmpty()).trim()
+        if (query.isBlank()) return ToolResult("Bosiladigan element nomi berilmadi.", "", "Xato")
+        delay(350)
+        val ok = screenAgent.tap(query)
+        return ToolResult(
+            output = if (ok) "Ekranda '$query' bosildi." else "Ekranda '$query' elementi topilmadi yoki bosilmadi.",
+            displayInput = query,
+            displayOutput = if (ok) "Bosildi" else "Topilmadi",
+        )
+    }
+}
+
+private class ScreenTypeTool(
+    private val screenAgent: ScreenAgentController,
+) : AgentTool {
+    override val name = "screen_type"
+    override val description = "Ochilgan ilovadagi yozish maydoniga matn yozish (va xohlasa Yuborish tugmasini bosish)"
+    override val parametersHint = "{\"text\": \"Salom!\", \"field\": \"Xabar yoki Qidirish\", \"submit\": \"true\"}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult {
+        if (!screenAgent.isEnabled()) {
+            return ToolResult("Ekran agenti ruxsati yoqilmagan.", "Yozish", "Ruxsat yo'q")
+        }
+        val text = (args["text"] ?: args["message"] ?: args["query"] ?: "").trim()
+        val field = (args["field"] ?: args["target"] ?: "").trim()
+        val submit = args["submit"]?.equals("true", ignoreCase = true) == true
+        if (text.isBlank()) return ToolResult("Yoziladigan matn bo'sh.", "", "Xato")
+        delay(350)
+        val ok = screenAgent.typeText(text, field, submit)
+        return ToolResult(
+            output = if (ok) {
+                "Ilova ichidagi maydonga yozildi: \"$text\"" + if (submit) " va yuborish bosildi." else "."
+            } else {
+                "Ekranda yozish maydoni topilmadi."
+            },
+            displayInput = text.take(40),
+            displayOutput = if (ok) "Yozildi" else "Maydon topilmadi",
+        )
+    }
+}
+
+private class ScreenScrollTool(
+    private val screenAgent: ScreenAgentController,
+) : AgentTool {
+    override val name = "screen_scroll"
+    override val description = "Ochilgan ilova ekranini pastga (down) yoki tepaga (up) aylantirish"
+    override val parametersHint = "{\"direction\": \"down|up\"}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult {
+        if (!screenAgent.isEnabled()) {
+            return ToolResult("Ekran agenti ruxsati yoqilmagan.", "Aylantirish", "Ruxsat yo'q")
+        }
+        val dir = (args["direction"] ?: "down").lowercase()
+        val forward = !dir.contains("up") && !dir.contains("tep")
+        val ok = screenAgent.scroll(forward)
+        return ToolResult(
+            output = if (ok) "Ekran ${if (forward) "pastga" else "tepaga"} aylantirildi." else "Aylantirib bo'lmadi.",
+            displayInput = if (forward) "Pastga" else "Tepaga",
+            displayOutput = if (ok) "Bajarildi" else "Xato",
+        )
+    }
+}
+
+private class ScreenNavigateTool(
+    private val screenAgent: ScreenAgentController,
+) : AgentTool {
+    override val name = "screen_navigate"
+    override val description = "Ilovadan orqaga qaytish (back) yoki bosh ekranga chiqish (home)"
+    override val parametersHint = "{\"action\": \"back|home\"}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult {
+        if (!screenAgent.isEnabled()) {
+            return ToolResult("Ekran agenti ruxsati yoqilmagan.", "Navigatsiya", "Ruxsat yo'q")
+        }
+        val act = (args["action"] ?: "back").lowercase()
+        val ok = if (act.contains("home") || act.contains("bosh")) screenAgent.pressHome() else screenAgent.pressBack()
+        return ToolResult(
+            output = if (ok) "Navigatsiya bajarildi: $act" else "Bajarib bo'lmadi.",
+            displayInput = act,
+            displayOutput = if (ok) "Bajarildi" else "Xato",
         )
     }
 }

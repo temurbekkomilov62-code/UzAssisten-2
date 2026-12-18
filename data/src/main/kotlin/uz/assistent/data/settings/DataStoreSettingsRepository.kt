@@ -18,6 +18,7 @@ import uz.assistent.domain.model.AppSettings
 import uz.assistent.domain.model.DarkMode
 import uz.assistent.domain.model.ThemeStyle
 import uz.assistent.domain.model.TokenUsageStats
+import uz.assistent.domain.model.UserAccountProfile
 import uz.assistent.domain.repository.SettingsRepository
 
 private val Context.settingsStore by preferencesDataStore(name = "settings")
@@ -46,11 +47,18 @@ class DataStoreSettingsRepository @Inject constructor(
         val lastCompletionTokens = longPreferencesKey("tok_last_completion")
         val lastTotalTokens = longPreferencesKey("tok_last_total")
         val tokenBudget = longPreferencesKey("tok_budget")
+
+        val profileName = stringPreferencesKey("profile_name")
+        val profileEmail = stringPreferencesKey("profile_email")
+        val profilePhone = stringPreferencesKey("profile_phone")
+        val profileBio = stringPreferencesKey("profile_bio")
     }
 
     override val settings: Flow<AppSettings> = context.settingsStore.data.map { it.toSettings() }
 
     override val tokenUsage: Flow<TokenUsageStats> = context.settingsStore.data.map { it.toTokenUsage() }
+
+    override val accountProfile: Flow<UserAccountProfile> = context.settingsStore.data.map { it.toAccountProfile() }
 
     override suspend fun setThemeStyle(value: ThemeStyle) {
         context.settingsStore.edit { it[Keys.theme] = value.name }
@@ -88,6 +96,15 @@ class DataStoreSettingsRepository @Inject constructor(
 
     override suspend fun setAutoRunAppActions(enabled: Boolean) {
         context.settingsStore.edit { it[Keys.autoRunAppActions] = enabled }
+    }
+
+    override suspend fun saveAccountProfile(profile: UserAccountProfile) {
+        context.settingsStore.edit { prefs ->
+            prefs[Keys.profileName] = profile.displayName.trim()
+            prefs[Keys.profileEmail] = profile.email.trim()
+            prefs[Keys.profilePhone] = profile.phone.trim()
+            prefs[Keys.profileBio] = profile.roleOrBio.trim()
+        }
     }
 
     override suspend fun recordTokenUsage(promptTokens: Long, completionTokens: Long) {
@@ -142,6 +159,13 @@ class DataStoreSettingsRepository @Inject constructor(
         lastCompletionTokens = this[Keys.lastCompletionTokens] ?: 0L,
         lastTotalTokens = this[Keys.lastTotalTokens] ?: 0L,
         tokenBudget = this[Keys.tokenBudget] ?: 0L,
+    )
+
+    private fun Preferences.toAccountProfile() = UserAccountProfile(
+        displayName = this[Keys.profileName].orEmpty(),
+        email = this[Keys.profileEmail].orEmpty(),
+        phone = this[Keys.profilePhone].orEmpty(),
+        roleOrBio = this[Keys.profileBio].orEmpty(),
     )
 }
 

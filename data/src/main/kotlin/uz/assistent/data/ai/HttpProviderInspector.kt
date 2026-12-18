@@ -138,6 +138,7 @@ class HttpProviderInspector @Inject constructor(
             val k = apiKey.trim()
             if (k.isEmpty()) return null
             return when {
+                k.startsWith("sk-apx-") -> DetectedProvider("APInex", "https://api.apinex.bond/v1", "free/deepseek-v4-flash")
                 k.startsWith("sk-or-") -> DetectedProvider("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini")
                 k.startsWith("AIza") -> DetectedProvider("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash")
                 k.startsWith("gsk_") -> DetectedProvider("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile")
@@ -153,6 +154,7 @@ class HttpProviderInspector @Inject constructor(
         fun providerDisplayName(baseUrl: String): String {
             val lower = baseUrl.lowercase()
             return when {
+                lower.contains("apinex.") -> "APInex"
                 lower.contains("openrouter.ai") -> "OpenRouter"
                 lower.contains("generativelanguage.googleapis.com") -> "Google Gemini"
                 lower.contains("api.groq.com") -> "Groq"
@@ -231,6 +233,8 @@ class HttpProviderInspector @Inject constructor(
             val chatCandidates = models.filter { !it.isAudioStt && !it.isAudioTts }
             if (chatCandidates.isEmpty()) return currentModel
             val preferred = listOf(
+                "free/deepseek-v4-flash",
+                "deepseek-v4-flash",
                 "openai/gpt-4o-mini",
                 "gpt-4o-mini",
                 "gemini-2.5-flash",
