@@ -72,7 +72,6 @@ class RoomConversationRepository @Inject constructor(private val dao: ChatDao) :
     override suspend fun rename(id: Long, title: String) = dao.setTitle(id, title)
     override suspend fun setPinned(id: Long, pinned: Boolean) = dao.setPinned(id, pinned)
     override suspend fun delete(id: Long) = dao.delete(id)
-    override suspend fun deleteMessage(id: Long) = dao.deleteMessage(id)
 
     private fun MessageEntity.toDomain() = ChatMessage(
         id = id,

@@ -279,11 +279,7 @@ private fun CreateSpaceDialog(
                     maxLines = 5,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text(
-                    stringResource(CoreR.string.space_icon_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text("Ikonka", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(
                     Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -302,20 +298,13 @@ private fun CreateSpaceDialog(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     vec,
-                                    contentDescription = key,
+                                    contentDescription = null,
                                     tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
                         }
                     }
-                }
-                if (name.isBlank() || instructions.isBlank()) {
-                    Text(
-                        stringResource(CoreR.string.space_validation_warning),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
         },

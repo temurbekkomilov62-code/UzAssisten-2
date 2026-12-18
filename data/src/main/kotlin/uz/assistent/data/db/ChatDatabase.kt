@@ -94,9 +94,6 @@ interface ChatDao {
 
     @Query("DELETE FROM conversations WHERE id = :id")
     suspend fun delete(id: Long)
-
-    @Query("DELETE FROM messages WHERE id = :id")
-    suspend fun deleteMessage(id: Long)
 }
 
 @Dao

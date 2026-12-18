@@ -225,14 +225,6 @@ fun ChatScreen(
         if (itemCount > 0) listState.animateScrollToItem(itemCount - 1)
     }
 
-    LaunchedEffect(viewModel) {
-        viewModel.pendingActions.collect { step ->
-            if (isAutoExecutableAction(step.actionType)) {
-                executePhoneAction(context, step)
-            }
-        }
-    }
-
     Column(
         modifier
             .fillMaxSize()
@@ -391,12 +383,7 @@ fun ChatScreen(
             ) {
                 items(state.messages, key = { it.id }) { msg ->
                     if (msg.role == Role.USER) {
-                        UserBubble(
-                            text = msg.content,
-                            attachments = msg.attachments,
-                            onCopy = { copyToClipboard(context, msg.content) },
-                            onDelete = { viewModel.deleteMessage(msg.id) },
-                        )
+                        UserBubble(msg.content, msg.attachments)
                     } else {
                         AssistantMessage(
                             text = msg.content,
@@ -478,13 +465,7 @@ fun ChatScreen(
                 }
                 state.error?.let { err ->
                     item(key = "error") {
-                        ErrorCard(
-                            error = err,
-                            detail = state.errorDetail,
-                            onOpenSettings = onOpenSettings,
-                            onDismiss = viewModel::dismissError,
-                            onRetry = viewModel::retry,
-                        )
+                        ErrorCard(err, state.errorDetail, onOpenSettings, viewModel::dismissError)
                     }
                 }
             }
@@ -575,13 +556,13 @@ fun ChatScreen(
                         Box {
                             IconButton(
                                 onClick = { showAttachMenu = true },
-                                modifier = Modifier.testTag("chat_attach_button"),
+                                modifier = Modifier.testTag("chat_attach_menu_button"),
                             ) {
                                 Icon(
                                     Icons.Default.Add,
-                                    contentDescription = stringResource(CoreR.string.action_attach_file),
+                                    contentDescription = stringResource(CoreR.string.action_attach_menu),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(24.dp),
+                                    modifier = Modifier.size(22.dp),
                                 )
                             }
                             DropdownMenu(
@@ -594,15 +575,13 @@ fun ChatScreen(
                                         Icon(
                                             Icons.Default.Image,
                                             contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(20.dp),
                                         )
                                     },
                                     onClick = {
                                         showAttachMenu = false
                                         imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                     },
-                                    modifier = Modifier.testTag("chat_menu_attach_image"),
+                                    modifier = Modifier.testTag("chat_attach_image"),
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(CoreR.string.action_attach_file)) },
@@ -610,15 +589,13 @@ fun ChatScreen(
                                         Icon(
                                             Icons.Default.AttachFile,
                                             contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(20.dp),
                                         )
                                     },
                                     onClick = {
                                         showAttachMenu = false
                                         filePicker.launch(arrayOf("*/*"))
                                     },
-                                    modifier = Modifier.testTag("chat_menu_attach_file"),
+                                    modifier = Modifier.testTag("chat_attach_file"),
                                 )
                             }
                         }

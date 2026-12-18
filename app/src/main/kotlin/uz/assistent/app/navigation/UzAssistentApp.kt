@@ -75,25 +75,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import android.widget.Toast
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
-import androidx.credentials.CredentialManager
 import java.util.Locale
 import kotlinx.coroutines.launch
-import uz.assistent.app.auth.attemptAutoSignIn
-import uz.assistent.app.auth.onGoogleSignInClicked
-import uz.assistent.app.auth.signOutGoogleAccount
 import uz.assistent.core.R as CoreR
 import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
-import uz.assistent.domain.ai.CloudAccountState
 import uz.assistent.domain.model.Conversation
 import uz.assistent.domain.model.Focus
 import uz.assistent.domain.model.SearchMode
@@ -154,49 +139,9 @@ fun UzAssistentApp(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
-    val context = LocalContext.current
-    val credentialManager = remember(context) { CredentialManager.create(context) }
-    var isGoogleSigningIn by remember { mutableStateOf(false) }
-
     val recentChats by shellViewModel.recentConversations.collectAsStateWithLifecycle()
     val tokenUsage by shellViewModel.tokenUsage.collectAsStateWithLifecycle()
     val providerLabel by shellViewModel.activeProviderLabel.collectAsStateWithLifecycle()
-    val cloudAccount by shellViewModel.cloudAccount.collectAsStateWithLifecycle()
-
-    LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            scope = scope,
-        )
-    }
-
-    val triggerGoogleSignIn: () -> Unit = {
-        if (!isGoogleSigningIn) {
-            isGoogleSigningIn = true
-            onGoogleSignInClicked(
-                context = context,
-                credentialManager = credentialManager,
-                scope = scope,
-                onAuthSuccess = {
-                    isGoogleSigningIn = false
-                    shellViewModel.syncCloudNow()
-                },
-                onAuthCancelled = { isGoogleSigningIn = false },
-                onAuthError = { msg ->
-                    isGoogleSigningIn = false
-                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                },
-            )
-        }
-    }
-
-    val triggerGoogleSignOut: () -> Unit = {
-        signOutGoogleAccount(
-            credentialManager = credentialManager,
-            scope = scope,
-        )
-    }
 
     LaunchedEffect(sharedRequest?.id) {
         val req = sharedRequest ?: return@LaunchedEffect
@@ -221,10 +166,6 @@ fun UzAssistentApp(
                 recentChats = recentChats,
                 tokenUsage = tokenUsage,
                 providerLabel = providerLabel,
-                cloudAccount = cloudAccount,
-                isGoogleSigningIn = isGoogleSigningIn,
-                onGoogleSignIn = triggerGoogleSignIn,
-                onSyncCloudNow = shellViewModel::syncCloudNow,
                 onNewChat = {
                     scope.launch { drawerState.close() }
                     navController.goTop(TopDestination.HOME.route)
@@ -266,9 +207,6 @@ fun UzAssistentApp(
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                         onOpenVoiceCall = { navController.navigate(Routes.VOICE_CALL) },
                         onSubmit = { q, m -> navController.navigate(Routes.chat(query = q, mode = m)) },
-                        cloudAccount = cloudAccount,
-                        isGoogleSigningIn = isGoogleSigningIn,
-                        onGoogleSignIn = triggerGoogleSignIn,
                     )
                 }
                 composable(TopDestination.DISCOVER.route) {
@@ -316,12 +254,7 @@ fun UzAssistentApp(
                     )
                 }
                 composable(Routes.SETTINGS) {
-                    SettingsScreen(
-                        onBack = { navController.popBackStack() },
-                        onGoogleSignIn = triggerGoogleSignIn,
-                        onGoogleSignOut = triggerGoogleSignOut,
-                        isGoogleSigningIn = isGoogleSigningIn,
-                    )
+                    SettingsScreen(onBack = { navController.popBackStack() })
                 }
             }
         }
@@ -334,10 +267,6 @@ private fun AppDrawerSheet(
     recentChats: List<Conversation>,
     tokenUsage: TokenUsageStats,
     providerLabel: String,
-    cloudAccount: CloudAccountState,
-    isGoogleSigningIn: Boolean,
-    onGoogleSignIn: () -> Unit,
-    onSyncCloudNow: () -> Unit,
     onNewChat: () -> Unit,
     onNavigateTop: (String) -> Unit,
     onOpenVoiceCall: () -> Unit,
@@ -524,88 +453,6 @@ private fun AppDrawerSheet(
                 Modifier.padding(vertical = 8.dp),
                 color = MaterialTheme.colorScheme.outlineVariant,
             )
-
-            // Google Account & Sync Card
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable {
-                        if (!cloudAccount.isSignedIn) onGoogleSignIn() else onSyncCloudNow()
-                    }
-                    .testTag("drawer_google_account_card"),
-            ) {
-                if (!cloudAccount.isSignedIn) {
-                    Row(
-                        Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        if (isGoogleSigningIn) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp,
-                            )
-                        } else {
-                            Icon(
-                                Icons.Default.AccountCircle,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        Text(
-                            stringResource(CoreR.string.google_sign_in_btn),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                } else {
-                    key(cloudAccount.uid) {
-                        Row(
-                            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(
-                                if (cloudAccount.isSyncing) Icons.Default.Sync else Icons.Default.CloudDone,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.tertiary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    cloudAccount.displayName,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    stringResource(
-                                        CoreR.string.google_synced_counts,
-                                        cloudAccount.syncedMemoriesCount,
-                                        cloudAccount.syncedSpacesCount,
-                                        cloudAccount.syncedChatsCount,
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
 
             // Bottom Token Summary + Settings Entry
             Surface(

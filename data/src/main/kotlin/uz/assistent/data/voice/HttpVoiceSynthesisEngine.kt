@@ -115,27 +115,21 @@ class HttpVoiceSynthesisEngine @Inject constructor(
     }
 
     private fun resolveAutoTts(cfg: VoiceConfig): ResolvedTts? {
-        val effectiveBaseUrl = cfg.baseUrl.ifBlank { config.ai.value.baseUrl }.trimEnd('/')
-        val effectiveApiKey = cfg.apiKey.ifBlank { config.ai.value.apiKey }.trim()
-
-        if (effectiveBaseUrl.isNotBlank() && (effectiveApiKey.isNotBlank() || VoiceConfig.isLocalUrl(effectiveBaseUrl))) {
-            return if (effectiveBaseUrl.lowercase().contains("elevenlabs.io")) {
+        if (cfg.baseUrl.isNotBlank() && (cfg.apiKey.isNotBlank() || VoiceConfig.isLocalUrl(cfg.baseUrl))) {
+            val base = cfg.baseUrl.trimEnd('/')
+            return if (base.lowercase().contains("elevenlabs.io")) {
                 ResolvedTts.ElevenLabs(
-                    baseUrl = effectiveBaseUrl,
-                    apiKey = effectiveApiKey,
+                    baseUrl = base,
+                    apiKey = cfg.apiKey.trim(),
                     voiceId = cfg.voiceId.ifBlank { "JBFqnCBsd6RMkjVDRZzb" },
                     modelId = cfg.modelId.ifBlank { "eleven_multilingual_v2" },
                 )
             } else {
-                val cached = inspector?.capabilities?.value
-                val modelToUse = cfg.modelId.takeIf { it.isNotBlank() && it != "tts-1" }
-                    ?: cached?.ttsModel
-                    ?: "tts-1"
                 ResolvedTts.OpenAiCompat(
-                    baseUrl = effectiveBaseUrl,
-                    apiKey = effectiveApiKey,
+                    baseUrl = base,
+                    apiKey = cfg.apiKey.trim(),
                     voiceId = cfg.voiceId.ifBlank { "alloy" },
-                    modelId = modelToUse,
+                    modelId = cfg.modelId.ifBlank { "tts-1" },
                 )
             }
         }
@@ -145,17 +139,30 @@ class HttpVoiceSynthesisEngine @Inject constructor(
             config.modelProfiles.value.forEach { add(it.toAiConfig()) }
         }.filter { it.isUsable }
 
-        val best = candidates.firstOrNull() ?: return null
         val cached = inspector?.capabilities?.value
-        val modelToUse = cfg.modelId.takeIf { it.isNotBlank() && it != "tts-1" }
-            ?: cached?.ttsModel
-            ?: "tts-1"
+        if (cached != null && !cached.ttsModel.isNullOrBlank()) {
+            val matched = candidates.firstOrNull {
+                it.baseUrl.trim().trimEnd('/').equals(cached.baseUrl, ignoreCase = true)
+            }
+            if (matched != null) {
+                return ResolvedTts.OpenAiCompat(
+                    baseUrl = matched.baseUrl.trimEnd('/'),
+                    apiKey = matched.apiKey.trim(),
+                    voiceId = cfg.voiceId.ifBlank { "alloy" },
+                    modelId = cached.ttsModel!!,
+                )
+            }
+        }
+
+        val openAiCandidate = candidates.firstOrNull {
+            it.baseUrl.lowercase().contains("api.openai.com")
+        } ?: return null
 
         return ResolvedTts.OpenAiCompat(
-            baseUrl = best.baseUrl.trimEnd('/'),
-            apiKey = best.apiKey.trim(),
+            baseUrl = openAiCandidate.baseUrl.trimEnd('/'),
+            apiKey = openAiCandidate.apiKey.trim(),
             voiceId = cfg.voiceId.ifBlank { "alloy" },
-            modelId = modelToUse,
+            modelId = "tts-1",
         )
     }
 

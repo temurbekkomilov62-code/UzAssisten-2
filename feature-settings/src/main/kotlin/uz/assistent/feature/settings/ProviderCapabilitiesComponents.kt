@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -63,26 +62,16 @@ import androidx.compose.ui.unit.dp
 import uz.assistent.core.R as CoreR
 import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
 import uz.assistent.domain.model.DiscoveredModel
-import uz.assistent.domain.model.ImageGenConfig
 import uz.assistent.domain.model.ProviderCapabilities
-import uz.assistent.domain.model.SttConfig
-import uz.assistent.domain.model.SttMode
-import uz.assistent.domain.model.TtsProviderType
-import uz.assistent.domain.model.VoiceConfig
-
-internal enum class PickerModality { CHAT, VISION, FILE, IMAGE_GEN, STT, TTS }
 
 @Composable
 internal fun ProviderCapabilitiesCard(
     capabilities: ProviderCapabilities,
     providerLabel: String,
     activeModel: String,
-    imageGen: ImageGenConfig,
-    stt: SttConfig,
-    voice: VoiceConfig,
     isConfigured: Boolean,
     onDetect: () -> Unit,
-    onOpenModalityPicker: (PickerModality) -> Unit,
+    onOpenPicker: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -192,7 +181,7 @@ internal fun ProviderCapabilitiesCard(
                                 .then(
                                     if (capabilities.models.isNotEmpty()) {
                                         Modifier
-                                            .clickable { onOpenModalityPicker(PickerModality.CHAT) }
+                                            .clickable(onClick = onOpenPicker)
                                             .testTag("open_model_picker_button")
                                     } else {
                                         Modifier
@@ -251,119 +240,52 @@ internal fun ProviderCapabilitiesCard(
 
                     if (capabilities.tested && !capabilities.reachable && capabilities.errorMessage.isNotBlank()) {
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(10.dp),
                             color = MaterialTheme.colorScheme.errorContainer,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.25f)),
-                            modifier = Modifier.fillMaxWidth().testTag("provider_connection_error"),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Column(
-                                Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Default.Warning,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Text(
-                                        stringResource(CoreR.string.connection_error_title),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    if (isConfigured && !capabilities.isLoading) {
-                                        TextButton(
-                                            onClick = onDetect,
-                                            modifier = Modifier.heightIn(min = 48.dp),
-                                        ) {
-                                            Text(stringResource(CoreR.string.action_recheck))
-                                        }
-                                    }
-                                }
-                                Text(
-                                    capabilities.errorMessage,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                )
-                            }
+                            Text(
+                                capabilities.errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            )
                         }
                     }
 
                     if (capabilities.tested) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        val activeFileLabel = capabilities.models
-                            .firstOrNull { it.id.equals(activeModel, ignoreCase = true) && it.supportsFileInput }
-                            ?.id?.substringAfterLast('/')
-                            ?: stringResource(CoreR.string.cap_on_device)
                         CapabilityRow(
                             icon = Icons.Default.Description,
                             label = stringResource(CoreR.string.cap_files_label),
-                            status = activeFileLabel,
+                            status = stringResource(CoreR.string.cap_on_device),
                             active = capabilities.fileReadingSupported,
-                            enabled = capabilities.models.isNotEmpty(),
-                            onClick = { onOpenModalityPicker(PickerModality.FILE) },
                         )
-
-                        val activeVisionLabel = if (capabilities.visionSupported) {
-                            activeModel.substringAfterLast('/').ifBlank { stringResource(CoreR.string.cap_ready) }
-                        } else {
-                            stringResource(CoreR.string.cap_not_supported)
-                        }
                         CapabilityRow(
                             icon = Icons.Default.Image,
                             label = stringResource(CoreR.string.cap_vision_label),
-                            status = activeVisionLabel,
+                            status = stringResource(
+                                if (capabilities.visionSupported) CoreR.string.cap_ready else CoreR.string.cap_not_supported,
+                            ),
                             active = capabilities.visionSupported,
-                            enabled = capabilities.models.isNotEmpty(),
-                            onClick = { onOpenModalityPicker(PickerModality.VISION) },
                         )
-
-                        val activeImageGenLabel = if (imageGen.hasExplicitEndpoint) {
-                            imageGen.model.substringAfterLast('/')
-                        } else {
-                            capabilities.imageGenModel?.substringAfterLast('/') ?: stringResource(CoreR.string.cap_none)
-                        }
                         CapabilityRow(
                             icon = Icons.Default.AutoAwesome,
                             label = stringResource(CoreR.string.cap_image_gen_label),
-                            status = activeImageGenLabel,
-                            active = imageGen.hasExplicitEndpoint || !capabilities.imageGenModel.isNullOrBlank(),
-                            enabled = true,
-                            onClick = { onOpenModalityPicker(PickerModality.IMAGE_GEN) },
+                            status = capabilities.imageGenModel ?: stringResource(CoreR.string.cap_none),
+                            active = !capabilities.imageGenModel.isNullOrBlank(),
                         )
-
-                        val activeSttLabel = when {
-                            stt.mode == SttMode.SYSTEM -> stringResource(CoreR.string.cap_system_fallback)
-                            stt.hasExplicitEndpoint -> stt.model.substringAfterLast('/')
-                            else -> capabilities.sttModel?.substringAfterLast('/') ?: stringResource(CoreR.string.cap_system_fallback)
-                        }
                         CapabilityRow(
                             icon = Icons.Default.Mic,
                             label = stringResource(CoreR.string.cap_stt_label),
-                            status = activeSttLabel,
-                            active = stt.mode != SttMode.SYSTEM && (stt.hasExplicitEndpoint || !capabilities.sttModel.isNullOrBlank()),
-                            enabled = true,
-                            onClick = { onOpenModalityPicker(PickerModality.STT) },
+                            status = capabilities.sttModel ?: stringResource(CoreR.string.cap_system_fallback),
+                            active = !capabilities.sttModel.isNullOrBlank(),
                         )
-
-                        val activeTtsLabel = when {
-                            voice.provider == TtsProviderType.SYSTEM -> stringResource(CoreR.string.cap_system_fallback)
-                            voice.isCloudReady -> voice.modelId.substringAfterLast('/')
-                            else -> capabilities.ttsModel?.substringAfterLast('/') ?: stringResource(CoreR.string.cap_system_fallback)
-                        }
                         CapabilityRow(
                             icon = Icons.AutoMirrored.Filled.VolumeUp,
                             label = stringResource(CoreR.string.cap_tts_label),
-                            status = activeTtsLabel,
-                            active = voice.provider != TtsProviderType.SYSTEM && (voice.isCloudReady || !capabilities.ttsModel.isNullOrBlank()),
-                            enabled = true,
-                            onClick = { onOpenModalityPicker(PickerModality.TTS) },
+                            status = capabilities.ttsModel ?: stringResource(CoreR.string.cap_system_fallback),
+                            active = !capabilities.ttsModel.isNullOrBlank(),
                         )
                     }
                 }
@@ -378,16 +300,9 @@ private fun CapabilityRow(
     label: String,
     status: String,
     active: Boolean,
-    enabled: Boolean = false,
-    onClick: (() -> Unit)? = null,
 ) {
     Row(
-        Modifier
-            .fillMaxWidth()
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(10.dp))
-            .then(if (enabled && onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(vertical = 4.dp, horizontal = 2.dp),
+        Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -436,29 +351,17 @@ private fun CapabilityRow(
     }
 }
 
-private enum class ModelFilter { ALL, VISION, FILE, IMAGE_GEN, AUDIO }
+private enum class ModelFilter { ALL, VISION, IMAGE_GEN, AUDIO }
 
 @Composable
 internal fun DiscoveredModelPickerDialog(
     models: List<DiscoveredModel>,
     currentModel: String,
-    modality: PickerModality = PickerModality.CHAT,
     onSelect: (DiscoveredModel) -> Unit,
-    onSelectModeKey: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
-    var filter by remember(modality) {
-        mutableStateOf(
-            when (modality) {
-                PickerModality.VISION -> ModelFilter.VISION
-                PickerModality.FILE -> ModelFilter.FILE
-                PickerModality.IMAGE_GEN -> ModelFilter.IMAGE_GEN
-                PickerModality.STT, PickerModality.TTS -> ModelFilter.AUDIO
-                PickerModality.CHAT -> ModelFilter.ALL
-            },
-        )
-    }
+    var filter by remember { mutableStateOf(ModelFilter.ALL) }
 
     val filtered = remember(models, query, filter) {
         val q = query.trim().lowercase()
@@ -469,7 +372,6 @@ internal fun DiscoveredModelPickerDialog(
             val matchesFilter = when (filter) {
                 ModelFilter.ALL -> true
                 ModelFilter.VISION -> m.supportsVision
-                ModelFilter.FILE -> m.supportsFileInput
                 ModelFilter.IMAGE_GEN -> m.supportsImageOutput
                 ModelFilter.AUDIO -> m.isAudioStt || m.isAudioTts
             }
@@ -477,44 +379,12 @@ internal fun DiscoveredModelPickerDialog(
         }
     }
 
-    val dialogTitle = when (modality) {
-        PickerModality.CHAT -> stringResource(CoreR.string.cap_model_picker_title)
-        PickerModality.VISION -> stringResource(CoreR.string.cap_pick_vision)
-        PickerModality.FILE -> stringResource(CoreR.string.cap_pick_file)
-        PickerModality.IMAGE_GEN -> stringResource(CoreR.string.cap_pick_image_gen)
-        PickerModality.STT -> stringResource(CoreR.string.cap_pick_stt)
-        PickerModality.TTS -> stringResource(CoreR.string.cap_pick_tts)
-    }
-
     AlertDialog(
         containerColor = MaterialTheme.colorScheme.surface,
         onDismissRequest = onDismiss,
-        title = { Text(dialogTitle) },
+        title = { Text(stringResource(CoreR.string.cap_model_picker_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (onSelectModeKey != null && (modality == PickerModality.IMAGE_GEN || modality == PickerModality.STT || modality == PickerModality.TTS)) {
-                    Row(
-                        Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = { onSelectModeKey("AUTO") },
-                            shape = CircleShape,
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Text(stringResource(CoreR.string.cap_auto_option), style = MaterialTheme.typography.labelMedium)
-                        }
-                        if (modality == PickerModality.STT || modality == PickerModality.TTS) {
-                            OutlinedButton(
-                                onClick = { onSelectModeKey("SYSTEM") },
-                                shape = CircleShape,
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) {
-                                Text(stringResource(CoreR.string.cap_system_option), style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
-                    }
-                }
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
@@ -542,12 +412,6 @@ internal fun DiscoveredModelPickerDialog(
                         onClick = { filter = ModelFilter.VISION },
                         colors = chipColors,
                         label = { Text(stringResource(CoreR.string.cap_badge_vision)) },
-                    )
-                    FilterChip(
-                        selected = filter == ModelFilter.FILE,
-                        onClick = { filter = ModelFilter.FILE },
-                        colors = chipColors,
-                        label = { Text(stringResource(CoreR.string.cap_badge_file_filter)) },
                     )
                     FilterChip(
                         selected = filter == ModelFilter.IMAGE_GEN,

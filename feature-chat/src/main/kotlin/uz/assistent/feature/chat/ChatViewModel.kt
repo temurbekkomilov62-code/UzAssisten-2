@@ -13,12 +13,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -58,18 +55,7 @@ import uz.assistent.domain.pipeline.PipelineEvent
 import uz.assistent.domain.repository.SettingsRepository
 import uz.assistent.domain.tools.DocumentRag
 
-enum class ChatError {
-    NOT_CONFIGURED,
-    AUTH,
-    RATE_LIMIT,
-    QUOTA_EXCEEDED,
-    MODEL_NOT_FOUND,
-    SERVER_ERROR,
-    CONTEXT_LENGTH_EXCEEDED,
-    NETWORK,
-    BUDGET_EXCEEDED,
-    UNKNOWN,
-}
+enum class ChatError { NOT_CONFIGURED, AUTH, RATE_LIMIT, NETWORK, BUDGET_EXCEEDED, UNKNOWN }
 
 data class StreamingState(
     val text: String = "",
@@ -127,14 +113,11 @@ class ChatViewModel @Inject constructor(
     val isTranscribing: StateFlow<Boolean> = _isTranscribing.asStateFlow()
 
     private val conversationId = MutableStateFlow(savedState.get<Long>("id") ?: -1L)
-    private val _pendingActions = MutableSharedFlow<ToolStep>(extraBufferCapacity = 8)
-    val pendingActions: SharedFlow<ToolStep> = _pendingActions.asSharedFlow()
     private val streaming = MutableStateFlow<StreamingState?>(null)
     private val error = MutableStateFlow<Pair<ChatError, String>?>(null)
     private val activeSpace = MutableStateFlow<Space?>(null)
     private val focusState = MutableStateFlow(Focus.ALL)
     private var job: Job? = null
-    private var lastFailedQuery: Triple<String, SearchMode, List<Attachment>>? = null
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<ChatUiState> = combine(
@@ -296,9 +279,6 @@ class ChatViewModel @Inject constructor(
                         is PipelineEvent.ToolExecuted -> {
                             toolSteps += event.step
                             streaming.update { it?.copy(toolSteps = toolSteps.toList()) }
-                            if (event.step.actionType.isNotBlank()) {
-                                _pendingActions.tryEmit(event.step)
-                            }
                         }
                         is PipelineEvent.SourcesFound -> {
                             sources = event.sources
@@ -323,7 +303,7 @@ class ChatViewModel @Inject constructor(
                         toolSteps = toolSteps,
                     ),
                 )
-                if (isNew && effectiveQuestion.length > 45 && toolSteps.isEmpty()) {
+                if (isNew) {
                     val convId = id
                     launch {
                         val title = pipeline.title(effectiveQuestion, ctx)
@@ -344,24 +324,13 @@ class ChatViewModel @Inject constructor(
                         )
                     }
                 }
-                lastFailedQuery = null
                 throw e
             } catch (e: AiException) {
-                val err = mapHttp(e.httpCode, e.message.orEmpty())
-                error.value = err to e.message.orEmpty()
-                lastFailedQuery = Triple(effectiveQuestion, mode, attachments)
+                error.value = mapHttp(e.httpCode) to e.message.orEmpty()
             } catch (e: IOException) {
-                val detail = when (e) {
-                    is java.net.UnknownHostException -> "DNS / Server manzili topilmadi. Internet ulanishini tekshiring."
-                    is java.net.SocketTimeoutException -> "Server javob berish vaqti tugadi (Timeout). Server band yoki sekin."
-                    is java.net.ConnectException -> "Server bilan ulanib bo'lmadi (Connection refused)."
-                    else -> e.message.orEmpty()
-                }
-                error.value = ChatError.NETWORK to detail
-                lastFailedQuery = Triple(effectiveQuestion, mode, attachments)
+                error.value = ChatError.NETWORK to e.message.orEmpty()
             } catch (e: Exception) {
                 error.value = ChatError.UNKNOWN to e.message.orEmpty()
-                lastFailedQuery = Triple(effectiveQuestion, mode, attachments)
             } finally {
                 streaming.value = null
             }
@@ -372,41 +341,17 @@ class ChatViewModel @Inject constructor(
         job?.cancel()
     }
 
-    fun retry() {
-        val failed = lastFailedQuery ?: return
-        lastFailedQuery = null
-        error.value = null
-        send(failed.first, failed.second, failed.third)
-    }
-
     fun dismissError() {
         error.value = null
     }
 
-    private fun mapHttp(code: Int, detail: String = ""): ChatError {
-        val lower = detail.lowercase()
-        return when {
-            code == 401 || code == 403 -> ChatError.AUTH
-            code == 402 || lower.contains("insufficient_quota") || lower.contains("insufficient credit") || lower.contains("billing") ->
-                ChatError.QUOTA_EXCEEDED
-            code == 429 -> ChatError.RATE_LIMIT
-            code == 404 -> ChatError.MODEL_NOT_FOUND
-            lower.contains("context_length_exceeded") ||
-                lower.contains("maximum context length") ||
-                (lower.contains("token") && lower.contains("limit") && !lower.contains("rate")) ->
-                ChatError.CONTEXT_LENGTH_EXCEEDED
-            code in 500..599 -> ChatError.SERVER_ERROR
-            else -> ChatError.UNKNOWN
-        }
+    private fun mapHttp(code: Int) = when (code) {
+        401, 403 -> ChatError.AUTH
+        402, 429 -> ChatError.RATE_LIMIT
+        else -> ChatError.UNKNOWN
     }
 
     private fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-
-    fun deleteMessage(id: Long) {
-        viewModelScope.launch {
-            conversations.deleteMessage(id)
-        }
-    }
 
     private suspend fun promptLang(): PromptLang {
         val selected = runCatching { settingsRepository.settings.first().language }.getOrDefault(AppLanguage.SYSTEM)

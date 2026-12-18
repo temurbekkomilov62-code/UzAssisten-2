@@ -88,14 +88,7 @@ class HttpProviderInspector @Inject constructor(
                 client.newCall(req).execute().use { resp ->
                     val raw = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) {
-                        val parsed = extractErrorMessage(raw)
-                        val errMsg = when (resp.code) {
-                            401, 403 -> "API kalit noto'g'ri yoki ruxsat berilmagan (${resp.code}). ${parsed}".trim()
-                            402, 429 -> "Limit tugagan yoki so'rovlar juda ko'p (${resp.code}). ${parsed}".trim()
-                            404 -> "Endpoint (/models) topilmadi (404). Base URL to'g'riligini tekshiring. ${parsed}".trim()
-                            in 500..599 -> "Serverda vaqtinchalik nosozlik (${resp.code}). ${parsed}".trim()
-                            else -> parsed.ifBlank { "HTTP ${resp.code}" }
-                        }
+                        val errMsg = extractErrorMessage(raw).ifBlank { "HTTP ${resp.code}" }
                         return@use ProviderCapabilities(
                             tested = true,
                             isLoading = false,
@@ -113,13 +106,6 @@ class HttpProviderInspector @Inject constructor(
                     parseModelsResponse(raw, config, json)
                 }
             }.getOrElse { err ->
-                val friendlyErr = when (err) {
-                    is java.net.UnknownHostException -> "Server manzili topilmadi (DNS). Internet yoki Base URL ni tekshiring."
-                    is java.net.SocketTimeoutException -> "Server javob berish vaqti tugadi (Timeout). Keyinroq qayta tekshiring."
-                    is java.net.ConnectException -> "Serverga ulanib bo'lmadi (Connection refused). Manzil va portni tekshiring."
-                    is javax.net.ssl.SSLException -> "SSL/TLS xavfsizlik sertifikati xatosi: ${err.message.orEmpty()}"
-                    else -> err.message ?: "Tarmoq xatosi"
-                }
                 ProviderCapabilities(
                     tested = true,
                     isLoading = false,
@@ -131,7 +117,7 @@ class HttpProviderInspector @Inject constructor(
                     imageGenModel = fallbackImageModelForHost(baseUrl),
                     sttModel = fallbackSttModelForHost(baseUrl),
                     ttsModel = fallbackTtsModelForHost(baseUrl),
-                    errorMessage = friendlyErr,
+                    errorMessage = err.message ?: "Tarmoq xatosi",
                 )
             }
         }
@@ -144,7 +130,6 @@ class HttpProviderInspector @Inject constructor(
         val obj = json.parseToJsonElement(raw).jsonObject
         obj["error"]?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull
             ?: obj["message"]?.jsonPrimitive?.contentOrNull
-            ?: obj["detail"]?.jsonPrimitive?.contentOrNull
             ?: ""
     }.getOrDefault("")
 
@@ -160,7 +145,6 @@ class HttpProviderInspector @Inject constructor(
                 k.startsWith("xai-") -> DetectedProvider("xAI Grok", "https://api.x.ai/v1", "grok-3-mini")
                 k.startsWith("tgp_v1_") -> DetectedProvider("Together AI", "https://api.together.xyz/v1", "meta-llama/Llama-3.3-70B-Instruct-Turbo")
                 k.startsWith("fw_") -> DetectedProvider("Fireworks AI", "https://api.fireworks.ai/inference/v1", "accounts/fireworks/models/llama-v3p3-70b-instruct")
-                k.startsWith("apx-") || k.startsWith("apinex-") -> DetectedProvider("APInex", "https://api.apinex.bond/v1", "gpt-4o-mini")
                 k.startsWith("sk-") -> DetectedProvider("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini")
                 else -> null
             }
@@ -177,7 +161,6 @@ class HttpProviderInspector @Inject constructor(
                 lower.contains("api.together.xyz") -> "Together AI"
                 lower.contains("api.fireworks.ai") -> "Fireworks AI"
                 lower.contains("api.openai.com") -> "OpenAI"
-                lower.contains("apinex.bond") || lower.contains("apinex.ai") -> "APInex"
                 uz.assistent.domain.model.VoiceConfig.isLocalUrl(baseUrl) -> "Lokal Server"
                 baseUrl.isNotBlank() -> runCatching { java.net.URI(baseUrl).host }.getOrNull() ?: "Custom API"
                 else -> ""

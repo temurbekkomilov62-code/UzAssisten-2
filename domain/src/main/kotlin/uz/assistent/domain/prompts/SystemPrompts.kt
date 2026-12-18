@@ -59,7 +59,6 @@ object SystemPrompts {
             if (ctx.memory.isNotBlank()) append("\n\n# ").append(t.headMemory).append('\n').append(ctx.memory.trim())
             if (ctx.spaceInstructions.isNotBlank()) append("\n\n# ").append(t.headSpace).append('\n').append(ctx.spaceInstructions.trim())
             if (ctx.fileContext.isNotBlank()) append("\n\n# ").append(t.headFile).append('\n').append(ctx.fileContext.trim())
-            if (ctx.screenContext.isNotBlank()) append("\n\n# Joriy telefon ekrani\n").append(ctx.screenContext.trim())
             if (toolSteps.isNotEmpty()) {
                 append("\n\n# ").append(t.headTools).append('\n')
                 toolSteps.forEach { step ->

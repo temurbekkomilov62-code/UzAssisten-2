@@ -15,7 +15,6 @@ import uz.assistent.data.ai.HttpProviderInspector
 import uz.assistent.data.chat.InMemoryDraftPromptRepository
 import uz.assistent.data.chat.PipelineFactoryImpl
 import uz.assistent.data.chat.RoomConversationRepository
-import uz.assistent.data.cloud.FirestoreCloudSyncManager
 import uz.assistent.data.config.SecureConfigRepository
 import uz.assistent.data.db.AppDatabase
 import uz.assistent.data.db.ChatDao
@@ -27,7 +26,6 @@ import uz.assistent.data.settings.DataStoreSettingsRepository
 import uz.assistent.data.spaces.RoomSpaceRepository
 import uz.assistent.data.voice.HttpSpeechTranscriptionEngine
 import uz.assistent.data.voice.HttpVoiceSynthesisEngine
-import uz.assistent.domain.ai.CloudSyncManager
 import uz.assistent.domain.ai.ConfigRepository
 import uz.assistent.domain.ai.ConversationRepository
 import uz.assistent.domain.ai.DraftPromptRepository
@@ -52,7 +50,6 @@ abstract class DataModule {
     @Binds abstract fun voiceEngine(impl: HttpVoiceSynthesisEngine): VoiceSynthesisEngine
     @Binds abstract fun speechEngine(impl: HttpSpeechTranscriptionEngine): SpeechTranscriptionEngine
     @Binds abstract fun pipelineFactory(impl: PipelineFactoryImpl): PipelineFactory
-    @Binds abstract fun cloudSync(impl: FirestoreCloudSyncManager): CloudSyncManager
 }
 
 @Module

@@ -4,7 +4,6 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.util.Base64
@@ -35,7 +34,6 @@ import uz.assistent.domain.ai.MemoryRepository
 import uz.assistent.domain.ai.ProviderInspector
 import uz.assistent.domain.ai.ToolResult
 import uz.assistent.domain.tools.MathEvaluator
-import uz.assistent.domain.tools.ScreenAgentBridge
 
 @Singleton
 class AgentToolRegistry @Inject constructor(
@@ -56,17 +54,6 @@ class AgentToolRegistry @Inject constructor(
             OpenUrlTool(),
             ComposeEmailTool(),
             OpenAppTool(context),
-            YouTubeSearchTool(),
-            TelegramOpenTool(),
-            WhatsAppOpenTool(),
-            MapsSearchTool(),
-            DialPhoneTool(),
-            SendSmsTool(),
-            ScreenReadTool(),
-            ScreenTapTool(),
-            ScreenInputTool(),
-            ScreenScrollTool(),
-            ScreenNavTool(),
             ShareToAppTool(),
             GoogleAccountTool(),
             GitHubReposTool(client, config),
@@ -255,43 +242,28 @@ private class ComposeEmailTool : AgentTool {
 
 private class OpenAppTool(private val context: Context) : AgentTool {
     override val name = "open_app"
-    override val description = "Telefondagi ilovalarni (YouTube, Instagram, Telegram, WhatsApp, Gmail, Maps, Chrome, Settings) ochish"
-    override val parametersHint = "{\"app\": \"YouTube\"}"
+    override val description = "Telefondagi ilovalarni (Instagram, Telegram, WhatsApp, YouTube, Gmail, Maps, Chrome, Settings) ochish"
+    override val parametersHint = "{\"app\": \"Instagram\"}"
 
     override suspend fun execute(args: Map<String, String>): ToolResult {
         val query = (args["app"] ?: args.values.firstOrNull().orEmpty()).trim().lowercase()
         val pm = context.packageManager
-        val candidates = when {
-            query.contains("youtube") || query.contains("yutub") || query.contains("ютуб") ->
-                listOf("com.google.android.youtube")
-            query.contains("instagram") || query.contains("инста") ->
-                listOf("com.instagram.android")
-            query.contains("telegram") || query.contains("телеграм") || query == "tg" ->
-                listOf("org.telegram.messenger", "org.telegram.messenger.web", "org.thunderdog.challegram")
-            query.contains("whatsapp") || query.contains("vatsap") || query.contains("ватсап") ->
-                listOf("com.whatsapp", "com.whatsapp.w4b")
-            query.contains("gmail") || query.contains("pochta") ->
-                listOf("com.google.android.gm")
-            query.contains("drive") || query.contains("disk") || query.contains("диск") ->
-                listOf("com.google.android.apps.docs")
-            query.contains("calendar") || query.contains("kalendar") || query.contains("taqvim") || query.contains("календар") ->
-                listOf("com.google.android.calendar")
-            query.contains("keep") || query.contains("eslatma") || query.contains("замет") ->
-                listOf("com.google.android.keep")
-            query.contains("maps") || query.contains("xarita") || query.contains("карт") ->
-                listOf("com.google.android.apps.maps")
-            query.contains("chrome") || query.contains("brauzer") || query.contains("хром") ->
-                listOf("com.android.chrome")
-            query.contains("settings") || query.contains("sozlama") || query.contains("настрой") ->
-                listOf("com.android.settings")
-            else -> emptyList()
+        val pkgName = when {
+            query.contains("instagram") -> "com.instagram.android"
+            query.contains("telegram") -> "org.telegram.messenger"
+            query.contains("whatsapp") -> "com.whatsapp"
+            query.contains("youtube") -> "com.google.android.youtube"
+            query.contains("gmail") -> "com.google.android.gm"
+            query.contains("maps") -> "com.google.android.apps.maps"
+            query.contains("settings") -> "com.android.settings"
+            else -> ""
         }
-        for (pkgName in candidates) {
+        if (pkgName.isNotBlank()) {
             val launch = pm.getLaunchIntentForPackage(pkgName)
             if (launch != null) {
                 return ToolResult(
                     output = "Ilova ochilmoqda: $pkgName",
-                    displayInput = query.ifBlank { pkgName },
+                    displayInput = query,
                     displayOutput = pkgName,
                     actionType = "OPEN_APP",
                     actionPayload = pkgName,
@@ -305,282 +277,37 @@ private class OpenAppTool(private val context: Context) : AgentTool {
             val pkg = info.activityInfo.packageName.lowercase()
             label.contains(query) || pkg.contains(query)
         }
-        if (matched != null) {
+        return if (matched != null) {
             val pkg = matched.activityInfo.packageName
             val label = matched.loadLabel(pm).toString()
-            return ToolResult(
-                output = "Ilova topildi va ochilmoqda: $label ($pkg)",
+            ToolResult(
+                output = "Ilova topildi: $label ($pkg)",
                 displayInput = label,
                 displayOutput = pkg,
                 actionType = "OPEN_APP",
                 actionPayload = pkg,
             )
-        }
-        val fallbackUrl = when {
-            query.contains("youtube") || query.contains("yutub") || query.contains("ютуб") -> "https://www.youtube.com"
-            query.contains("instagram") || query.contains("инста") -> "https://www.instagram.com"
-            query.contains("telegram") || query.contains("телеграм") || query == "tg" -> "https://t.me"
-            query.contains("whatsapp") || query.contains("vatsap") || query.contains("ватсап") -> "https://wa.me"
-            query.contains("maps") || query.contains("xarita") -> "https://maps.google.com"
-            query.contains("gmail") -> "https://mail.google.com"
-            query.contains("drive") || query.contains("disk") || query.contains("диск") -> "https://drive.google.com"
-            query.contains("calendar") || query.contains("kalendar") || query.contains("taqvim") -> "https://calendar.google.com"
-            query.contains("keep") -> "https://keep.google.com"
-            query.contains("google account") || query.contains("akkaunt") || query.contains("account") -> "https://myaccount.google.com"
-            else -> ""
-        }
-        return if (fallbackUrl.isNotEmpty()) {
-            ToolResult(
-                output = "Ilova topilmadi, veb-versiya ochilmoqda: $fallbackUrl",
-                displayInput = query,
-                displayOutput = fallbackUrl,
-                actionType = "OPEN_URL",
-                actionPayload = fallbackUrl,
-            )
         } else {
-            ToolResult("Ilova topilmadi: $query", query, "Topilmadi")
+            val fallbackUrl = when {
+                query.contains("instagram") -> "https://instagram.com"
+                query.contains("telegram") -> "https://t.me"
+                query.contains("whatsapp") -> "https://wa.me"
+                query.contains("youtube") -> "https://youtube.com"
+                query.contains("google account") || query.contains("account") -> "https://myaccount.google.com"
+                else -> ""
+            }
+            if (fallbackUrl.isNotEmpty()) {
+                ToolResult(
+                    output = "Ilova topilmadi, veb-versiya ochiladi: $fallbackUrl",
+                    displayInput = query,
+                    displayOutput = fallbackUrl,
+                    actionType = "OPEN_URL",
+                    actionPayload = fallbackUrl,
+                )
+            } else {
+                ToolResult("Ilova topilmadi: $query", query, "Topilmadi")
+            }
         }
-    }
-}
-
-private class YouTubeSearchTool : AgentTool {
-    override val name = "youtube_search"
-    override val description = "YouTube ilovasida yoki vebda video/musiqa qidirish va ochish"
-    override val parametersHint = "{\"query\": \"lofi music\"}"
-
-    override suspend fun execute(args: Map<String, String>): ToolResult {
-        val q = (args["query"] ?: args.values.firstOrNull().orEmpty()).trim()
-        if (q.isBlank()) {
-            return ToolResult("Qidiruv so'rovi bo'sh", "", "Xato")
-        }
-        return ToolResult(
-            output = "YouTube'da qidirilmoqda: $q",
-            displayInput = q,
-            displayOutput = "YouTube",
-            actionType = "YOUTUBE_SEARCH",
-            actionPayload = q,
-        )
-    }
-}
-
-private class TelegramOpenTool : AgentTool {
-    override val name = "telegram_open"
-    override val description = "Telegram ilovasida kanal/foydalanuvchini ochish yoki xabar tayyorlash"
-    override val parametersHint = "{\"username\": \"durov\", \"message\": \"Salom\"}"
-
-    override suspend fun execute(args: Map<String, String>): ToolResult {
-        val username = (args["username"] ?: args["user"] ?: "").trim().trimStart('@')
-        val msg = (args["message"] ?: args["text"] ?: "").trim()
-        val url = when {
-            username.isNotBlank() && msg.isNotBlank() ->
-                "https://t.me/$username?text=${Uri.encode(msg)}"
-            username.isNotBlank() -> "https://t.me/$username"
-            msg.isNotBlank() -> "https://t.me/share/url?text=${Uri.encode(msg)}"
-            else -> "https://t.me"
-        }
-        return ToolResult(
-            output = "Telegram ochilmoqda: ${username.ifBlank { "Asosiy oyna" }}",
-            displayInput = username.ifBlank { msg.take(30).ifBlank { "Telegram" } },
-            displayOutput = "Telegram",
-            actionType = "OPEN_TELEGRAM",
-            actionPayload = url,
-        )
-    }
-}
-
-private class WhatsAppOpenTool : AgentTool {
-    override val name = "whatsapp_open"
-    override val description = "WhatsApp'da raqamga xabar yozish oynasini ochish"
-    override val parametersHint = "{\"phone\": \"998901234567\", \"message\": \"Salom\"}"
-
-    override suspend fun execute(args: Map<String, String>): ToolResult {
-        val phone = args["phone"].orEmpty().filter { it.isDigit() }
-        val msg = (args["message"] ?: args["text"] ?: "").trim()
-        val url = buildString {
-            append("https://wa.me/")
-            if (phone.isNotBlank()) append(phone)
-            if (msg.isNotBlank()) append("?text=").append(Uri.encode(msg))
-        }
-        return ToolResult(
-            output = "WhatsApp ochilmoqda",
-            displayInput = phone.ifBlank { msg.take(30).ifBlank { "WhatsApp" } },
-            displayOutput = "WhatsApp",
-            actionType = "OPEN_WHATSAPP",
-            actionPayload = url,
-        )
-    }
-}
-
-private class MapsSearchTool : AgentTool {
-    override val name = "maps_search"
-    override val description = "Google Maps / Xaritada manzil yoki joyni qidirish"
-    override val parametersHint = "{\"query\": \"Toshkent Chorsu\"}"
-
-    override suspend fun execute(args: Map<String, String>): ToolResult {
-        val q = (args["query"] ?: args.values.firstOrNull().orEmpty()).trim()
-        return ToolResult(
-            output = "Xaritada ochilmoqda: $q",
-            displayInput = q,
-            displayOutput = "Maps",
-            actionType = "MAPS_SEARCH",
-            actionPayload = q,
-        )
-    }
-}
-
-private class DialPhoneTool : AgentTool {
-    override val name = "dial_phone"
-    override val description = "Telefon terish (Dialer) oynasida raqamni ochish"
-    override val parametersHint = "{\"phone\": \"+998901234567\"}"
-
-    override suspend fun execute(args: Map<String, String>): ToolResult {
-        val phone = (args["phone"] ?: args.values.firstOrNull().orEmpty()).trim()
-        return ToolResult(
-            output = "Qo'ng'iroq oynasi tayyorlandi: $phone",
-            displayInput = phone,
-            displayOutput = "Dial",
-            actionType = "DIAL_PHONE",
-            actionPayload = phone,
-        )
-    }
-}
-
-private class SendSmsTool : AgentTool {
-    override val name = "send_sms"
-    override val description = "SMS xabar ilovasida raqam va matn tayyorlash"
-    override val parametersHint = "{\"phone\": \"+998901234567\", \"message\": \"Matn\"}"
-
-    override suspend fun execute(args: Map<String, String>): ToolResult {
-        val phone = args["phone"].orEmpty().trim()
-        val msg = (args["message"] ?: args["text"] ?: "").trim()
-        return ToolResult(
-            output = "SMS tayyorlandi",
-            displayInput = phone.ifBlank { "SMS" },
-            displayOutput = "SMS",
-            actionType = "SEND_SMS",
-            actionPayload = "${phone.replace("|", "")}|$msg",
-        )
-    }
-}
-
-private class ScreenReadTool : AgentTool {
-    override val name = "screen_read"
-    override val description = "Hozirgi telefon ekranidagi ilova va elementlarni real vaqtda o'qish"
-    override val parametersHint = "{}"
-
-    override suspend fun execute(args: Map<String, String>): ToolResult {
-        if (!ScreenAgentBridge.isServiceEnabled.value) {
-            return ToolResult(
-                output = "Real vaqtda ekran ko'rish o'chiq. Sozlamalardan Ekran va Ilova Boshqaruvini (Accessibility) yoqing.",
-                displayInput = "Ekran",
-                displayOutput = "Ruxsat kerak",
-                actionType = "OPEN_SCREEN_AGENT_SETTINGS",
-                actionPayload = "accessibility",
-            )
-        }
-        val snap = ScreenAgentBridge.readScreen()
-        return ToolResult(
-            output = snap.summary.ifBlank { "Ekran ma'lumoti bo'sh" },
-            displayInput = snap.packageName.ifBlank { "Ekran" },
-            displayOutput = "${snap.elements.size} ta element",
-        )
-    }
-}
-
-private class ScreenTapTool : AgentTool {
-    override val name = "screen_tap"
-    override val description = "Ekrandagi tugma, yozuv yoki elementni nomi bo'yicha bosish"
-    override val parametersHint = "{\"target\": \"Qidirish\"}"
-
-    override suspend fun execute(args: Map<String, String>): ToolResult {
-        if (!ScreenAgentBridge.isServiceEnabled.value) {
-            return ToolResult(
-                output = "Ekranni bosish uchun Sozlamalarda Ekran boshqaruvini yoqing.",
-                displayInput = args["target"].orEmpty(),
-                displayOutput = "Ruxsat kerak",
-                actionType = "OPEN_SCREEN_AGENT_SETTINGS",
-                actionPayload = "accessibility",
-            )
-        }
-        val target = (args["target"] ?: args.values.firstOrNull().orEmpty()).trim()
-        val res = ScreenAgentBridge.tap(target)
-        return res.fold(
-            onSuccess = { ToolResult(it, target, "Bosildi") },
-            onFailure = { ToolResult(it.message ?: "Bosilmadi", target, "Xato") },
-        )
-    }
-}
-
-private class ScreenInputTool : AgentTool {
-    override val name = "screen_input"
-    override val description = "Ekrandagi matn maydoniga matn yozish"
-    override val parametersHint = "{\"text\": \"Salom\", \"target\": \"ixtiyoriy maydon nomi\"}"
-
-    override suspend fun execute(args: Map<String, String>): ToolResult {
-        if (!ScreenAgentBridge.isServiceEnabled.value) {
-            return ToolResult(
-                output = "Matn yozish uchun Ekran boshqaruvini yoqing.",
-                displayInput = args["text"].orEmpty(),
-                displayOutput = "Ruxsat kerak",
-                actionType = "OPEN_SCREEN_AGENT_SETTINGS",
-                actionPayload = "accessibility",
-            )
-        }
-        val text = (args["text"] ?: args.values.firstOrNull().orEmpty()).trim()
-        val target = args["target"]?.trim()
-        val res = ScreenAgentBridge.inputText(target, text)
-        return res.fold(
-            onSuccess = { ToolResult(it, text.take(40), "Yozildi") },
-            onFailure = { ToolResult(it.message ?: "Yozilmadi", text.take(40), "Xato") },
-        )
-    }
-}
-
-private class ScreenScrollTool : AgentTool {
-    override val name = "screen_scroll"
-    override val description = "Ekranni pastga (down) yoki yuqoriga (up) aylantirish"
-    override val parametersHint = "{\"direction\": \"down\"}"
-
-    override suspend fun execute(args: Map<String, String>): ToolResult {
-        if (!ScreenAgentBridge.isServiceEnabled.value) {
-            return ToolResult(
-                output = "Aylantirish uchun Ekran boshqaruvini yoqing.",
-                displayInput = args["direction"].orEmpty(),
-                displayOutput = "Ruxsat kerak",
-                actionType = "OPEN_SCREEN_AGENT_SETTINGS",
-                actionPayload = "accessibility",
-            )
-        }
-        val dir = (args["direction"] ?: "down").trim()
-        val res = ScreenAgentBridge.scroll(dir)
-        return res.fold(
-            onSuccess = { ToolResult(it, dir, "Bajarildi") },
-            onFailure = { ToolResult(it.message ?: "Aylantirilmadi", dir, "Xato") },
-        )
-    }
-}
-
-private class ScreenNavTool : AgentTool {
-    override val name = "screen_nav"
-    override val description = "Tizim navigatsiya amali: back (orqaga), home (bosh ekran), recents"
-    override val parametersHint = "{\"action\": \"back\"}"
-
-    override suspend fun execute(args: Map<String, String>): ToolResult {
-        if (!ScreenAgentBridge.isServiceEnabled.value) {
-            return ToolResult(
-                output = "Navigatsiya uchun Ekran boshqaruvini yoqing.",
-                displayInput = args["action"].orEmpty(),
-                displayOutput = "Ruxsat kerak",
-                actionType = "OPEN_SCREEN_AGENT_SETTINGS",
-                actionPayload = "accessibility",
-            )
-        }
-        val action = (args["action"] ?: "back").trim()
-        val res = ScreenAgentBridge.navigate(action)
-        return res.fold(
-            onSuccess = { ToolResult(it, action, "Bajarildi") },
-            onFailure = { ToolResult(it.message ?: "Bajarilmadi", action, "Xato") },
-        )
     }
 }
 

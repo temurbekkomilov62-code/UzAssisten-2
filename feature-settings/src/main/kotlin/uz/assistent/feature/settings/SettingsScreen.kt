@@ -86,7 +86,6 @@ import uz.assistent.domain.model.VoiceConfig
 private data class AiPreset(val label: String, val baseUrl: String, val model: String)
 
 private val QuickPresets = listOf(
-    AiPreset("APInex", "https://api.apinex.bond/v1", "gpt-4o-mini"),
     AiPreset("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
     AiPreset("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
     AiPreset("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
@@ -106,31 +105,23 @@ private val BudgetOptions = listOf(
 fun SettingsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    onGoogleSignIn: () -> Unit = {},
-    onGoogleSignOut: () -> Unit = {},
-    isGoogleSigningIn: Boolean = false,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val s by viewModel.settings.collectAsStateWithLifecycle()
     val ai by viewModel.ai.collectAsStateWithLifecycle()
-    val imageGen by viewModel.imageGen.collectAsStateWithLifecycle()
-    val stt by viewModel.stt.collectAsStateWithLifecycle()
-    val voice by viewModel.voice.collectAsStateWithLifecycle()
     val capabilities by viewModel.capabilities.collectAsStateWithLifecycle()
-    val isScreenAgentEnabled by viewModel.isScreenAgentEnabled.collectAsStateWithLifecycle()
-    val cloudAccount by viewModel.cloudAccount.collectAsStateWithLifecycle()
+    val modelProfiles by viewModel.modelProfiles.collectAsStateWithLifecycle()
     val tokenUsage by viewModel.tokenUsage.collectAsStateWithLifecycle()
     val memories by viewModel.memoryFacts.collectAsStateWithLifecycle()
-    val modelProfiles by viewModel.modelProfiles.collectAsStateWithLifecycle()
 
-    val context = androidx.compose.ui.platform.LocalContext.current
     var apiKey by remember(ai.apiKey) { mutableStateOf(ai.apiKey) }
     var baseUrl by remember(ai.baseUrl) { mutableStateOf(ai.baseUrl) }
     var model by remember(ai.model) { mutableStateOf(ai.model) }
     var revealKey by remember { mutableStateOf(false) }
     var showAdvanced by rememberSaveable { mutableStateOf(false) }
-    var showAddProfileDialog by remember { mutableStateOf(false) }
-    var pickerModality by remember { mutableStateOf<PickerModality?>(null) }
+    var showFallbacks by rememberSaveable { mutableStateOf(false) }
+    var showAddModelDialog by remember { mutableStateOf(false) }
+    var showModelPickerDialog by remember { mutableStateOf(false) }
     var newMemory by remember { mutableStateOf("") }
     var savedToast by remember { mutableStateOf(false) }
 
@@ -303,14 +294,11 @@ fun SettingsScreen(
                         capabilities = capabilities,
                         providerLabel = providerLabel,
                         activeModel = ai.model.ifBlank { model },
-                        imageGen = imageGen,
-                        stt = stt,
-                        voice = voice,
                         isConfigured = canDetect,
                         onDetect = {
                             viewModel.autoConnectKey(apiKey, baseUrl, model)
                         },
-                        onOpenModalityPicker = { pickerModality = it },
+                        onOpenPicker = { showModelPickerDialog = true },
                     )
 
                     // Collapsible Advanced (Custom / Local URL + Fallback Models)
@@ -355,23 +343,11 @@ fun SettingsScreen(
                                     )
                                 }
                             }
-                            val isUrlInvalid = baseUrl.isNotBlank() &&
-                                !baseUrl.trim().startsWith("http://") &&
-                                !baseUrl.trim().startsWith("https://")
                             OutlinedTextField(
                                 value = baseUrl,
                                 onValueChange = { baseUrl = it; savedToast = false },
                                 modifier = Modifier.fillMaxWidth().testTag("settings_base_url"),
                                 singleLine = true,
-                                isError = isUrlInvalid,
-                                supportingText = if (isUrlInvalid) {
-                                    {
-                                        Text(
-                                            stringResource(CoreR.string.warning_invalid_url),
-                                            color = MaterialTheme.colorScheme.error,
-                                        )
-                                    }
-                                } else null,
                                 shape = RoundedCornerShape(14.dp),
                                 label = { Text(stringResource(CoreR.string.field_base_url)) },
                             )
@@ -383,157 +359,53 @@ fun SettingsScreen(
                                 shape = RoundedCornerShape(14.dp),
                                 label = { Text(stringResource(CoreR.string.field_model)) },
                             )
-                            if (baseUrl.contains("apinex.bond", ignoreCase = true) || providerLabel.equals("APInex", ignoreCase = true)) {
+
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { showFallbacks = !showFallbacks }
+                                    .padding(vertical = 4.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
                                 Text(
-                                    "APInex mashhur modellari:",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    stringResource(CoreR.string.api_fallback_models_toggle, modelProfiles.size),
+                                    style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                Row(
-                                    Modifier.horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    listOf("gpt-4o-mini", "claude-3.5-sonnet", "deepseek-chat", "deepseek-reasoner", "gemini-2.5-flash", "gpt-4o").forEach { m ->
-                                        AssistChip(
-                                            onClick = {
-                                                model = m
-                                                savedToast = false
-                                            },
-                                            label = { Text(m) },
+                                Icon(
+                                    if (showFallbacks) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+
+                            AnimatedVisibility(visible = showFallbacks) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    modelProfiles.forEach { profile ->
+                                        val isActive = profile.baseUrl == ai.baseUrl && profile.model == ai.model
+                                        ModelProfileCard(
+                                            profile = profile,
+                                            isActive = isActive,
+                                            onActivate = { viewModel.activateModelProfile(profile.id) },
+                                            onToggleFallback = { viewModel.toggleProfileFallback(profile) },
+                                            onDelete = { viewModel.deleteModelProfile(profile.id) },
                                         )
+                                    }
+                                    OutlinedButton(
+                                        onClick = { showAddModelDialog = true },
+                                        shape = CircleShape,
+                                        modifier = Modifier.testTag("add_extra_model_button"),
+                                    ) {
+                                        Icon(Icons.Default.Add, contentDescription = null)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(stringResource(CoreR.string.model_add))
                                     }
                                 }
                             }
                         }
-                    }
-                }
-            }
-
-            // 1A. FALLBACK & MULTI-MODEL PROFILES
-            SectionCard(title = stringResource(CoreR.string.api_fallback_models_toggle, modelProfiles.size)) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        stringResource(CoreR.string.model_fallback_toggle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    modelProfiles.forEach { profile ->
-                        val isActive = profile.baseUrl == ai.baseUrl && profile.model == ai.model
-                        ModelProfileCard(
-                            profile = profile,
-                            isActive = isActive,
-                            onActivate = { viewModel.activateModelProfile(profile.id) },
-                            onToggleFallback = { viewModel.toggleProfileFallback(profile) },
-                            onDelete = { viewModel.deleteModelProfile(profile.id) },
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = { showAddProfileDialog = true },
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("add_fallback_api_button"),
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(CoreR.string.model_add))
-                    }
-                }
-            }
-
-            // 1B. GOOGLE ACCOUNT & CLOUD SYNC
-            SectionCard(title = stringResource(CoreR.string.google_section_title)) {
-                GoogleAccountSectionContent(
-                    account = cloudAccount,
-                    isSigningIn = isGoogleSigningIn,
-                    onSignIn = onGoogleSignIn,
-                    onSignOut = onGoogleSignOut,
-                    onSyncNow = viewModel::syncCloudNow,
-                    onOpenWorkspaceApp = { pkg, webUrl ->
-                        val pm = context.packageManager
-                        val launch = pm.getLaunchIntentForPackage(pkg)
-                        runCatching {
-                            if (launch != null) {
-                                launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                context.startActivity(launch)
-                            } else {
-                                context.startActivity(
-                                    android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(webUrl))
-                                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
-                            }
-                        }
-                    },
-                )
-            }
-
-            // 1B. SCREEN & APP CONTROL (OPT-IN ACCESSIBILITY AGENT)
-            SectionCard(title = stringResource(CoreR.string.screen_agent_section_title)) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (isScreenAgentEnabled) {
-                            MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Box(
-                                Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isScreenAgentEnabled) {
-                                            MaterialTheme.colorScheme.tertiary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                    ),
-                            )
-                            Text(
-                                stringResource(
-                                    if (isScreenAgentEnabled) {
-                                        CoreR.string.screen_agent_status_on
-                                    } else {
-                                        CoreR.string.screen_agent_status_off
-                                    },
-                                ),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (isScreenAgentEnabled) {
-                                    MaterialTheme.colorScheme.tertiary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
-                    }
-                    Text(
-                        stringResource(CoreR.string.screen_agent_disclosure),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
-                            }
-                        },
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("open_screen_agent_settings_button"),
-                    ) {
-                        Text(stringResource(CoreR.string.screen_agent_enable_btn))
                     }
                 }
             }
@@ -641,50 +513,27 @@ fun SettingsScreen(
         }
     }
 
-    pickerModality?.let { mod ->
-        val activeForModality = when (mod) {
-            PickerModality.IMAGE_GEN -> imageGen.model
-            PickerModality.STT -> stt.model
-            PickerModality.TTS -> voice.modelId
-            PickerModality.CHAT, PickerModality.VISION, PickerModality.FILE -> ai.model.ifBlank { model }
-        }
-        DiscoveredModelPickerDialog(
-            models = capabilities.models,
-            currentModel = activeForModality,
-            modality = mod,
-            onSelect = { picked ->
-                when (mod) {
-                    PickerModality.IMAGE_GEN -> viewModel.selectImageModel(picked.id)
-                    PickerModality.STT -> viewModel.selectSttModel(picked.id)
-                    PickerModality.TTS -> viewModel.selectTtsModel(picked.id)
-                    PickerModality.CHAT, PickerModality.VISION, PickerModality.FILE -> {
-                        model = picked.id
-                        savedToast = false
-                        viewModel.selectModel(picked.id)
-                    }
-                }
-                pickerModality = null
+    if (showAddModelDialog) {
+        AddModelProfileDialog(
+            onDismiss = { showAddModelDialog = false },
+            onSave = { pName, pUrl, pModel, pKey, pFallback ->
+                viewModel.saveModelProfile(pName, pUrl, pModel, pKey, pFallback)
+                showAddModelDialog = false
             },
-            onSelectModeKey = { modeKey ->
-                when (mod) {
-                    PickerModality.IMAGE_GEN -> viewModel.selectImageModel(modeKey)
-                    PickerModality.STT -> viewModel.selectSttModel(modeKey)
-                    PickerModality.TTS -> viewModel.selectTtsModel(modeKey)
-                    else -> Unit
-                }
-                pickerModality = null
-            },
-            onDismiss = { pickerModality = null },
         )
     }
 
-    if (showAddProfileDialog) {
-        AddModelProfileDialog(
-            onDismiss = { showAddProfileDialog = false },
-            onSave = { name, bUrl, mId, key, fallback ->
-                viewModel.saveModelProfile(name, bUrl, mId, key, fallback)
-                showAddProfileDialog = false
+    if (showModelPickerDialog) {
+        DiscoveredModelPickerDialog(
+            models = capabilities.models,
+            currentModel = ai.model.ifBlank { model },
+            onSelect = { picked ->
+                model = picked.id
+                savedToast = false
+                showModelPickerDialog = false
+                viewModel.selectModel(picked.id)
             },
+            onDismiss = { showModelPickerDialog = false },
         )
     }
 }
@@ -1122,164 +971,6 @@ private fun <T> ChipRow(
                 colors = chipColors,
                 label = { Text(label(item)) },
             )
-        }
-    }
-}
-
-@Composable
-private fun GoogleAccountSectionContent(
-    account: uz.assistent.domain.ai.CloudAccountState,
-    isSigningIn: Boolean,
-    onSignIn: () -> Unit,
-    onSignOut: () -> Unit,
-    onSyncNow: () -> Unit,
-    onOpenWorkspaceApp: (packageName: String, webUrl: String) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (!account.isSignedIn) {
-            Text(
-                stringResource(CoreR.string.google_signed_out_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Button(
-                onClick = onSignIn,
-                enabled = !isSigningIn,
-                shape = CircleShape,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("google_sign_in_button"),
-            ) {
-                if (isSigningIn) {
-                    androidx.compose.material3.CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        strokeWidth = 2.dp,
-                    )
-                } else {
-                    Text(stringResource(CoreR.string.google_sign_in_btn))
-                }
-            }
-        } else {
-            androidx.compose.runtime.key(account.uid) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(44.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                account.displayName.firstOrNull()?.uppercase() ?: "G",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                        }
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            account.displayName,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (account.email.isNotBlank()) {
-                            Text(
-                                account.email,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Text(
-                            stringResource(
-                                CoreR.string.google_synced_counts,
-                                account.syncedMemoriesCount,
-                                account.syncedSpacesCount,
-                                account.syncedChatsCount,
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.tertiary,
-                        )
-                    }
-                }
-
-                if (account.errorMessage.isNotBlank()) {
-                    Text(
-                        account.errorMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Button(
-                        onClick = onSyncNow,
-                        enabled = !account.isSyncing,
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("google_sync_now_button"),
-                    ) {
-                        Text(
-                            stringResource(
-                                if (account.isSyncing) CoreR.string.google_syncing else CoreR.string.google_sync_now,
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onSignOut,
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("google_sign_out_button"),
-                    ) {
-                        Text(stringResource(CoreR.string.google_sign_out_btn), maxLines = 1)
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Text(
-                    stringResource(CoreR.string.google_workspace_title),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    AssistChip(
-                        onClick = { onOpenWorkspaceApp("com.google.android.gm", "https://mail.google.com") },
-                        label = { Text(stringResource(CoreR.string.google_ws_gmail)) },
-                    )
-                    AssistChip(
-                        onClick = { onOpenWorkspaceApp("com.google.android.apps.docs", "https://drive.google.com") },
-                        label = { Text(stringResource(CoreR.string.google_ws_drive)) },
-                    )
-                    AssistChip(
-                        onClick = { onOpenWorkspaceApp("com.google.android.calendar", "https://calendar.google.com") },
-                        label = { Text(stringResource(CoreR.string.google_ws_calendar)) },
-                    )
-                    AssistChip(
-                        onClick = { onOpenWorkspaceApp("com.google.android.keep", "https://keep.google.com") },
-                        label = { Text(stringResource(CoreR.string.google_ws_keep)) },
-                    )
-                }
-            }
         }
     }
 }
