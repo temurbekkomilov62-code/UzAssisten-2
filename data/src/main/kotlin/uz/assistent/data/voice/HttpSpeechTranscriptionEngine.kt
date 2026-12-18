@@ -18,7 +18,6 @@ import uz.assistent.domain.ai.ProviderInspector
 import uz.assistent.domain.ai.SpeechTranscriptionEngine
 import uz.assistent.domain.model.SttMode
 import uz.assistent.domain.model.VoiceConfig
-import uz.assistent.domain.model.VoiceConfig
 
 /**
  * OpenAI-mos /audio/transcriptions (Groq Whisper, OpenAI Whisper yoki lokal Whisper serveri)

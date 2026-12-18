@@ -121,6 +121,7 @@ fun SettingsScreen(
     val cloudAccount by viewModel.cloudAccount.collectAsStateWithLifecycle()
     val tokenUsage by viewModel.tokenUsage.collectAsStateWithLifecycle()
     val memories by viewModel.memoryFacts.collectAsStateWithLifecycle()
+    val modelProfiles by viewModel.modelProfiles.collectAsStateWithLifecycle()
 
     val context = androidx.compose.ui.platform.LocalContext.current
     var apiKey by remember(ai.apiKey) { mutableStateOf(ai.apiKey) }
@@ -128,6 +129,7 @@ fun SettingsScreen(
     var model by remember(ai.model) { mutableStateOf(ai.model) }
     var revealKey by remember { mutableStateOf(false) }
     var showAdvanced by rememberSaveable { mutableStateOf(false) }
+    var showAddProfileDialog by remember { mutableStateOf(false) }
     var pickerModality by remember { mutableStateOf<PickerModality?>(null) }
     var newMemory by remember { mutableStateOf("") }
     var savedToast by remember { mutableStateOf(false) }
@@ -407,7 +409,40 @@ fun SettingsScreen(
                 }
             }
 
-            // 1A. GOOGLE ACCOUNT & CLOUD SYNC
+            // 1A. FALLBACK & MULTI-MODEL PROFILES
+            SectionCard(title = stringResource(CoreR.string.api_fallback_models_toggle, modelProfiles.size)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        stringResource(CoreR.string.model_fallback_toggle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    modelProfiles.forEach { profile ->
+                        val isActive = profile.baseUrl == ai.baseUrl && profile.model == ai.model
+                        ModelProfileCard(
+                            profile = profile,
+                            isActive = isActive,
+                            onActivate = { viewModel.activateModelProfile(profile.id) },
+                            onToggleFallback = { viewModel.toggleProfileFallback(profile) },
+                            onDelete = { viewModel.deleteModelProfile(profile.id) },
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { showAddProfileDialog = true },
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("add_fallback_api_button"),
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(CoreR.string.model_add))
+                    }
+                }
+            }
+
+            // 1B. GOOGLE ACCOUNT & CLOUD SYNC
             SectionCard(title = stringResource(CoreR.string.google_section_title)) {
                 GoogleAccountSectionContent(
                     account = cloudAccount,
@@ -640,6 +675,16 @@ fun SettingsScreen(
                 pickerModality = null
             },
             onDismiss = { pickerModality = null },
+        )
+    }
+
+    if (showAddProfileDialog) {
+        AddModelProfileDialog(
+            onDismiss = { showAddProfileDialog = false },
+            onSave = { name, bUrl, mId, key, fallback ->
+                viewModel.saveModelProfile(name, bUrl, mId, key, fallback)
+                showAddProfileDialog = false
+            },
         )
     }
 }

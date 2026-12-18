@@ -28,10 +28,7 @@ class FallbackAiProvider(
                 return@flow
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: AiException) {
-                if (emitted) throw e
-                lastError = e
-            } catch (e: IOException) {
+            } catch (e: Exception) {
                 if (emitted) throw e
                 lastError = e
             }
@@ -46,9 +43,7 @@ class FallbackAiProvider(
                 return provider.complete(messages)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: AiException) {
-                lastError = e
-            } catch (e: IOException) {
+            } catch (e: Exception) {
                 lastError = e
             }
         }

@@ -42,6 +42,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
@@ -57,6 +58,8 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -133,6 +136,7 @@ fun HomeScreen(
     val attachments = remember { mutableStateListOf<Attachment>() }
     var showModeSheet by remember { mutableStateOf(false) }
     var showModelSheet by remember { mutableStateOf(false) }
+    var showAttachMenu by remember { mutableStateOf(false) }
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -558,29 +562,55 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(
-                                    onClick = {
-                                        imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                    },
-                                    modifier = Modifier.testTag("home_attach_image"),
-                                ) {
-                                    Icon(
-                                        Icons.Default.Image,
-                                        contentDescription = stringResource(CoreR.string.action_attach_image),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { filePicker.launch(arrayOf("*/*")) },
-                                    modifier = Modifier.testTag("home_attach_file"),
-                                ) {
-                                    Icon(
-                                        Icons.Default.AttachFile,
-                                        contentDescription = stringResource(CoreR.string.action_attach_file),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp),
-                                    )
+                                Box {
+                                    IconButton(
+                                        onClick = { showAttachMenu = true },
+                                        modifier = Modifier.testTag("home_attach_button"),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Add,
+                                            contentDescription = stringResource(CoreR.string.action_attach_file),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(24.dp),
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = showAttachMenu,
+                                        onDismissRequest = { showAttachMenu = false },
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(CoreR.string.action_attach_image)) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    Icons.Default.Image,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            },
+                                            onClick = {
+                                                showAttachMenu = false
+                                                imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                            },
+                                            modifier = Modifier.testTag("home_menu_attach_image"),
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(CoreR.string.action_attach_file)) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    Icons.Default.AttachFile,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            },
+                                            onClick = {
+                                                showAttachMenu = false
+                                                filePicker.launch(arrayOf("*/*"))
+                                            },
+                                            modifier = Modifier.testTag("home_menu_attach_file"),
+                                        )
+                                    }
                                 }
                                 Surface(
                                     shape = CircleShape,
