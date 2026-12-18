@@ -1,0 +1,29 @@
+name: OpenCode AI Review
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Kodni yuklab olish
+        uses: actions/checkout@v4
+
+      - name: Node.js o'rnatish
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: OpenCode o'rnatish
+        run: npm install -g opencode-ai
+
+      - name: AI tahlilini ishga tushirish
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          echo "OpenCode tayyor, repozitoriy tekshirilmoqda..."
+          opencode --version
