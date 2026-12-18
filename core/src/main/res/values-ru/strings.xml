@@ -345,4 +345,5 @@
     <string name="app_action_settings">Настройки</string>
     <string name="app_action_run_cta">Открыть в приложении</string>
     <string name="app_action_failed">Не найдено приложение для этого действия</string>
+    <string name="screen_agent_service_desc">Помогает UzAssistent выполнять задачи в подключённых приложениях</string>
 </resources>
