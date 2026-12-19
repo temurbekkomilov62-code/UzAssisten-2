@@ -27,6 +27,7 @@ import uz.assistent.domain.ai.RealtimeEvent
 import uz.assistent.domain.ai.RealtimeProtocol
 import uz.assistent.domain.ai.RealtimeProvider
 import uz.assistent.domain.ai.RealtimeSessionConfig
+import uz.assistent.domain.ai.RealtimeToolSpec
 import uz.assistent.domain.model.AiConfig
 import uz.assistent.domain.model.ChatMessage
 import uz.assistent.domain.model.ProviderCapabilities
@@ -69,11 +70,13 @@ class WebSocketRealtimeProvider @Inject constructor(
         capabilities: ProviderCapabilities,
         instructions: String,
         history: List<ChatMessage>,
+        tools: List<RealtimeToolSpec>,
     ): RealtimeSessionConfig? = RealtimeEndpointResolver.resolveSession(
         aiConfig = aiConfig,
         capabilities = capabilities,
         instructions = instructions,
         history = history,
+        tools = tools,
     )
 
     override suspend fun connect(sessionConfig: RealtimeSessionConfig) {
@@ -231,6 +234,17 @@ class WebSocketRealtimeProvider @Inject constructor(
         val protocol = _activeProtocol.value ?: return
         RealtimeProtocolCodec.encodeContextMessages(protocol, cachedHistory)
             .forEach { ws.send(it) }
+    }
+
+    override suspend fun sendToolResult(callId: String, toolName: String, outputText: String) {
+        val ws = webSocket ?: return
+        val protocol = _activeProtocol.value ?: return
+        RealtimeProtocolCodec.encodeToolResult(
+            protocol = protocol,
+            callId = callId,
+            toolName = toolName,
+            outputText = outputText,
+        ).forEach { ws.send(it) }
     }
 
     override suspend fun cancelResponse() {

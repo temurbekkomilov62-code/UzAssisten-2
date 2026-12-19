@@ -12,11 +12,21 @@
 
 # OkHttp / Okio / Tink (security-crypto)
 -dontwarn okhttp3.internal.platform.**
+-dontwarn okio.**
+-dontwarn javax.naming.**
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn javax.annotation.**
+
+# Domain, Realtime WebSocket va AudioEffect modellari (R8)
+-keep class uz.assistent.domain.model.** { *; }
+-keep class uz.assistent.domain.ai.RealtimeSessionConfig { *; }
+-keep class uz.assistent.domain.ai.RealtimeToolSpec { *; }
+-keep class uz.assistent.domain.ai.RealtimeToolExecution { *; }
+-keep class uz.assistent.domain.ai.RealtimeEvent** { *; }
+-dontnote android.media.audiofx.**
 
 # Picovoice Porcupine wake word SDK (JNI)
 -keep class ai.picovoice.porcupine.** { *; }

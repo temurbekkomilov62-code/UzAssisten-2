@@ -31,6 +31,7 @@ import uz.assistent.data.tools.AndroidContactsGateway
 import uz.assistent.data.tools.AndroidDeviceControlGateway
 import uz.assistent.data.tools.AndroidPhoneAppsGateway
 import uz.assistent.data.tools.AndroidScreenAgentController
+import uz.assistent.data.tools.RealtimeToolExecutorImpl
 import uz.assistent.data.voice.HttpSpeechTranscriptionEngine
 import uz.assistent.data.voice.HttpVoiceSynthesisEngine
 import uz.assistent.data.voice.WebSocketRealtimeProvider
@@ -44,6 +45,7 @@ import uz.assistent.domain.ai.PhoneAppsGateway
 import uz.assistent.domain.ai.PipelineFactory
 import uz.assistent.domain.ai.ProviderInspector
 import uz.assistent.domain.ai.RealtimeProvider
+import uz.assistent.domain.ai.RealtimeToolExecutor
 import uz.assistent.domain.ai.ScreenAgentController
 import uz.assistent.domain.ai.SpaceRepository
 import uz.assistent.domain.ai.SpeechTranscriptionEngine
@@ -69,6 +71,7 @@ abstract class DataModule {
     @Binds abstract fun voiceEngine(impl: HttpVoiceSynthesisEngine): VoiceSynthesisEngine
     @Binds abstract fun speechEngine(impl: HttpSpeechTranscriptionEngine): SpeechTranscriptionEngine
     @Binds abstract fun realtimeProvider(impl: WebSocketRealtimeProvider): RealtimeProvider
+    @Binds abstract fun realtimeToolExecutor(impl: RealtimeToolExecutorImpl): RealtimeToolExecutor
     @Binds abstract fun pipelineFactory(impl: PipelineFactoryImpl): PipelineFactory
 }
 

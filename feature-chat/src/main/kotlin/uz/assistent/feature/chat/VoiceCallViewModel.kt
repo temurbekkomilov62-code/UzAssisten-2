@@ -30,6 +30,7 @@ import uz.assistent.domain.ai.RealtimeAudioFormat
 import uz.assistent.domain.ai.RealtimeEndpointResolver
 import uz.assistent.domain.ai.RealtimeEvent
 import uz.assistent.domain.ai.RealtimeProvider
+import uz.assistent.domain.ai.RealtimeToolExecutor
 import uz.assistent.domain.ai.ScreenAgentController
 import uz.assistent.domain.ai.SpeechTranscriptionEngine
 import uz.assistent.domain.ai.ToolLogRepository
@@ -88,6 +89,7 @@ class VoiceCallViewModel @Inject constructor(
     private val phoneAppsGateway: PhoneAppsGateway,
     private val screenAgentController: ScreenAgentController,
     private val realtimeProvider: RealtimeProvider,
+    private val realtimeToolExecutor: RealtimeToolExecutor,
 ) : ViewModel() {
 
     private val _liveAppActionStep = MutableSharedFlow<ToolStep>(extraBufferCapacity = 8)
@@ -170,11 +172,13 @@ class VoiceCallViewModel @Inject constructor(
                 emptyList()
             }
             val instructions = buildRealtimeInstructions()
+            val tools = runCatching { realtimeToolExecutor.listTools() }.getOrDefault(emptyList())
             val session = realtimeProvider.resolveConfig(
                 aiConfig = aiConfig,
                 capabilities = caps,
                 instructions = instructions,
                 history = history,
+                tools = tools,
             )
             if (session == null) {
                 isRealtimeRequested = false
@@ -353,6 +357,9 @@ class VoiceCallViewModel @Inject constructor(
                     _state.update { it.copy(assistantReply = realtimeReplyBuffer.toString()) }
                 }
             }
+            is RealtimeEvent.ToolCallRequest -> {
+                handleRealtimeToolCall(event)
+            }
             is RealtimeEvent.Reconnecting -> {
                 _state.update {
                     it.copy(
@@ -388,6 +395,46 @@ class VoiceCallViewModel @Inject constructor(
                         isRealtimeConnecting = false,
                         phase = if (it.phase == VoicePhase.SPEAKING || it.phase == VoicePhase.THINKING) VoicePhase.IDLE else it.phase,
                     )
+                }
+            }
+        }
+    }
+
+    private fun handleRealtimeToolCall(req: RealtimeEvent.ToolCallRequest) {
+        viewModelScope.launch {
+            val execution = runCatching {
+                realtimeToolExecutor.executeTool(req.toolName, req.argumentsJson)
+            }.getOrNull()
+            if (execution == null) {
+                realtimeProvider.sendToolResult(req.callId, req.toolName, "Vosita topilmadi.")
+                return@launch
+            }
+            val step = execution.step
+            _state.update { cur ->
+                cur.copy(lastTools = (cur.lastTools + step).takeLast(12))
+            }
+            when {
+                step.actionType == BlockedAppsPolicy.ACTION_TYPE_BLOCKED -> {
+                    logToolAction(step, "BLOCKED")
+                    _state.update { it.copy(error = BlockedAppsPolicy.BLOCKED_MESSAGE_UZ) }
+                    realtimeProvider.sendToolResult(req.callId, req.toolName, execution.modelOutput)
+                }
+                DangerousActionPolicy.isDangerous(step) -> {
+                    requestPhoneAction(step)
+                    val prompt = DangerousActionPolicy.formatConfirmationPrompt(step)
+                    realtimeProvider.sendToolResult(
+                        req.callId,
+                        req.toolName,
+                        "Tasdiq kutilmoqda: $prompt Foydalanuvchi aniq 'ha' desa bajariladi.",
+                    )
+                }
+                step.actionType in LIVE_APP_ACTION_TYPES -> {
+                    requestPhoneAction(step)
+                    realtimeProvider.sendToolResult(req.callId, req.toolName, execution.modelOutput)
+                }
+                else -> {
+                    logToolAction(step, "EXECUTED")
+                    realtimeProvider.sendToolResult(req.callId, req.toolName, execution.modelOutput)
                 }
             }
         }

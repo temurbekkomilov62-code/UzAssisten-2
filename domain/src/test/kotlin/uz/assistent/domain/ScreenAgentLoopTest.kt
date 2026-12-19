@@ -1,8 +1,13 @@
 package uz.assistent.domain
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -108,8 +113,9 @@ class ScreenAgentLoopTest {
         assertEquals(1, smsTool.calls)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun `formatConfirmationPrompt produces exact Uzbek app message confirmation`() {
+    fun `confirmation timeout expires cleanly at 60s using virtual time`() = runTest {
         val step = ToolStep(
             toolName = "run_app_action",
             inputSummary = "Telegram • message",
@@ -117,10 +123,29 @@ class ScreenAgentLoopTest {
             actionType = "APP_ACTION",
             actionPayload = """{"packageName":"org.telegram.messenger","appLabel":"Telegram","action":"message","target":"Ali","text":"salom"}""",
         )
-        val prompt = DangerousActionPolicy.formatConfirmationPrompt(step)
-        assertEquals("Telegram'da Ali'ga 'salom' xabari yuborilsinmi, janob?", prompt)
+        assertEquals("Telegram'da Ali'ga 'salom' xabari yuborilsinmi, janob?", DangerousActionPolicy.formatConfirmationPrompt(step))
         assertEquals(60_000L, DangerousActionPolicy.CONFIRM_TIMEOUT_MS)
         assertFalse(DangerousActionPolicy.isExplicitApproval("yo'q"))
         assertTrue(DangerousActionPolicy.isExplicitApproval("ha"))
+
+        var pending = true
+        var cancelled = false
+        val job = launch {
+            delay(DangerousActionPolicy.CONFIRM_TIMEOUT_MS)
+            if (pending) {
+                pending = false
+                cancelled = true
+            }
+        }
+        advanceTimeBy(DangerousActionPolicy.CONFIRM_TIMEOUT_MS - 1L)
+        runCurrent()
+        assertTrue(pending)
+        assertFalse(cancelled)
+
+        advanceTimeBy(1L)
+        runCurrent()
+        assertFalse(pending)
+        assertTrue(cancelled)
+        job.cancel()
     }
 }

@@ -18,6 +18,7 @@ import uz.assistent.domain.model.ChatMessage
 import uz.assistent.domain.model.DiscoveredModel
 import uz.assistent.domain.model.ProviderCapabilities
 import uz.assistent.domain.model.Role
+import uz.assistent.domain.ai.RealtimeToolSpec
 import uz.assistent.domain.tools.DangerousActionPolicy
 
 class RealtimeProtocolCodecTest {
@@ -56,6 +57,42 @@ class RealtimeProtocolCodecTest {
         assertTrue(json.contains("\"models/gemini-2.0-flash-live-001\""))
         assertTrue(json.contains("\"AUDIO\""))
         assertFalse(json.contains("AIzaTestKey1234567890"))
+    }
+
+    @Test
+    fun sessionInit_encodesToolSchemasForOpenAiAndGemini() {
+        val tool = RealtimeToolSpec(
+            name = "calculate",
+            description = "Hisoblash",
+            parametersJsonSchema = """{"type":"object","properties":{"expression":{"type":"string"}}}""",
+        )
+        val openAiJson = RealtimeProtocolCodec.encodeSessionInit(
+            RealtimeSessionConfig(
+                protocol = RealtimeProtocol.OPENAI_REALTIME,
+                endpointUrl = "wss://api.openai.com/v1/realtime?model=gpt-4o-realtime-preview",
+                model = "gpt-4o-realtime-preview",
+                apiKey = "sk-test",
+                instructions = "Test",
+                tools = listOf(tool),
+            ),
+        )
+        assertTrue(openAiJson.contains("\"tool_choice\":\"auto\""))
+        assertTrue(openAiJson.contains("\"type\":\"function\""))
+        assertTrue(openAiJson.contains("\"name\":\"calculate\""))
+
+        val geminiJson = RealtimeProtocolCodec.encodeSessionInit(
+            RealtimeSessionConfig(
+                protocol = RealtimeProtocol.GEMINI_LIVE,
+                endpointUrl = "wss://generativelanguage.googleapis.com/ws/test",
+                model = "gemini-2.0-flash-live-001",
+                apiKey = "AIzaTest",
+                instructions = "Test",
+                tools = listOf(tool),
+            ),
+        )
+        assertTrue(geminiJson.contains("\"functionDeclarations\""))
+        assertTrue(geminiJson.contains("\"name\":\"calculate\""))
+        assertTrue(geminiJson.contains("\"expression\""))
     }
 
     @Test
@@ -122,6 +159,54 @@ class RealtimeProtocolCodecTest {
         assertEquals(1, errEvents.size)
         val errMsg = (errEvents[0] as RealtimeEvent.Error).message
         assertFalse(errMsg.contains("sk-1234567890abcdef123456"))
+    }
+
+    @Test
+    fun openAiAndGeminiToolCalls_parseToolCallRequestAndEncodeToolResult() {
+        val openAiEvents = RealtimeProtocolCodec.parseServerEvent(
+            RealtimeProtocol.OPENAI_REALTIME,
+            """{"type":"response.function_call_arguments.done","call_id":"call_42","name":"calculate","arguments":"{\"expression\":\"2+2\"}"}""",
+            decodeB64,
+        )
+        assertEquals(
+            listOf(RealtimeEvent.ToolCallRequest("call_42", "calculate", """{"expression":"2+2"}""")),
+            openAiEvents,
+        )
+
+        val geminiEvents = RealtimeProtocolCodec.parseServerEvent(
+            RealtimeProtocol.GEMINI_LIVE,
+            """{"toolCall":{"functionCalls":[{"id":"fn_7","name":"open_app","args":{"app":"Telegram"}}]}}""",
+            decodeB64,
+        )
+        assertEquals(1, geminiEvents.size)
+        val geminiToolCall = geminiEvents.single() as RealtimeEvent.ToolCallRequest
+        assertEquals("fn_7", geminiToolCall.callId)
+        assertEquals("open_app", geminiToolCall.toolName)
+        assertTrue(geminiToolCall.argumentsJson.contains("Telegram"))
+
+        val openAiFrames = RealtimeProtocolCodec.encodeToolResult(
+            RealtimeProtocol.OPENAI_REALTIME,
+            callId = "call_42",
+            toolName = "calculate",
+            outputText = "2+2 = 4",
+        )
+        assertEquals(2, openAiFrames.size)
+        assertTrue(openAiFrames[0].contains("\"function_call_output\""))
+        assertTrue(openAiFrames[0].contains("\"call_id\":\"call_42\""))
+        assertTrue(openAiFrames[0].contains("2+2 = 4"))
+        assertTrue(openAiFrames[1].contains("\"response.create\""))
+
+        val geminiFrames = RealtimeProtocolCodec.encodeToolResult(
+            RealtimeProtocol.GEMINI_LIVE,
+            callId = "fn_7",
+            toolName = "open_app",
+            outputText = "Telegram ochildi",
+        )
+        assertEquals(1, geminiFrames.size)
+        assertTrue(geminiFrames[0].contains("\"toolResponse\""))
+        assertTrue(geminiFrames[0].contains("\"functionResponses\""))
+        assertTrue(geminiFrames[0].contains("\"id\":\"fn_7\""))
+        assertTrue(geminiFrames[0].contains("Telegram ochildi"))
     }
 
     @Test

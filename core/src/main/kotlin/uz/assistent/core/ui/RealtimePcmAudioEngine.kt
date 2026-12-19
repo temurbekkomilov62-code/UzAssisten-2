@@ -6,6 +6,8 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import android.util.Log
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicBoolean
@@ -36,6 +38,8 @@ class RealtimePcmAudioEngine {
 
     private var recordThread: Thread? = null
     private var audioRecord: AudioRecord? = null
+    @Volatile private var echoCanceler: AcousticEchoCanceler? = null
+    @Volatile private var noiseSuppressor: NoiseSuppressor? = null
 
     private val playbackQueue = LinkedBlockingQueue<PlaybackChunk>(256)
     private var playbackThread: Thread? = null
@@ -89,6 +93,8 @@ class RealtimePcmAudioEngine {
             return false
         }
 
+        attachAudioEffects(recorder.audioSessionId)
+
         return try {
             recorder.startRecording()
             audioRecord = recorder
@@ -114,6 +120,7 @@ class RealtimePcmAudioEngine {
             true
         } catch (e: Exception) {
             Log.w(TAG, "AudioRecord start failed: ${e.javaClass.simpleName}")
+            releaseAudioEffects()
             runCatching { recorder.release() }
             audioRecord = null
             recording.set(false)
@@ -130,7 +137,31 @@ class RealtimePcmAudioEngine {
         audioRecord = null
         runCatching { rec?.stop() }
         runCatching { t?.join(250L) }
+        releaseAudioEffects()
         runCatching { rec?.release() }
+    }
+
+    private fun attachAudioEffects(audioSessionId: Int) {
+        if (audioSessionId == AudioRecord.ERROR || audioSessionId == AudioRecord.ERROR_BAD_VALUE) return
+        runCatching {
+            if (AcousticEchoCanceler.isAvailable()) {
+                echoCanceler = AcousticEchoCanceler.create(audioSessionId)?.apply { enabled = true }
+            }
+        }
+        runCatching {
+            if (NoiseSuppressor.isAvailable()) {
+                noiseSuppressor = NoiseSuppressor.create(audioSessionId)?.apply { enabled = true }
+            }
+        }
+    }
+
+    private fun releaseAudioEffects() {
+        val aec = echoCanceler
+        echoCanceler = null
+        val ns = noiseSuppressor
+        noiseSuppressor = null
+        runCatching { aec?.release() }
+        runCatching { ns?.release() }
     }
 
     fun enqueuePlayback(

@@ -45,6 +45,27 @@ object RealtimeProtocolCodec {
                     put("create_response", true)
                     put("interrupt_response", true)
                 }
+                if (config.tools.isNotEmpty()) {
+                    put("tool_choice", "auto")
+                    putJsonArray("tools") {
+                        config.tools.forEach { tool ->
+                            val params = runCatching {
+                                json.parseToJsonElement(tool.parametersJsonSchema).jsonObject
+                            }.getOrElse {
+                                buildJsonObject {
+                                    put("type", "object")
+                                    putJsonObject("properties") {}
+                                }
+                            }
+                            addJsonObject {
+                                put("type", "function")
+                                put("name", tool.name)
+                                put("description", tool.description)
+                                put("parameters", params)
+                            }
+                        }
+                    }
+                }
             }
         }.toString()
 
@@ -65,6 +86,29 @@ object RealtimeProtocolCodec {
                     putJsonArray("parts") {
                         addJsonObject {
                             put("text", config.instructions)
+                        }
+                    }
+                }
+                if (config.tools.isNotEmpty()) {
+                    putJsonArray("tools") {
+                        addJsonObject {
+                            putJsonArray("functionDeclarations") {
+                                config.tools.forEach { tool ->
+                                    val params = runCatching {
+                                        json.parseToJsonElement(tool.parametersJsonSchema).jsonObject
+                                    }.getOrElse {
+                                        buildJsonObject {
+                                            put("type", "object")
+                                            putJsonObject("properties") {}
+                                        }
+                                    }
+                                    addJsonObject {
+                                        put("name", tool.name)
+                                        put("description", tool.description)
+                                        put("parameters", params)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -97,6 +141,43 @@ object RealtimeProtocolCodec {
 
         // Gemini Live interrupts automatically when server detects user speech in realtimeInput.
         RealtimeProtocol.GEMINI_LIVE -> null
+    }
+
+    fun encodeToolResult(
+        protocol: RealtimeProtocol,
+        callId: String,
+        toolName: String,
+        outputText: String,
+    ): List<String> = when (protocol) {
+        RealtimeProtocol.OPENAI_REALTIME -> listOf(
+            buildJsonObject {
+                put("type", "conversation.item.create")
+                putJsonObject("item") {
+                    put("type", "function_call_output")
+                    put("call_id", callId)
+                    put("output", outputText)
+                }
+            }.toString(),
+            buildJsonObject {
+                put("type", "response.create")
+            }.toString(),
+        )
+
+        RealtimeProtocol.GEMINI_LIVE -> listOf(
+            buildJsonObject {
+                putJsonObject("toolResponse") {
+                    putJsonArray("functionResponses") {
+                        addJsonObject {
+                            if (callId.isNotBlank()) put("id", callId)
+                            put("name", toolName)
+                            putJsonObject("response") {
+                                put("result", outputText)
+                            }
+                        }
+                    }
+                }
+            }.toString(),
+        )
     }
 
     fun encodeUserText(protocol: RealtimeProtocol, text: String): String = when (protocol) {
@@ -225,6 +306,16 @@ object RealtimeProtocolCodec {
                     ?: root["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 if (text.isNotEmpty()) listOf(RealtimeEvent.ResponseText(text, isFinal = true)) else emptyList()
             }
+            "response.function_call_arguments.done" -> {
+                val callId = root["call_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val name = root["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val args = root["arguments"]?.jsonPrimitive?.contentOrNull ?: "{}"
+                if (name.isNotBlank()) {
+                    listOf(RealtimeEvent.ToolCallRequest(callId = callId, toolName = name, argumentsJson = args))
+                } else {
+                    emptyList()
+                }
+            }
             "error" -> {
                 val rawErr = root["error"]?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull
                     ?: "Realtime xatolik yuz berdi."
@@ -273,6 +364,16 @@ object RealtimeProtocolCodec {
             if (inputText.isNotBlank()) {
                 out += RealtimeEvent.FinalTranscript(inputText)
             }
+        }
+        val toolCall = runCatching { root["toolCall"]?.jsonObject }.getOrNull()
+        val functionCalls = runCatching { toolCall?.get("functionCalls")?.jsonArray }.getOrNull().orEmpty()
+        for (el in functionCalls) {
+            val fc = runCatching { el.jsonObject }.getOrNull() ?: continue
+            val name = fc["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            if (name.isBlank()) continue
+            val id = fc["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val argsJson = fc["args"]?.toString() ?: "{}"
+            out += RealtimeEvent.ToolCallRequest(callId = id, toolName = name, argumentsJson = argsJson)
         }
         val errorObj = runCatching { root["error"]?.jsonObject }.getOrNull()
         if (errorObj != null) {

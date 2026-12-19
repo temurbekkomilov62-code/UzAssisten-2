@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 import uz.assistent.domain.model.AiConfig
 import uz.assistent.domain.model.ChatMessage
 import uz.assistent.domain.model.ProviderCapabilities
+import uz.assistent.domain.model.ToolStep
 
 /**
  * Real-time ovozli audio format va qayta ulanish konstantalari (yagona manba).
@@ -29,6 +30,12 @@ enum class RealtimeProtocol {
     GEMINI_LIVE,
 }
 
+data class RealtimeToolSpec(
+    val name: String,
+    val description: String,
+    val parametersJsonSchema: String,
+)
+
 data class RealtimeSessionConfig(
     val protocol: RealtimeProtocol,
     val endpointUrl: String,
@@ -37,6 +44,7 @@ data class RealtimeSessionConfig(
     val instructions: String,
     val voice: String = "",
     val initialHistory: List<ChatMessage> = emptyList(),
+    val tools: List<RealtimeToolSpec> = emptyList(),
 )
 
 sealed interface RealtimeEvent {
@@ -57,12 +65,27 @@ sealed interface RealtimeEvent {
     }
 
     data class ResponseText(val text: String, val isFinal: Boolean) : RealtimeEvent
+    data class ToolCallRequest(
+        val callId: String,
+        val toolName: String,
+        val argumentsJson: String,
+    ) : RealtimeEvent
     data object SpeechStarted : RealtimeEvent
     data object SpeechStopped : RealtimeEvent
     data class Reconnecting(val attempt: Int, val maxAttempts: Int, val delayMs: Long) : RealtimeEvent
     data class FallbackToHttp(val reason: String) : RealtimeEvent
     data class Error(val message: String, val recoverable: Boolean = true) : RealtimeEvent
     data object Disconnected : RealtimeEvent
+}
+
+data class RealtimeToolExecution(
+    val step: ToolStep,
+    val modelOutput: String,
+)
+
+interface RealtimeToolExecutor {
+    suspend fun listTools(): List<RealtimeToolSpec>
+    suspend fun executeTool(name: String, argumentsJson: String): RealtimeToolExecution?
 }
 
 /**
@@ -79,12 +102,14 @@ interface RealtimeProvider {
         capabilities: ProviderCapabilities,
         instructions: String,
         history: List<ChatMessage> = emptyList(),
+        tools: List<RealtimeToolSpec> = emptyList(),
     ): RealtimeSessionConfig?
 
     suspend fun connect(sessionConfig: RealtimeSessionConfig)
     suspend fun sendAudio(pcmBytes: ByteArray)
     suspend fun sendText(text: String)
     suspend fun sendContext(messages: List<ChatMessage>)
+    suspend fun sendToolResult(callId: String, toolName: String, outputText: String) {}
     suspend fun cancelResponse()
     fun disconnect()
 }
@@ -115,6 +140,7 @@ object RealtimeEndpointResolver {
         capabilities: ProviderCapabilities,
         instructions: String,
         history: List<ChatMessage> = emptyList(),
+        tools: List<RealtimeToolSpec> = emptyList(),
     ): RealtimeSessionConfig? {
         if (aiConfig.apiKey.isBlank()) return null
         val configuredModel = aiConfig.model.trim()
@@ -138,6 +164,7 @@ object RealtimeEndpointResolver {
             apiKey = aiConfig.apiKey.trim(),
             instructions = instructions,
             initialHistory = history.takeLast(RealtimeAudioFormat.MAX_RECONNECT_CONTEXT_MESSAGES),
+            tools = tools,
         )
     }
 
