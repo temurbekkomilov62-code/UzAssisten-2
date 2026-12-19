@@ -1,5 +1,7 @@
 package uz.assistent.domain.model
 
+import uz.assistent.domain.tools.BlockedAppsPolicy
+
 /** Ilova mavzusi uslubi. */
 enum class ThemeStyle { TEAL, MONO, DYNAMIC }
 
@@ -26,6 +28,8 @@ data class AppSettings(
     val streamAnimationsEnabled: Boolean = true,
     val connectedApps: Set<String> = emptySet(),
     val autoRunAppActions: Boolean = true,
+    val wakeWordEnabled: Boolean = false,
+    val blockedApps: Set<String> = BlockedAppsPolicy.DEFAULT_BLOCKED_PACKAGES,
 )
 
 data class TokenUsageStats(

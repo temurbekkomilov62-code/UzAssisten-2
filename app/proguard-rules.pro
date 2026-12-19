@@ -17,3 +17,9 @@
 -dontwarn org.openjsse.**
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn javax.annotation.**
+
+# Picovoice Porcupine wake word SDK (JNI)
+-keep class ai.picovoice.porcupine.** { *; }
+-keepclasseswithmembernames class * {
+    native <methods>;
+}

@@ -12,6 +12,7 @@ import uz.assistent.domain.ai.PhoneAppsGateway
 import uz.assistent.domain.model.InstalledPhoneApp
 import uz.assistent.domain.model.PhoneAppCatalog
 import uz.assistent.domain.repository.SettingsRepository
+import uz.assistent.domain.tools.AppAliasMatcher
 
 @Singleton
 class AndroidPhoneAppsGateway @Inject constructor(
@@ -53,10 +54,6 @@ class AndroidPhoneAppsGateway @Inject constructor(
         val clean = query.trim()
         if (clean.isEmpty()) return null
         val apps = listInstalledApps()
-        return apps
-            .map { app -> app to PhoneAppCatalog.matchScore(app, clean) }
-            .filter { it.second > 0 }
-            .maxByOrNull { it.second }
-            ?.first
+        return AppAliasMatcher.findCandidates(apps, clean).firstOrNull()?.first
     }
 }

@@ -18,6 +18,7 @@ import uz.assistent.domain.ai.ConfigRepository
 import uz.assistent.domain.ai.MemoryRepository
 import uz.assistent.domain.ai.ProviderInspector
 import uz.assistent.domain.ai.ScreenAgentController
+import uz.assistent.domain.ai.WakeWordController
 import uz.assistent.domain.model.AiConfig
 import uz.assistent.domain.model.AppLanguage
 import uz.assistent.domain.model.AppSettings
@@ -32,7 +33,9 @@ import uz.assistent.domain.model.TokenUsageStats
 import uz.assistent.domain.model.TtsProviderType
 import uz.assistent.domain.model.UserAccountProfile
 import uz.assistent.domain.model.VoiceConfig
+import uz.assistent.domain.model.WakeWordConfig
 import uz.assistent.domain.repository.SettingsRepository
+import uz.assistent.domain.tools.ActiveProviderTracker
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
@@ -41,6 +44,7 @@ class SettingsViewModel @Inject constructor(
     private val memoryRepository: MemoryRepository,
     private val inspector: ProviderInspector,
     private val screenAgentController: ScreenAgentController,
+    private val wakeWordController: WakeWordController,
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = repository.settings
@@ -60,8 +64,19 @@ class SettingsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), screenAgentController.isEnabled())
 
     val ai: StateFlow<AiConfig> = config.ai
+    val activeProviderName: StateFlow<String> = ActiveProviderTracker.activeProviderName
+    val isUsingFallback: StateFlow<Boolean> = ActiveProviderTracker.usingFallback
+    val wakeWordConfig: StateFlow<WakeWordConfig> = config.wakeWord
+    val isWakeWordListening: StateFlow<Boolean> = wakeWordController.isListening
+    val wakeWordError: StateFlow<String?> = wakeWordController.lastError
     val capabilities: StateFlow<ProviderCapabilities> = inspector.capabilities
     val modelProfiles: StateFlow<List<ModelProfile>> = config.modelProfiles
+
+    private val _wakeWordAssetPresent = MutableStateFlow(wakeWordController.isKeywordAssetPresent())
+    val wakeWordAssetPresent: StateFlow<Boolean> = _wakeWordAssetPresent
+
+    private val _batteryOptimizationIgnored = MutableStateFlow(wakeWordController.isBatteryOptimizationIgnored())
+    val batteryOptimizationIgnored: StateFlow<Boolean> = _batteryOptimizationIgnored
 
     val memoryFacts: StateFlow<List<MemoryFact>> = memoryRepository.facts()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -130,6 +145,14 @@ class SettingsViewModel @Inject constructor(
         val target = AiConfig(baseUrl.trim(), apiKey.trim(), model.trim())
         inspectJob?.cancel()
         inspectJob = viewModelScope.launch { inspector.inspect(target) }
+    }
+
+    fun clearApiKey() {
+        inspectJob?.cancel()
+        val current = config.ai.value
+        config.saveAi(current.copy(apiKey = ""))
+        ActiveProviderTracker.clear()
+        viewModelScope.launch { inspector.inspect(current.copy(apiKey = "")) }
     }
 
     fun selectModel(modelId: String) {
@@ -243,5 +266,41 @@ class SettingsViewModel @Inject constructor(
 
     fun refreshScreenAgentStatus() {
         screenAgentPoll.value = screenAgentController.isEnabled()
+    }
+
+    fun saveWakeWordKey(accessKey: String) {
+        val clean = accessKey.trim()
+        config.saveWakeWord(WakeWordConfig(accessKey = clean))
+        if (clean.isEmpty()) {
+            viewModelScope.launch { repository.setWakeWordEnabled(false) }
+            wakeWordController.stop()
+        }
+    }
+
+    fun setWakeWordEnabled(enabled: Boolean) {
+        if (enabled && !config.wakeWord.value.isConfigured) {
+            viewModelScope.launch { repository.setWakeWordEnabled(false) }
+            wakeWordController.stop()
+            return
+        }
+        viewModelScope.launch { repository.setWakeWordEnabled(enabled) }
+        if (enabled) {
+            wakeWordController.start()
+        } else {
+            wakeWordController.stop()
+        }
+    }
+
+    fun refreshWakeWordStatus() {
+        _wakeWordAssetPresent.value = wakeWordController.isKeywordAssetPresent()
+        _batteryOptimizationIgnored.value = wakeWordController.isBatteryOptimizationIgnored()
+    }
+
+    fun setBlockedApp(packageName: String, blocked: Boolean) {
+        viewModelScope.launch { repository.setBlockedApp(packageName, blocked) }
+    }
+
+    fun resetBlockedApps() {
+        viewModelScope.launch { repository.resetBlockedApps() }
     }
 }

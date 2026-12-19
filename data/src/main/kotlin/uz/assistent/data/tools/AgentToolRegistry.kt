@@ -32,6 +32,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import uz.assistent.domain.ai.AgentTool
 import uz.assistent.domain.ai.ConfigRepository
+import uz.assistent.domain.ai.ContactsGateway
 import uz.assistent.domain.ai.MemoryRepository
 import uz.assistent.domain.ai.PhoneAppsGateway
 import uz.assistent.domain.ai.ProviderInspector
@@ -41,7 +42,11 @@ import uz.assistent.domain.model.PhoneAppActionKind
 import uz.assistent.domain.model.PhoneAppActionPayload
 import uz.assistent.domain.model.UserAccountProfile
 import uz.assistent.domain.repository.SettingsRepository
+import uz.assistent.domain.tools.DangerousActionPolicy
+import uz.assistent.domain.tools.MakeCallTool
 import uz.assistent.domain.tools.MathEvaluator
+import uz.assistent.domain.tools.SearchContactsTool
+import uz.assistent.domain.tools.SendSmsTool
 
 @Singleton
 class AgentToolRegistry @Inject constructor(
@@ -51,6 +56,7 @@ class AgentToolRegistry @Inject constructor(
     private val config: ConfigRepository,
     private val inspector: ProviderInspector,
     private val phoneAppsGateway: PhoneAppsGateway,
+    private val contactsGateway: ContactsGateway,
     private val screenAgent: ScreenAgentController,
     private val settingsRepository: SettingsRepository,
 ) {
@@ -65,6 +71,9 @@ class AgentToolRegistry @Inject constructor(
             SetTimerTool(),
             OpenUrlTool(),
             ComposeEmailTool(),
+            SearchContactsTool(contactsGateway),
+            SendSmsTool(contactsGateway),
+            MakeCallTool(contactsGateway),
             ConnectedAppsTool(phoneAppsGateway),
             RunAppActionTool(phoneAppsGateway, screenAgent),
             OpenAppTool(context, phoneAppsGateway),
@@ -429,6 +438,13 @@ private class ScreenTapTool(
         }
         val query = (args["target"] ?: args["label"] ?: args["text"] ?: args.values.firstOrNull().orEmpty()).trim()
         if (query.isBlank()) return ToolResult("Bosiladigan element nomi berilmadi.", "", "Xato")
+        if (DangerousActionPolicy.isDangerousScreenTap(query)) {
+            return ToolResult(
+                output = "XAVFSIZLIK: '$query' tugmasini bosish xavfli amal. Foydalanuvchidan '${DangerousActionPolicy.CONFIRM_PROMPT_UZ}' deb so'ra va tasdiqsiz bosma.",
+                displayInput = query,
+                displayOutput = DangerousActionPolicy.CONFIRM_PROMPT_UZ,
+            )
+        }
         delay(350)
         val ok = screenAgent.tap(query)
         return ToolResult(
@@ -454,16 +470,28 @@ private class ScreenTypeTool(
         val field = (args["field"] ?: args["target"] ?: "").trim()
         val submit = args["submit"]?.equals("true", ignoreCase = true) == true
         if (text.isBlank()) return ToolResult("Yoziladigan matn bo'sh.", "", "Xato")
+        val effectiveSubmit = submit && !DangerousActionPolicy.isDangerousScreenType(field, submit)
         delay(350)
-        val ok = screenAgent.typeText(text, field, submit)
+        val ok = screenAgent.typeText(text, field, effectiveSubmit)
+        val blockedNote = if (submit && !effectiveSubmit) {
+            " Matn yozildi, lekin yuborish tasdiqsiz bajarilmadi — foydalanuvchidan '${DangerousActionPolicy.CONFIRM_PROMPT_UZ}' deb so'ra."
+        } else {
+            ""
+        }
         return ToolResult(
             output = if (ok) {
-                "Ilova ichidagi maydonga yozildi: \"$text\"" + if (submit) " va yuborish bosildi." else "."
+                "Ilova ichidagi maydonga yozildi: \"$text\"" +
+                    (if (effectiveSubmit) " va yuborish bosildi." else ".") +
+                    blockedNote
             } else {
                 "Ekranda yozish maydoni topilmadi."
             },
             displayInput = text.take(40),
-            displayOutput = if (ok) "Yozildi" else "Maydon topilmadi",
+            displayOutput = when {
+                !ok -> "Maydon topilmadi"
+                submit && !effectiveSubmit -> DangerousActionPolicy.CONFIRM_PROMPT_UZ
+                else -> "Yozildi"
+            },
         )
     }
 }

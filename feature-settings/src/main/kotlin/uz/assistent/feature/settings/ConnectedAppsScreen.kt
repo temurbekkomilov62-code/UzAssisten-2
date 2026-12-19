@@ -88,6 +88,8 @@ import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
 import uz.assistent.domain.model.InstalledPhoneApp
 import uz.assistent.domain.model.PhoneAppActionKind
 import uz.assistent.domain.model.PhoneAppActionPayload
+import uz.assistent.domain.tools.BlockedAppsPolicy
+import uz.assistent.domain.tools.DangerousActionPolicy
 
 @Composable
 fun ConnectedAppsScreen(
@@ -100,6 +102,7 @@ fun ConnectedAppsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var activeTaskApp by remember { mutableStateOf<InstalledPhoneApp?>(null) }
+    var pendingDangerousPayload by remember { mutableStateOf<PhoneAppActionPayload?>(null) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -198,63 +201,81 @@ fun ConnectedAppsScreen(
                     Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Icon(
-                            Icons.Default.TouchApp,
-                            contentDescription = null,
-                            tint = if (state.isScreenAgentEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                stringResource(CoreR.string.screen_agent_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (state.isScreenAgentEnabled) {
+                                            MaterialTheme.colorScheme.tertiary
+                                        } else {
+                                            MaterialTheme.colorScheme.error
+                                        },
+                                    ),
                             )
+                            Icon(
+                                Icons.Default.TouchApp,
+                                contentDescription = null,
+                                tint = if (state.isScreenAgentEnabled) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    stringResource(CoreR.string.screen_agent_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    stringResource(
+                                        if (state.isScreenAgentEnabled) CoreR.string.screen_agent_active else CoreR.string.screen_agent_inactive,
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (state.isScreenAgentEnabled) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                        Text(
+                            stringResource(CoreR.string.screen_agent_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (!state.isScreenAgentEnabled) {
                             Text(
-                                stringResource(
-                                    if (state.isScreenAgentEnabled) CoreR.string.screen_agent_active else CoreR.string.screen_agent_inactive,
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (state.isScreenAgentEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                stringResource(CoreR.string.screen_agent_instruction),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.error,
                                 fontWeight = FontWeight.Medium,
                             )
+                            Button(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            },
+                                        )
+                                    }.onFailure {
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(CoreR.string.screen_agent_open_failed),
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                },
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("enable_screen_agent_button"),
+                            ) {
+                                Text(stringResource(CoreR.string.screen_agent_enable_cta))
+                            }
                         }
-                    }
-                    Text(
-                        stringResource(CoreR.string.screen_agent_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (!state.isScreenAgentEnabled) {
-                        Button(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        },
-                                    )
-                                }.onFailure {
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(CoreR.string.screen_agent_open_failed),
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                }
-                            },
-                            shape = CircleShape,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("enable_screen_agent_button"),
-                        ) {
-                            Text(stringResource(CoreR.string.screen_agent_enable_cta))
-                        }
-                    }
                 }
             }
 
@@ -380,8 +401,30 @@ fun ConnectedAppsScreen(
                 if (!app.isConnected) {
                     viewModel.setAppConnected(app.packageName, true)
                 }
-                PhoneAppActionExecutor.execute(context, payload)
                 activeTaskApp = null
+                if (BlockedAppsPolicy.isBlockedAppQuery(payload.appLabel, payload.packageName, state.blockedApps)) {
+                    viewModel.logAppAction(payload, "BLOCKED")
+                    Toast.makeText(
+                        context,
+                        context.getString(CoreR.string.blocked_app_message),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    return@ExecuteAppTaskDialog
+                }
+                val kind = PhoneAppActionKind.fromWire(payload.action)
+                val isDangerous = DangerousActionPolicy.isDangerousAppAction(kind) ||
+                    (kind == PhoneAppActionKind.OPEN && DangerousActionPolicy.isDangerous(
+                        actionType = "OPEN_APP",
+                        actionPayload = payload.packageName,
+                        toolName = "connected_app_action",
+                        inputSummary = payload.appLabel,
+                    ))
+                if (isDangerous) {
+                    pendingDangerousPayload = payload
+                } else {
+                    PhoneAppActionExecutor.execute(context, payload)
+                    viewModel.logAppAction(payload, "EXECUTED")
+                }
             },
             onExecuteWithAi = { prompt ->
                 if (!app.isConnected) {
@@ -389,6 +432,72 @@ fun ConnectedAppsScreen(
                 }
                 activeTaskApp = null
                 onRunWithAi(prompt)
+            },
+        )
+    }
+
+    pendingDangerousPayload?.let { payload ->
+        val actionSummary = buildString {
+            append(payload.appLabel.ifBlank { payload.packageName })
+            append(" · ")
+            append(payload.action)
+            if (payload.target.isNotBlank()) append(" (${payload.target})")
+            if (payload.text.isNotBlank()) append("\n${payload.text.take(120)}")
+        }
+        AlertDialog(
+            containerColor = MaterialTheme.colorScheme.surface,
+            onDismissRequest = {
+                viewModel.logAppAction(payload, "CANCELLED")
+                pendingDangerousPayload = null
+                Toast.makeText(
+                    context,
+                    context.getString(CoreR.string.action_cancelled_toast),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            },
+            title = {
+                Text(
+                    stringResource(
+                        if (PhoneAppActionKind.fromWire(payload.action) == PhoneAppActionKind.CALL) {
+                            CoreR.string.confirm_call_title
+                        } else {
+                            CoreR.string.confirm_dangerous_title
+                        },
+                    ),
+                )
+            },
+            text = { Text(stringResource(CoreR.string.confirm_dangerous_message, actionSummary)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingDangerousPayload = null
+                        PhoneAppActionExecutor.execute(context, payload)
+                        viewModel.logAppAction(payload, "EXECUTED")
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("connected_apps_confirm_dangerous_yes"),
+                ) {
+                    Text(stringResource(CoreR.string.confirm_yes))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.logAppAction(payload, "CANCELLED")
+                        pendingDangerousPayload = null
+                        Toast.makeText(
+                            context,
+                            context.getString(CoreR.string.action_cancelled_toast),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("connected_apps_confirm_dangerous_no"),
+                ) {
+                    Text(stringResource(CoreR.string.confirm_no))
+                }
             },
         )
     }

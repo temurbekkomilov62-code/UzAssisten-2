@@ -144,6 +144,29 @@ interface MemoryDao {
     suspend fun clear()
 }
 
+@Entity(tableName = "tool_logs")
+data class ToolLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val toolName: String,
+    val actionType: String,
+    val payload: String,
+    val summary: String,
+    val status: String,
+    val timestamp: Long,
+)
+
+@Dao
+interface ToolLogDao {
+    @Query("SELECT * FROM tool_logs ORDER BY timestamp DESC")
+    fun observeLogs(): Flow<List<ToolLogEntity>>
+
+    @Insert
+    suspend fun insertLog(entity: ToolLogEntity): Long
+
+    @Query("DELETE FROM tool_logs")
+    suspend fun clearLogs()
+}
+
 val MIGRATION_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE conversations ADD COLUMN spaceId INTEGER")
@@ -175,13 +198,32 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS tool_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                toolName TEXT NOT NULL,
+                actionType TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                status TEXT NOT NULL,
+                timestamp INTEGER NOT NULL
+            )
+            """.trimIndent(),
+        )
+    }
+}
+
 @Database(
-    entities = [ConversationEntity::class, MessageEntity::class, SpaceEntity::class, MemoryEntity::class],
-    version = 2,
+    entities = [ConversationEntity::class, MessageEntity::class, SpaceEntity::class, MemoryEntity::class, ToolLogEntity::class],
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun chatDao(): ChatDao
     abstract fun spaceDao(): SpaceDao
     abstract fun memoryDao(): MemoryDao
+    abstract fun toolLogDao(): ToolLogDao
 }

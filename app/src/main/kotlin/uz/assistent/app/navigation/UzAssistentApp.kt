@@ -146,10 +146,18 @@ fun UzAssistentApp(
     val tokenUsage by shellViewModel.tokenUsage.collectAsStateWithLifecycle()
     val providerLabel by shellViewModel.activeProviderLabel.collectAsStateWithLifecycle()
 
+    LaunchedEffect(currentRoute) {
+        shellViewModel.onVoiceCallVisibilityChanged(currentRoute == Routes.VOICE_CALL)
+    }
+
     LaunchedEffect(sharedRequest?.id) {
         val req = sharedRequest ?: return@LaunchedEffect
         if (req.openVoice) {
-            navController.navigate(Routes.VOICE_CALL)
+            if (currentRoute != Routes.VOICE_CALL) {
+                navController.navigate(Routes.VOICE_CALL) {
+                    launchSingleTop = true
+                }
+            }
         } else {
             navController.navigate(Routes.chat(query = req.query, mode = SearchMode.QUICK))
         }

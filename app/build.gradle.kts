@@ -91,6 +91,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.hilt.android)
     implementation(libs.hilt.navigation.compose)
+    implementation(libs.picovoice.porcupine)
     ksp(libs.hilt.compiler)
 
     debugImplementation(libs.compose.ui.tooling)

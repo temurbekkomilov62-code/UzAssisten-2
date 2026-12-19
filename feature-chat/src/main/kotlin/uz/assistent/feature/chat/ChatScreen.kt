@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -49,6 +50,8 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -59,6 +62,7 @@ import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -91,14 +95,18 @@ import uz.assistent.core.ui.AttachmentReader
 import uz.assistent.core.ui.CanvasArtifact
 import uz.assistent.core.ui.CanvasArtifactSheet
 import uz.assistent.core.ui.ConversationExporter
+import uz.assistent.core.ui.DangerousActionSheetCard
 import uz.assistent.core.ui.HybridSpeechPlayer
+import uz.assistent.core.ui.JarvisStopButton
 import uz.assistent.core.ui.VoiceAudioRecorder
 import uz.assistent.core.ui.copyToClipboard
 import uz.assistent.core.ui.shareText
+import uz.assistent.core.ui.theme.JarvisColors
 import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
 import uz.assistent.domain.model.Attachment
 import uz.assistent.domain.model.Role
 import uz.assistent.domain.pipeline.PipelineEvent
+import uz.assistent.domain.tools.DangerousActionPolicy
 
 @Composable
 fun ChatScreen(
@@ -135,11 +143,19 @@ fun ChatScreen(
     val copiedToast = stringResource(CoreR.string.copied_toast)
     val listState = rememberLazyListState()
 
+    val cancelledToast = stringResource(CoreR.string.action_cancelled_toast)
+
     LaunchedEffect(Unit) {
         viewModel.liveAppActionStep.collect { step ->
-            if (latestAutoRun) {
-                executePhoneAction(context, step)
+            if (latestAutoRun || DangerousActionPolicy.isDangerous(step)) {
+                viewModel.requestPhoneAction(step)
             }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.executeApprovedAction.collect { step ->
+            executePhoneAction(context, step)
         }
     }
 
@@ -433,7 +449,7 @@ fun ChatScreen(
                             },
                             onShare = { shareText(context, "UzAssistent", msg.content) },
                             onOpenCanvas = { canvasArtifact = it },
-                            onRunPhoneAction = { step -> executePhoneAction(context, step) },
+                            onRunPhoneAction = { step -> viewModel.requestPhoneAction(step) },
                             onRelated = { viewModel.send(it, mode) },
                             onRegenerate = { viewModel.regenerateFromAssistant(msg.id, mode) },
                             onDelete = { viewModel.deleteMessage(msg.id) },
@@ -483,7 +499,7 @@ fun ChatScreen(
                                 onCopy = {},
                                 onShare = {},
                                 onOpenCanvas = { canvasArtifact = it },
-                                onRunPhoneAction = { executePhoneAction(context, it) },
+                                onRunPhoneAction = { viewModel.requestPhoneAction(it) },
                                 onRelated = {},
                                 showFooterActions = false,
                             )
@@ -535,6 +551,21 @@ fun ChatScreen(
                         Text(stringResource(CoreR.string.stt_recording), style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
                     }
                 }
+            }
+        }
+
+        if (state.streaming != null) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                JarvisStopButton(
+                    label = stringResource(CoreR.string.jarvis_stop_label),
+                    onClick = viewModel::stop,
+                    testTag = "chat_floating_stop_button",
+                )
             }
         }
 
@@ -705,7 +736,8 @@ fun ChatScreen(
                         if (state.streaming != null) {
                             Surface(
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.errorContainer,
+                                color = JarvisColors.StopMuted,
+                                border = BorderStroke(1.dp, JarvisColors.StopMutedBorder),
                                 modifier = Modifier.size(48.dp),
                             ) {
                                 IconButton(
@@ -715,7 +747,7 @@ fun ChatScreen(
                                     Icon(
                                         Icons.Default.Stop,
                                         contentDescription = stringResource(CoreR.string.chat_stop),
-                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                        tint = JarvisColors.StopMutedText,
                                         modifier = Modifier.size(22.dp),
                                     )
                                 }
@@ -807,6 +839,38 @@ fun ChatScreen(
                 viewModel.editUserMessageAndResend(msgId, updated, mode)
             },
         )
+    }
+
+    state.pendingDangerousAction?.let { step ->
+        val promptDetails = DangerousActionPolicy.formatConfirmationPrompt(step)
+        val promptTitle = stringResource(
+            if (DangerousActionPolicy.isCallAction(step)) {
+                CoreR.string.confirm_call_title
+            } else {
+                CoreR.string.confirm_dangerous_title
+            },
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding(),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            DangerousActionSheetCard(
+                title = promptTitle,
+                message = promptDetails,
+                yesLabel = stringResource(CoreR.string.confirm_yes),
+                noLabel = stringResource(CoreR.string.confirm_no),
+                timeoutSeconds = (DangerousActionPolicy.CONFIRM_TIMEOUT_MS / 1_000L).toInt(),
+                yesTestTag = "confirm_dangerous_yes",
+                noTestTag = "confirm_dangerous_no",
+                onConfirm = { viewModel.confirmDangerousAction(step) },
+                onDismiss = {
+                    viewModel.dismissDangerousAction(step)
+                    Toast.makeText(context, cancelledToast, Toast.LENGTH_SHORT).show()
+                },
+            )
+        }
     }
 }
 

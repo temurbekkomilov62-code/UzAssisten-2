@@ -62,7 +62,7 @@ class ProviderTest {
             fail("AiException kutilgan edi")
         } catch (e: AiException) {
             assertEquals(429, e.httpCode)
-            assertTrue(e.message!!.contains("rate_limit_exceeded"))
+            assertEquals("Balans yoki limit tugagan.", e.message)
         }
     }
 
@@ -343,6 +343,7 @@ class ProviderTest {
         override val stt = kotlinx.coroutines.flow.MutableStateFlow(stt)
         override val imageGen = kotlinx.coroutines.flow.MutableStateFlow(uz.assistent.domain.model.ImageGenConfig())
         override val github = kotlinx.coroutines.flow.MutableStateFlow(uz.assistent.domain.model.GitHubConfig())
+        override val wakeWord = kotlinx.coroutines.flow.MutableStateFlow(uz.assistent.domain.model.WakeWordConfig())
         override val modelProfiles = kotlinx.coroutines.flow.MutableStateFlow(emptyList<uz.assistent.domain.model.ModelProfile>())
         override fun saveAi(config: AiConfig) = Unit
         override fun saveSearch(config: uz.assistent.domain.model.SearchConfig) = Unit
@@ -350,6 +351,7 @@ class ProviderTest {
         override fun saveStt(config: uz.assistent.domain.model.SttConfig) = Unit
         override fun saveImageGen(config: uz.assistent.domain.model.ImageGenConfig) = Unit
         override fun saveGitHub(config: uz.assistent.domain.model.GitHubConfig) = Unit
+        override fun saveWakeWord(config: uz.assistent.domain.model.WakeWordConfig) = Unit
         override fun saveModelProfile(profile: uz.assistent.domain.model.ModelProfile) = Unit
         override fun deleteModelProfile(id: String) = Unit
         override fun activateModelProfile(id: String) = Unit

@@ -23,6 +23,7 @@ import kotlinx.coroutines.withContext
 import uz.assistent.app.navigation.SharedLaunchRequest
 import uz.assistent.app.navigation.UzAssistentApp
 import uz.assistent.app.reminder.ReminderReceiver
+import uz.assistent.app.wakeword.WakeWordService
 import uz.assistent.app.widget.UzAssistentWidgetProvider
 import uz.assistent.core.ui.AttachmentReader
 import uz.assistent.core.ui.theme.UzTheme
@@ -66,6 +67,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+
+        if (intent.getBooleanExtra(WakeWordService.EXTRA_WAKE_WORD_TRIGGER, false)) {
+            intent.removeExtra(WakeWordService.EXTRA_WAKE_WORD_TRIGGER)
+            sharedRequest.value = SharedLaunchRequest(id = UUID.randomUUID().toString(), openVoice = true)
+            return
+        }
 
         val widgetAction = intent.getStringExtra(UzAssistentWidgetProvider.EXTRA_WIDGET_ACTION)
         if (!widgetAction.isNullOrBlank()) {

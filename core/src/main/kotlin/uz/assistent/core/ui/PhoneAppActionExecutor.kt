@@ -1,18 +1,26 @@
 package uz.assistent.core.ui
 
+import android.Manifest
 import android.app.Activity
 import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
+import android.os.Build
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.Settings
+import android.telephony.SmsManager
+import android.util.Log
 import android.widget.Toast
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import uz.assistent.core.R
 import uz.assistent.domain.model.PhoneAppActionKind
 import uz.assistent.domain.model.PhoneAppActionPayload
@@ -88,7 +96,85 @@ object PhoneAppActionExecutor {
                 shareText(context, "UzAssistent", step.actionPayload)
                 true
             }
+            "SMS" -> sendDirectSms(context, step.actionPayload, showFailureToast)
+            "CALL" -> placeCall(context, step.actionPayload, showFailureToast)
             else -> false
+        }
+    }
+
+    private fun sendDirectSms(
+        context: Context,
+        rawPayload: String,
+        showFailureToast: Boolean,
+    ): Boolean {
+        val obj = runCatching { json.parseToJsonElement(rawPayload).jsonObject }.getOrNull()
+        val number = obj?.get("number")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val text = obj?.get("text")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (number.isBlank() || text.isBlank()) {
+            if (showFailureToast) {
+                Toast.makeText(context, context.getString(R.string.sms_failed_toast), Toast.LENGTH_SHORT).show()
+            }
+            return false
+        }
+        val granted = context.checkSelfPermission(Manifest.permission.SEND_SMS) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            if (showFailureToast) {
+                Toast.makeText(context, context.getString(R.string.phone_perm_sms_denied_toast), Toast.LENGTH_LONG).show()
+            }
+            return false
+        }
+        return runCatching {
+            val smsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                context.getSystemService(SmsManager::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                SmsManager.getDefault()
+            } ?: error("SmsManager unavailable")
+            val parts = smsManager.divideMessage(text)
+            if (parts.size > 1) {
+                smsManager.sendMultipartTextMessage(number, null, parts, null, null)
+            } else {
+                smsManager.sendTextMessage(number, null, text, null, null)
+            }
+            Toast.makeText(context, context.getString(R.string.sms_sent_toast), Toast.LENGTH_SHORT).show()
+            true
+        }.getOrElse {
+            if (showFailureToast) {
+                Toast.makeText(context, context.getString(R.string.sms_failed_toast), Toast.LENGTH_SHORT).show()
+            }
+            false
+        }
+    }
+
+    private fun placeCall(
+        context: Context,
+        rawPayload: String,
+        showFailureToast: Boolean,
+    ): Boolean {
+        val obj = runCatching { json.parseToJsonElement(rawPayload).jsonObject }.getOrNull()
+        val number = obj?.get("number")?.jsonPrimitive?.contentOrNull?.trim()
+            ?: rawPayload.trim()
+        if (number.isBlank()) {
+            if (showFailureToast) {
+                Toast.makeText(context, context.getString(R.string.app_action_failed), Toast.LENGTH_SHORT).show()
+            }
+            return false
+        }
+        val telUri = Uri.parse("tel:${Uri.encode(number)}")
+        val granted = context.checkSelfPermission(Manifest.permission.CALL_PHONE) ==
+            PackageManager.PERMISSION_GRANTED
+        return if (granted) {
+            tryStart(context, Intent(Intent.ACTION_CALL, telUri)).also { ok ->
+                if (!ok && showFailureToast) {
+                    Toast.makeText(context, context.getString(R.string.app_action_failed), Toast.LENGTH_SHORT).show()
+                }
+            }
+        } else {
+            if (showFailureToast) {
+                Toast.makeText(context, context.getString(R.string.phone_perm_call_denied_toast), Toast.LENGTH_LONG).show()
+            }
+            tryStart(context, Intent(Intent.ACTION_DIAL, telUri))
         }
     }
 
@@ -316,13 +402,21 @@ object PhoneAppActionExecutor {
     }.getOrNull()
 
     private fun launchPackage(context: Context, packageName: String): Boolean {
-        if (packageName.isBlank()) return false
+        if (packageName.isBlank()) {
+            Log.w("UzPhoneAction", "launchPackage failed: empty package name")
+            return false
+        }
         val pm = context.packageManager
         val direct = pm.getLaunchIntentForPackage(packageName)
-        if (direct != null && tryStart(context, direct)) return true
+        if (direct != null) {
+            if (tryStart(context, direct)) return true
+            Log.w("UzPhoneAction", "launchPackage failed: startActivity threw for $packageName")
+        } else {
+            Log.w("UzPhoneAction", "launchPackage failed: getLaunchIntentForPackage returned null for $packageName")
+        }
 
         val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val resolved = pm.queryIntentActivities(mainIntent, 0)
+        val resolved = runCatching { pm.queryIntentActivities(mainIntent, 0) }.getOrDefault(emptyList())
         val cleanQuery = packageName.lowercase()
         for (info in resolved) {
             val pkg = info.activityInfo?.packageName ?: continue

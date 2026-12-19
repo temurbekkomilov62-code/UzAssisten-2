@@ -95,13 +95,26 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uz.assistent.core.R as CoreR
 import uz.assistent.core.ui.AttachmentReader
+import uz.assistent.core.ui.JarvisOrb
+import uz.assistent.core.ui.JarvisOrbState
+import uz.assistent.core.ui.JarvisStatusPill
+import uz.assistent.core.ui.JarvisStopButton
+import uz.assistent.core.ui.theme.JarvisColors
 import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
 import uz.assistent.domain.model.Attachment
 import uz.assistent.domain.model.Focus
@@ -123,6 +136,20 @@ fun HomeScreen(
     val providerName by viewModel.providerName.collectAsStateWithLifecycle()
     val capabilities by viewModel.capabilities.collectAsStateWithLifecycle()
     val tokenUsage by viewModel.tokenUsage.collectAsStateWithLifecycle()
+    val isScreenAgentEnabled by viewModel.isScreenAgentEnabled.collectAsStateWithLifecycle()
+    val isWakeWordEnabled by viewModel.isWakeWordEnabled.collectAsStateWithLifecycle()
+    val isRealtimeVoice by viewModel.isRealtimeVoice.collectAsStateWithLifecycle()
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshSystemStatus()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     var query by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf(SearchMode.QUICK) }
@@ -150,7 +177,22 @@ fun HomeScreen(
         }
     }
 
+    var homeOrbState by remember { mutableStateOf(JarvisOrbState.IDLE) }
+    var hudTime by remember { mutableStateOf(formatHudTime()) }
+    var hudDate by remember { mutableStateOf(formatHudDate()) }
+
+    LaunchedEffect(lifecycleOwner) {
+        while (true) {
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                hudTime = formatHudTime()
+                hudDate = formatHudDate()
+            }
+            delay(30_000L)
+        }
+    }
+
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        homeOrbState = JarvisOrbState.IDLE
         if (res.resultCode == Activity.RESULT_OK) {
             val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
             if (!spoken.isNullOrBlank()) {
@@ -189,11 +231,33 @@ fun HomeScreen(
                 .widthIn(max = 680.dp)
                 .fillMaxSize(),
         ) {
-            // Minimalist Editorial Top Bar (ChatGPT / Claude style)
+            // Compact HUD clock & date bar
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = 18.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = hudTime,
+                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMonoFontFamily),
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                )
+                Text(
+                    text = hudDate,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+
+            // Minimalist Editorial Top Bar (Menu + Provider + Token)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -309,6 +373,41 @@ fun HomeScreen(
                 }
             }
 
+            // Top JARVIS status indicators (Screen agent, Wake word, Voice mode)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                JarvisStatusPill(
+                    label = stringResource(
+                        if (isScreenAgentEnabled) CoreR.string.jarvis_status_agent_on else CoreR.string.jarvis_status_agent_off,
+                    ),
+                    dotColor = if (isScreenAgentEnabled) JarvisColors.Success else JarvisColors.Error,
+                    onClick = onOpenSettings,
+                    modifier = Modifier.testTag("home_agent_status_pill"),
+                )
+                JarvisStatusPill(
+                    label = stringResource(
+                        if (isWakeWordEnabled) CoreR.string.jarvis_status_wake_on else CoreR.string.jarvis_status_wake_off,
+                    ),
+                    dotColor = if (isWakeWordEnabled) JarvisColors.Success else MaterialTheme.colorScheme.onSurfaceVariant,
+                    onClick = onOpenSettings,
+                    modifier = Modifier.testTag("home_wake_status_pill"),
+                )
+                JarvisStatusPill(
+                    label = "Rejim: " + stringResource(
+                        if (isRealtimeVoice) CoreR.string.jarvis_voice_mode_realtime else CoreR.string.jarvis_voice_mode_standard,
+                    ),
+                    dotColor = if (isRealtimeVoice) JarvisColors.Accent else JarvisColors.Warning,
+                    onClick = onOpenVoiceCall,
+                    modifier = Modifier.testTag("home_voice_mode_pill"),
+                )
+            }
+
             // Calm Airy Center Canvas
             Column(
                 Modifier
@@ -319,23 +418,40 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.size(56.dp),
-                ) {
-                    Image(
-                        painter = painterResource(CoreR.drawable.img_ai_emblem),
-                        contentDescription = stringResource(CoreR.string.app_name),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(CircleShape),
-                    )
+                val orbStatusLabel = when (homeOrbState) {
+                    JarvisOrbState.IDLE -> "Tayyor."
+                    JarvisOrbState.LISTENING -> "Tinglayapman..."
+                    JarvisOrbState.THINKING -> "O'ylayapman..."
+                    JarvisOrbState.SPEAKING -> "Gapiryapman..."
+                    JarvisOrbState.AWAITING_CONFIRMATION -> "Tasdiq kutilmoqda..."
+                    JarvisOrbState.BLOCKED -> "Bloklandi."
+                    JarvisOrbState.ERROR -> "Xatolik."
                 }
+                Text(
+                    text = orbStatusLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = when (homeOrbState) {
+                        JarvisOrbState.LISTENING -> JarvisColors.Accent
+                        JarvisOrbState.SPEAKING -> JarvisColors.Success
+                        JarvisOrbState.AWAITING_CONFIRMATION -> JarvisColors.Warning
+                        JarvisOrbState.BLOCKED -> JarvisColors.Error
+                        JarvisOrbState.ERROR -> JarvisColors.OrbErrorMuted
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    textAlign = TextAlign.Center,
+                )
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(10.dp))
+
+                JarvisOrb(
+                    state = homeOrbState,
+                    size = 164.dp,
+                    contentDescriptionText = orbStatusLabel,
+                    onClick = onOpenVoiceCall,
+                    modifier = Modifier.testTag("home_jarvis_orb"),
+                )
+
+                Spacer(Modifier.height(12.dp))
 
                 Text(
                     stringResource(CoreR.string.home_headline),
@@ -439,13 +555,22 @@ fun HomeScreen(
                 }
             }
 
-            // Bottom Floating White Input Capsule
+            // Bottom Floating Input Capsule
             Column(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 14.dp, top = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                if (homeOrbState != JarvisOrbState.IDLE) {
+                    JarvisStopButton(
+                        label = stringResource(CoreR.string.jarvis_stop_label),
+                        onClick = { homeOrbState = JarvisOrbState.IDLE },
+                        testTag = "home_stop_button",
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
+                }
                 if (attachments.isNotEmpty()) {
                     Row(
                         Modifier
@@ -604,10 +729,12 @@ fun HomeScreen(
                             ) {
                                 IconButton(
                                     onClick = {
+                                        homeOrbState = JarvisOrbState.LISTENING
                                         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                                             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                                         }
                                         runCatching { voiceLauncher.launch(intent) }.onFailure {
+                                            homeOrbState = JarvisOrbState.IDLE
                                             Toast.makeText(context, context.getString(CoreR.string.voice_unavailable), Toast.LENGTH_SHORT).show()
                                         }
                                     },
@@ -819,6 +946,12 @@ private fun SuggestionChipPill(
         }
     }
 }
+
+private fun formatHudTime(): String =
+    SimpleDateFormat("HH:mm", Locale.US).format(Date())
+
+private fun formatHudDate(): String =
+    SimpleDateFormat("d MMM, EEE", Locale("uz", "UZ")).format(Date())
 
 private fun formatHomeTokens(tokens: Long): String = when {
     tokens >= 1_000_000L -> String.format(Locale.US, "%.1fM", tokens / 1_000_000f)

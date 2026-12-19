@@ -19,6 +19,7 @@ import uz.assistent.domain.model.Source
 import uz.assistent.domain.model.Space
 import uz.assistent.domain.model.SttConfig
 import uz.assistent.domain.model.VoiceConfig
+import uz.assistent.domain.model.WakeWordConfig
 import uz.assistent.domain.pipeline.AskPipeline
 
 /** HTTP xatosi (429, 401...). [message] javob tanasining boshi. */
@@ -74,6 +75,7 @@ interface ConfigRepository {
     val stt: StateFlow<SttConfig>
     val imageGen: StateFlow<ImageGenConfig>
     val github: StateFlow<GitHubConfig>
+    val wakeWord: StateFlow<WakeWordConfig>
     val modelProfiles: StateFlow<List<ModelProfile>>
     fun saveAi(config: AiConfig)
     fun saveSearch(config: SearchConfig)
@@ -81,6 +83,7 @@ interface ConfigRepository {
     fun saveStt(config: SttConfig)
     fun saveImageGen(config: ImageGenConfig)
     fun saveGitHub(config: GitHubConfig)
+    fun saveWakeWord(config: WakeWordConfig)
     fun saveModelProfile(profile: ModelProfile)
     fun deleteModelProfile(id: String)
     fun activateModelProfile(id: String)

@@ -19,25 +19,35 @@ import uz.assistent.data.config.SecureConfigRepository
 import uz.assistent.data.db.AppDatabase
 import uz.assistent.data.db.ChatDao
 import uz.assistent.data.db.MIGRATION_1_2
+import uz.assistent.data.db.MIGRATION_2_3
 import uz.assistent.data.db.MemoryDao
 import uz.assistent.data.db.SpaceDao
+import uz.assistent.data.db.ToolLogDao
 import uz.assistent.data.memory.RoomMemoryRepository
+import uz.assistent.data.memory.RoomToolLogRepository
 import uz.assistent.data.settings.DataStoreSettingsRepository
 import uz.assistent.data.spaces.RoomSpaceRepository
+import uz.assistent.data.tools.AndroidContactsGateway
+import uz.assistent.data.tools.AndroidDeviceControlGateway
 import uz.assistent.data.tools.AndroidPhoneAppsGateway
 import uz.assistent.data.tools.AndroidScreenAgentController
 import uz.assistent.data.voice.HttpSpeechTranscriptionEngine
 import uz.assistent.data.voice.HttpVoiceSynthesisEngine
+import uz.assistent.data.voice.WebSocketRealtimeProvider
 import uz.assistent.domain.ai.ConfigRepository
+import uz.assistent.domain.ai.ContactsGateway
 import uz.assistent.domain.ai.ConversationRepository
+import uz.assistent.domain.ai.DeviceControlGateway
 import uz.assistent.domain.ai.DraftPromptRepository
 import uz.assistent.domain.ai.MemoryRepository
 import uz.assistent.domain.ai.PhoneAppsGateway
 import uz.assistent.domain.ai.PipelineFactory
 import uz.assistent.domain.ai.ProviderInspector
+import uz.assistent.domain.ai.RealtimeProvider
 import uz.assistent.domain.ai.ScreenAgentController
 import uz.assistent.domain.ai.SpaceRepository
 import uz.assistent.domain.ai.SpeechTranscriptionEngine
+import uz.assistent.domain.ai.ToolLogRepository
 import uz.assistent.domain.ai.VoiceSynthesisEngine
 import uz.assistent.domain.repository.SettingsRepository
 
@@ -50,11 +60,15 @@ abstract class DataModule {
     @Binds abstract fun conversations(impl: RoomConversationRepository): ConversationRepository
     @Binds abstract fun spaces(impl: RoomSpaceRepository): SpaceRepository
     @Binds abstract fun memory(impl: RoomMemoryRepository): MemoryRepository
+    @Binds abstract fun toolLog(impl: RoomToolLogRepository): ToolLogRepository
     @Binds abstract fun draftPrompt(impl: InMemoryDraftPromptRepository): DraftPromptRepository
     @Binds abstract fun phoneApps(impl: AndroidPhoneAppsGateway): PhoneAppsGateway
+    @Binds abstract fun contacts(impl: AndroidContactsGateway): ContactsGateway
+    @Binds abstract fun deviceControl(impl: AndroidDeviceControlGateway): DeviceControlGateway
     @Binds abstract fun screenAgent(impl: AndroidScreenAgentController): ScreenAgentController
     @Binds abstract fun voiceEngine(impl: HttpVoiceSynthesisEngine): VoiceSynthesisEngine
     @Binds abstract fun speechEngine(impl: HttpSpeechTranscriptionEngine): SpeechTranscriptionEngine
+    @Binds abstract fun realtimeProvider(impl: WebSocketRealtimeProvider): RealtimeProvider
     @Binds abstract fun pipelineFactory(impl: PipelineFactoryImpl): PipelineFactory
 }
 
@@ -72,7 +86,7 @@ object ProvidesModule {
     @Singleton
     fun database(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, "uzassistent.db")
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
 
     @Provides
@@ -83,4 +97,7 @@ object ProvidesModule {
 
     @Provides
     fun memoryDao(db: AppDatabase): MemoryDao = db.memoryDao()
+
+    @Provides
+    fun toolLogDao(db: AppDatabase): ToolLogDao = db.toolLogDao()
 }

@@ -87,6 +87,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import java.io.File
 import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -96,6 +98,7 @@ import uz.assistent.core.ui.CanvasArtifact
 import uz.assistent.core.ui.MarkdownText
 import uz.assistent.core.ui.PhoneAppActionExecutor
 import uz.assistent.core.ui.ReminderScheduler
+import uz.assistent.core.ui.theme.JarvisColors
 import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
 import uz.assistent.domain.model.AiConfig
 import uz.assistent.domain.model.Attachment
@@ -306,7 +309,18 @@ internal fun AssistantMessage(
         }
         if (sources.isNotEmpty()) SourcesRow(sources)
         if (toolSteps.isNotEmpty()) ToolStepsSection(toolSteps, onRunPhoneAction)
-        if (text.isNotEmpty()) MarkdownText(text, onOpenCanvas = onOpenCanvas)
+        if (text.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(topStart = 6.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.widthIn(max = 600.dp),
+            ) {
+                Box(Modifier.padding(horizontal = 15.dp, vertical = 12.dp)) {
+                    MarkdownText(text, onOpenCanvas = onOpenCanvas)
+                }
+            }
+        }
         if (showFooterActions && (text.isNotEmpty() || toolSteps.isNotEmpty())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (text.isNotEmpty()) {
@@ -741,40 +755,94 @@ internal fun ToolStepsSection(
                     }
                 }
                 else -> {
+                    val isBlocked = step.actionType.equals("BLOCKED_APP", ignoreCase = true) ||
+                        step.outputSummary.contains("bloklangan", ignoreCase = true)
+                    val isCancelled = step.outputSummary.contains("bekor", ignoreCase = true) ||
+                        step.actionType.equals("CANCELLED", ignoreCase = true)
+                    val statusLabel = when {
+                        isBlocked -> "bloklandi"
+                        isCancelled -> "bekor qilindi"
+                        else -> "bajarildi"
+                    }
+                    val statusColor = when {
+                        isBlocked -> JarvisColors.Error
+                        isCancelled -> JarvisColors.Warning
+                        else -> JarvisColors.Success
+                    }
+                    val actionTime = remember(step) {
+                        SimpleDateFormat("HH:mm", Locale.US).format(Date())
+                    }
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        border = BorderStroke(1.dp, statusColor.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Row(
-                            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        Column(
+                            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                            Column(Modifier.weight(1f)) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.Build,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = statusColor,
+                                )
                                 Text(
-                                    "${step.toolName}: ${step.inputSummary}",
-                                    style = MaterialTheme.typography.labelMedium,
+                                    step.toolName,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
-                                if (step.outputSummary.isNotBlank()) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = statusColor.copy(alpha = 0.14f),
+                                ) {
                                     Text(
-                                        step.outputSummary,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
+                                        text = statusLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = statusColor,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     )
                                 }
+                                Text(
+                                    text = actionTime,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
-                            if (step.actionType.isNotEmpty()) {
-                                TextButton(onClick = { onRunPhoneAction(step) }) {
-                                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(stringResource(CoreR.string.action_run_phone))
+                            if (step.inputSummary.isNotBlank()) {
+                                Text(
+                                    step.inputSummary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (step.outputSummary.isNotBlank()) {
+                                Text(
+                                    step.outputSummary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (step.actionType.isNotEmpty() && !isBlocked) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    TextButton(onClick = { onRunPhoneAction(step) }) {
+                                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(stringResource(CoreR.string.action_run_phone))
+                                    }
                                 }
                             }
                         }

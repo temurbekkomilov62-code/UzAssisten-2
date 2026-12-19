@@ -60,20 +60,44 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import uz.assistent.core.R as CoreR
+import uz.assistent.core.ui.theme.JarvisColors
 import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
 import uz.assistent.domain.model.DiscoveredModel
 import uz.assistent.domain.model.ProviderCapabilities
+import uz.assistent.domain.tools.ApiConfigPolicy
 
 @Composable
 internal fun ProviderCapabilitiesCard(
     capabilities: ProviderCapabilities,
     providerLabel: String,
     activeModel: String,
+    activeBaseUrl: String = capabilities.baseUrl,
+    activeProviderName: String = "",
+    isUsingFallback: Boolean = false,
     isConfigured: Boolean,
     onDetect: () -> Unit,
     onOpenPicker: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val matchedDiscovered = remember(capabilities.models, activeModel) {
+        if (activeModel.isBlank()) {
+            null
+        } else {
+            capabilities.models.firstOrNull {
+                it.id.equals(activeModel, ignoreCase = true) ||
+                    it.id.removePrefix("models/").equals(activeModel.removePrefix("models/"), ignoreCase = true)
+            }
+        }
+    }
+    val effectiveToolCalling = if (activeModel.isNotBlank()) {
+        ApiConfigPolicy.resolveToolCalling(activeModel, activeBaseUrl, matchedDiscovered?.supportsToolCalling)
+    } else {
+        capabilities.toolCallingSupported
+    }
+    val effectiveRealtime = matchedDiscovered?.supportsRealtime
+        ?: ApiConfigPolicy.supportsRealtimeVoice(activeModel, activeBaseUrl)
+    val isVerifiedPreset = activeBaseUrl.isBlank() || ApiConfigPolicy.isVerifiedUrl(activeBaseUrl)
+
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             Modifier.fillMaxWidth(),
@@ -82,7 +106,7 @@ internal fun ProviderCapabilitiesCard(
         ) {
             Button(
                 onClick = onDetect,
-                enabled = isConfigured && !capabilities.isLoading,
+                enabled = !capabilities.isLoading,
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -105,7 +129,7 @@ internal fun ProviderCapabilitiesCard(
                 Spacer(Modifier.size(8.dp))
                 Text(
                     stringResource(
-                        if (capabilities.isLoading) CoreR.string.api_provider_detecting else CoreR.string.cap_detect_btn,
+                        if (capabilities.isLoading) CoreR.string.api_provider_detecting else CoreR.string.api_test_connection,
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -235,6 +259,78 @@ internal fun ProviderCapabilitiesCard(
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    if (activeProviderName.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isUsingFallback) JarvisColors.WarningContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (isUsingFallback) CoreR.string.api_active_provider_fallback else CoreR.string.api_active_provider_label,
+                                    activeProviderName,
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isUsingFallback) JarvisColors.Warning else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+
+                    // Model capability badges (tool calling, realtime, unverified)
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        StatusBadge(
+                            text = stringResource(
+                                if (effectiveToolCalling) CoreR.string.api_badge_tool_calling else CoreR.string.api_badge_no_tools,
+                            ),
+                            tint = if (effectiveToolCalling) JarvisColors.Success else JarvisColors.Warning,
+                        )
+                        StatusBadge(
+                            text = stringResource(
+                                if (effectiveRealtime) CoreR.string.api_badge_realtime else CoreR.string.api_badge_http_mode,
+                            ),
+                            tint = if (effectiveRealtime) JarvisColors.Accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (!isVerifiedPreset) {
+                            StatusBadge(
+                                text = stringResource(CoreR.string.api_badge_unverified),
+                                tint = JarvisColors.Warning,
+                            )
+                        }
+                    }
+
+                    // Honest voice mode indicator
+                    Text(
+                        text = stringResource(
+                            CoreR.string.api_voice_mode_label,
+                            stringResource(
+                                if (effectiveRealtime) CoreR.string.jarvis_voice_mode_realtime else CoreR.string.jarvis_voice_mode_http_fallback,
+                            ),
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    if (activeModel.isNotBlank() && !effectiveToolCalling) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = JarvisColors.WarningContainer,
+                            border = BorderStroke(1.dp, JarvisColors.Warning.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth().testTag("no_tool_calling_warning"),
+                        ) {
+                            Text(
+                                text = stringResource(CoreR.string.api_no_tool_calling_warning),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = JarvisColors.Warning,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            )
                         }
                     }
 
@@ -507,6 +603,12 @@ internal fun DiscoveredModelPickerDialog(
                                     if (item.supportsFileInput) {
                                         MiniTag(stringResource(CoreR.string.cap_badge_file), selected)
                                     }
+                                    if (item.supportsToolCalling) {
+                                        MiniTag(stringResource(CoreR.string.api_badge_tool_calling), selected)
+                                    }
+                                    if (item.supportsRealtime) {
+                                        MiniTag(stringResource(CoreR.string.api_badge_realtime), selected)
+                                    }
                                 }
                             }
                         }
@@ -520,6 +622,24 @@ internal fun DiscoveredModelPickerDialog(
             }
         },
     )
+}
+
+@Composable
+private fun StatusBadge(text: String, tint: Color) {
+    Surface(
+        shape = CircleShape,
+        color = tint.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.35f)),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = tint,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+        )
+    }
 }
 
 @Composable

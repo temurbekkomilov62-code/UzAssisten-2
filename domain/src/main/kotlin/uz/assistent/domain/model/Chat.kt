@@ -139,6 +139,17 @@ data class GitHubConfig(
     val defaultUsername: String = "",
 )
 
+data class WakeWordConfig(
+    val accessKey: String = "",
+) {
+    val isConfigured: Boolean get() = accessKey.isNotBlank()
+
+    companion object {
+        const val KEYWORD_ASSET_FILE = "jarvis_android.ppn"
+        const val KEYWORD_LABEL = "Jarvis"
+    }
+}
+
 @Serializable
 data class ModelProfile(
     val id: String,
@@ -183,6 +194,8 @@ data class DiscoveredModel(
     val isAudioStt: Boolean = false,
     val isAudioTts: Boolean = false,
     val supportsFileInput: Boolean = false,
+    val supportsToolCalling: Boolean = false,
+    val supportsRealtime: Boolean = false,
 )
 
 data class DetectedProvider(
@@ -201,6 +214,8 @@ data class ProviderCapabilities(
     val recommendedChatModel: String = "",
     val visionSupported: Boolean = false,
     val fileReadingSupported: Boolean = true,
+    val toolCallingSupported: Boolean = false,
+    val realtimeSupported: Boolean = false,
     val imageGenModel: String? = null,
     val sttModel: String? = null,
     val ttsModel: String? = null,

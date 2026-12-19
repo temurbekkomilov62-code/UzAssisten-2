@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.flow
 import uz.assistent.domain.ai.AiException
 import uz.assistent.domain.ai.AiProvider
 import uz.assistent.domain.model.ChatMessage
+import uz.assistent.domain.tools.ActiveProviderTracker
 
 /**
  * Asosiy AI provayder xato bersa (tarmoq, limit 429, kalit xatosi),
@@ -14,16 +15,27 @@ import uz.assistent.domain.model.ChatMessage
  */
 class FallbackAiProvider(
     private val providers: List<AiProvider>,
+    private val providerNames: List<String> = emptyList(),
+    private val onProviderActive: (name: String, isFallback: Boolean) -> Unit = { name, isFallback ->
+        if (name.isNotBlank()) ActiveProviderTracker.setActive(name, isFallback)
+    },
 ) : AiProvider {
 
     override fun stream(messages: List<ChatMessage>): Flow<String> = flow {
         var lastError: Exception? = null
-        for (provider in providers) {
+        for ((index, provider) in providers.withIndex()) {
+            val name = providerNames.getOrNull(index).orEmpty()
             var emitted = false
             try {
                 provider.stream(messages).collect { token ->
-                    emitted = true
+                    if (!emitted) {
+                        emitted = true
+                        onProviderActive(name, index > 0)
+                    }
                     emit(token)
+                }
+                if (!emitted) {
+                    onProviderActive(name, index > 0)
                 }
                 return@flow
             } catch (e: CancellationException) {
@@ -41,9 +53,12 @@ class FallbackAiProvider(
 
     override suspend fun complete(messages: List<ChatMessage>): String {
         var lastError: Exception? = null
-        for (provider in providers) {
+        for ((index, provider) in providers.withIndex()) {
+            val name = providerNames.getOrNull(index).orEmpty()
             try {
-                return provider.complete(messages)
+                val result = provider.complete(messages)
+                onProviderActive(name, index > 0)
+                return result
             } catch (e: CancellationException) {
                 throw e
             } catch (e: AiException) {

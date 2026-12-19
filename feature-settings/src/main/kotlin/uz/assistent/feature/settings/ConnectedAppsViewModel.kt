@@ -12,8 +12,12 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import uz.assistent.domain.ai.PhoneAppsGateway
 import uz.assistent.domain.ai.ScreenAgentController
+import uz.assistent.domain.ai.ToolLogRepository
 import uz.assistent.domain.model.InstalledPhoneApp
+import uz.assistent.domain.model.PhoneAppActionPayload
 import uz.assistent.domain.repository.SettingsRepository
+import uz.assistent.domain.tools.BlockedAppsPolicy
+import uz.assistent.domain.tools.DangerousActionPolicy
 
 data class ConnectedAppsUiState(
     val isLoading: Boolean = true,
@@ -25,6 +29,7 @@ data class ConnectedAppsUiState(
     val onlyConnected: Boolean = false,
     val autoRunAppActions: Boolean = true,
     val isScreenAgentEnabled: Boolean = false,
+    val blockedApps: Set<String> = BlockedAppsPolicy.DEFAULT_BLOCKED_PACKAGES,
 )
 
 @HiltViewModel
@@ -32,6 +37,7 @@ class ConnectedAppsViewModel @Inject constructor(
     private val phoneAppsGateway: PhoneAppsGateway,
     private val settingsRepository: SettingsRepository,
     private val screenAgentController: ScreenAgentController,
+    private val toolLogRepository: ToolLogRepository,
 ) : ViewModel() {
 
     private val rawApps = MutableStateFlow<List<InstalledPhoneApp>>(emptyList())
@@ -74,6 +80,7 @@ class ConnectedAppsViewModel @Inject constructor(
             onlyConnected = connectedOnly,
             autoRunAppActions = settings.autoRunAppActions,
             isScreenAgentEnabled = bridgeActive || settingsActive,
+            blockedApps = settings.blockedApps,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ConnectedAppsUiState())
 
@@ -111,6 +118,25 @@ class ConnectedAppsViewModel @Inject constructor(
     fun setAutoRunAppActions(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepository.setAutoRunAppActions(enabled)
+        }
+    }
+
+    fun logAppAction(payload: PhoneAppActionPayload, status: String) {
+        viewModelScope.launch {
+            val rawSummary = buildString {
+                append(payload.appLabel.ifBlank { payload.packageName })
+                append(" · ")
+                append(payload.action)
+                if (payload.target.isNotBlank()) append(" → ${payload.target}")
+            }
+            val rawPayload = "{\"packageName\":\"${payload.packageName}\",\"action\":\"${payload.action}\",\"target\":\"${payload.target}\",\"text\":\"${payload.text}\"}"
+            toolLogRepository.log(
+                toolName = "connected_app_action",
+                actionType = if (status == "BLOCKED") BlockedAppsPolicy.ACTION_TYPE_BLOCKED else "APP_ACTION",
+                payload = DangerousActionPolicy.redactPayloadForLog(rawPayload),
+                summary = DangerousActionPolicy.redactSummaryForLog(rawSummary),
+                status = status,
+            )
         }
     }
 }

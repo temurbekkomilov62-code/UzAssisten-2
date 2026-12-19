@@ -14,6 +14,9 @@ import uz.assistent.domain.model.SearchMode
 import uz.assistent.domain.model.Source
 import uz.assistent.domain.model.ToolStep
 import uz.assistent.domain.prompts.SystemPrompts
+import uz.assistent.domain.tools.AgentLoopGuard
+import uz.assistent.domain.tools.DangerousActionPolicy
+import uz.assistent.domain.tools.ScreenAgentLoop
 
 sealed interface PipelineEvent {
     enum class Step { USING_TOOLS, REFORMULATING, SEARCHING, ANSWERING }
@@ -33,6 +36,8 @@ class AskPipeline(
     private val ai: AiProvider,
     private val search: SearchProvider?,
     private val tools: List<AgentTool> = emptyList(),
+    private val loopGuard: AgentLoopGuard = AgentLoopGuard(),
+    private val awaitScreenChange: suspend () -> Unit = {},
 ) {
     fun run(
         history: List<ChatMessage>,
@@ -61,8 +66,18 @@ class AskPipeline(
                     toolSteps = emptyList(),
                 )
             }
-            // Multi-step tool execution: e.g. open app -> read screen -> type/tap
-            for (stepIndex in 0 until 4) {
+            // Multi-step tool execution: e.g. open app -> read screen -> type/tap (max 15 steps)
+            loopGuard.reset()
+            var stepIndex = 0
+            while (true) {
+                if (!loopGuard.canContinue(stepIndex)) {
+                    if (loopGuard.isStopped()) {
+                        scratch.appendLine(ScreenAgentLoop.STOPPED_PROMPT_UZ)
+                    } else if (loopGuard.reachedStepLimit(stepIndex)) {
+                        scratch.appendLine("Qadamlar chegarasiga yetildi (${ScreenAgentLoop.MAX_STEPS}). ${ScreenAgentLoop.CONTINUE_PROMPT_UZ}")
+                    }
+                    break
+                }
                 val prompt = buildList {
                     add(ChatMessage(role = Role.SYSTEM, content = SystemPrompts.toolPlanner(ctx.language, tools, ctx.date, ctx)))
                     addAll(recentHistory)
@@ -70,21 +85,49 @@ class AskPipeline(
                     add(ChatMessage(role = Role.USER, content = userPrompt))
                 }
                 val decisionRaw = safe { ai.complete(prompt) }.orEmpty()
+                if (loopGuard.isStopped()) {
+                    scratch.appendLine(ScreenAgentLoop.STOPPED_PROMPT_UZ)
+                    break
+                }
                 when (val decision = JsonReplies.agentDecision(decisionRaw)) {
                     AgentPlanDecision.Final -> break
                     is AgentPlanDecision.UseTool -> {
                         val tool = toolMap[decision.call.name] ?: break
+                        val stepNumber = stepIndex + 1
                         val result = safe { tool.execute(decision.call.arguments) } ?: break
+                        val baseInput = result.displayInput.ifBlank { decision.call.arguments.values.joinToString(", ") }
                         val step = ToolStep(
                             toolName = tool.name,
-                            inputSummary = result.displayInput.ifBlank { decision.call.arguments.values.joinToString(", ") },
+                            inputSummary = "#$stepNumber $baseInput",
                             outputSummary = result.displayOutput.ifBlank { result.output.take(180) },
                             actionType = result.actionType,
                             actionPayload = result.actionPayload,
                         )
                         toolSteps += step
                         emit(PipelineEvent.ToolExecuted(step))
-                        scratch.appendLine("${tool.name}: ${result.output.take(900)}")
+                        scratch.appendLine("[Qadam $stepNumber] ${tool.name}: ${result.output.take(900)}")
+
+                        // Wait for window content changed before reading screen again
+                        if (tool.name in ScreenAgentLoop.SCREEN_TOOL_NAMES && tool.name != "screen_read") {
+                            safe { awaitScreenChange() }
+                        }
+
+                        // Stop loop if dangerous action requires confirmation before proceeding
+                        if (DangerousActionPolicy.isDangerous(step)) {
+                            break
+                        }
+
+                        // Track element miss retries (max 3)
+                        if (ScreenAgentLoop.isElementMiss(tool.name, result.output)) {
+                            val target = decision.call.arguments["target"] ?: decision.call.arguments["field"].orEmpty()
+                            if (loopGuard.recordElementMiss(target)) {
+                                scratch.appendLine(ScreenAgentLoop.ELEMENT_NOT_FOUND_PROMPT_UZ)
+                                break
+                            }
+                        } else if (tool.name in setOf("screen_tap", "screen_type")) {
+                            loopGuard.clearElementMiss()
+                        }
+                        stepIndex++
                     }
                 }
             }

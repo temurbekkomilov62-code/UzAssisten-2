@@ -13,6 +13,7 @@ data class ScreenNodeInfo(
     val editable: Boolean,
     val scrollable: Boolean,
     val focused: Boolean,
+    val viewId: String = "",
 )
 
 data class ScreenSnapshot(
@@ -36,7 +37,8 @@ data class ScreenSnapshot(
                         if (node.focused) add("fokusda")
                     }.joinToString(",")
                     val tag = if (flags.isNotBlank()) " [$flags]" else ""
-                    appendLine("#${node.index}: ${node.label}$tag")
+                    val idTag = if (node.viewId.isNotBlank()) " (id=${node.viewId})" else ""
+                    appendLine("#${node.index}: ${node.label}$idTag$tag")
                 }
             }
         }.trim()
@@ -56,6 +58,13 @@ object ScreenAgentBridge {
     private val driverRef = AtomicReference<ScreenAgentDriver?>(null)
     private val _connected = MutableStateFlow(false)
     val connected: StateFlow<Boolean> = _connected.asStateFlow()
+
+    private val _screenVersion = MutableStateFlow(0L)
+    val screenVersion: StateFlow<Long> = _screenVersion.asStateFlow()
+
+    fun notifyScreenChanged() {
+        _screenVersion.value = _screenVersion.value + 1L
+    }
 
     fun attach(driver: ScreenAgentDriver) {
         driverRef.set(driver)

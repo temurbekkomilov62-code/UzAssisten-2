@@ -20,6 +20,8 @@ import uz.assistent.domain.model.ThemeStyle
 import uz.assistent.domain.model.TokenUsageStats
 import uz.assistent.domain.model.UserAccountProfile
 import uz.assistent.domain.repository.SettingsRepository
+import uz.assistent.domain.tools.BlockedAppsPolicy
+import uz.assistent.domain.tools.BlockedAppsRuntimeGuard
 
 private val Context.settingsStore by preferencesDataStore(name = "settings")
 
@@ -38,6 +40,8 @@ class DataStoreSettingsRepository @Inject constructor(
         val streamAnimations = booleanPreferencesKey("stream_animations_enabled")
         val connectedApps = stringSetPreferencesKey("connected_apps")
         val autoRunAppActions = booleanPreferencesKey("auto_run_app_actions")
+        val wakeWordEnabled = booleanPreferencesKey("wake_word_enabled")
+        val blockedApps = stringSetPreferencesKey("blocked_apps")
 
         val promptTokens = longPreferencesKey("tok_prompt")
         val completionTokens = longPreferencesKey("tok_completion")
@@ -98,6 +102,32 @@ class DataStoreSettingsRepository @Inject constructor(
         context.settingsStore.edit { it[Keys.autoRunAppActions] = enabled }
     }
 
+    override suspend fun setWakeWordEnabled(enabled: Boolean) {
+        context.settingsStore.edit { it[Keys.wakeWordEnabled] = enabled }
+    }
+
+    override suspend fun setBlockedApp(packageName: String, blocked: Boolean) {
+        val clean = packageName.trim()
+        if (clean.isEmpty()) return
+        context.settingsStore.edit { prefs ->
+            val current = (prefs[Keys.blockedApps] ?: BlockedAppsPolicy.DEFAULT_BLOCKED_PACKAGES).toMutableSet()
+            if (blocked) {
+                current.add(clean)
+            } else {
+                current.removeAll { it.equals(clean, ignoreCase = true) }
+            }
+            prefs[Keys.blockedApps] = current
+            BlockedAppsRuntimeGuard.blockedPackages = current.toSet()
+        }
+    }
+
+    override suspend fun resetBlockedApps() {
+        context.settingsStore.edit { prefs ->
+            prefs.remove(Keys.blockedApps)
+            BlockedAppsRuntimeGuard.blockedPackages = BlockedAppsPolicy.DEFAULT_BLOCKED_PACKAGES
+        }
+    }
+
     override suspend fun saveAccountProfile(profile: UserAccountProfile) {
         context.settingsStore.edit { prefs ->
             prefs[Keys.profileName] = profile.displayName.trim()
@@ -148,6 +178,10 @@ class DataStoreSettingsRepository @Inject constructor(
         streamAnimationsEnabled = this[Keys.streamAnimations] ?: true,
         connectedApps = this[Keys.connectedApps].orEmpty(),
         autoRunAppActions = this[Keys.autoRunAppActions] ?: true,
+        wakeWordEnabled = this[Keys.wakeWordEnabled] ?: false,
+        blockedApps = (this[Keys.blockedApps] ?: BlockedAppsPolicy.DEFAULT_BLOCKED_PACKAGES).also {
+            BlockedAppsRuntimeGuard.blockedPackages = it
+        },
     )
 
     private fun Preferences.toTokenUsage() = TokenUsageStats(

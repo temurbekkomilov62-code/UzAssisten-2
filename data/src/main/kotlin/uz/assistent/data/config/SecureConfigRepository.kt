@@ -21,6 +21,7 @@ import uz.assistent.domain.model.SttConfig
 import uz.assistent.domain.model.SttMode
 import uz.assistent.domain.model.TtsProviderType
 import uz.assistent.domain.model.VoiceConfig
+import uz.assistent.domain.model.WakeWordConfig
 
 /** API kalitlar va qo'shimcha model profillari EncryptedSharedPreferences da saqlanadi. */
 @Singleton
@@ -50,6 +51,7 @@ class SecureConfigRepository @Inject constructor(
     private val _stt = MutableStateFlow(loadStt())
     private val _imageGen = MutableStateFlow(loadImageGen())
     private val _github = MutableStateFlow(loadGitHub())
+    private val _wakeWord = MutableStateFlow(loadWakeWord())
     private val _profiles = MutableStateFlow(loadProfiles())
 
     override val ai: StateFlow<AiConfig> = _ai
@@ -58,6 +60,7 @@ class SecureConfigRepository @Inject constructor(
     override val stt: StateFlow<SttConfig> = _stt
     override val imageGen: StateFlow<ImageGenConfig> = _imageGen
     override val github: StateFlow<GitHubConfig> = _github
+    override val wakeWord: StateFlow<WakeWordConfig> = _wakeWord
     override val modelProfiles: StateFlow<List<ModelProfile>> = _profiles
 
     override fun saveAi(config: AiConfig) {
@@ -113,6 +116,14 @@ class SecureConfigRepository @Inject constructor(
         prefs?.edit()
             ?.putString("github_token", config.token)
             ?.putString("github_username", config.defaultUsername)
+            ?.apply()
+    }
+
+    override fun saveWakeWord(config: WakeWordConfig) {
+        val clean = config.copy(accessKey = config.accessKey.trim())
+        _wakeWord.value = clean
+        prefs?.edit()
+            ?.putString("picovoice_access_key", clean.accessKey)
             ?.apply()
     }
 
@@ -199,6 +210,9 @@ class SecureConfigRepository @Inject constructor(
             defaultUsername = p.getString("github_username", "") ?: "",
         )
     }
+
+    private fun loadWakeWord(): WakeWordConfig =
+        WakeWordConfig(accessKey = prefs?.getString("picovoice_access_key", "") ?: "")
 
     private fun loadProfiles(): List<ModelProfile> {
         val raw = prefs?.getString("model_profiles_json", null) ?: return emptyList()

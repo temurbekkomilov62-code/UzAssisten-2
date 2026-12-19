@@ -20,6 +20,7 @@ import uz.assistent.domain.model.AiConfig
 import uz.assistent.domain.model.DetectedProvider
 import uz.assistent.domain.model.DiscoveredModel
 import uz.assistent.domain.model.ProviderCapabilities
+import uz.assistent.domain.tools.ApiConfigPolicy
 
 /**
  * Asosiy AI provayderining `/models` endpointini tekshirib, mavjud modellar va ularning
@@ -49,7 +50,7 @@ class HttpProviderInspector @Inject constructor(
                 providerName = providerDisplayName(baseUrl),
                 baseUrl = baseUrl,
                 activeModel = activeModel,
-                errorMessage = "API kalit kiritilmagan",
+                errorMessage = ApiConfigPolicy.ERROR_EMPTY_KEY,
             )
             _capabilities.value = result
             return result
@@ -88,7 +89,8 @@ class HttpProviderInspector @Inject constructor(
                 client.newCall(req).execute().use { resp ->
                     val raw = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) {
-                        val errMsg = extractErrorMessage(raw).ifBlank { "HTTP ${resp.code}" }
+                        val serverDetail = extractErrorMessage(raw)
+                        val errMsg = ApiConfigPolicy.friendlyHttpError(resp.code, serverDetail)
                         return@use ProviderCapabilities(
                             tested = true,
                             isLoading = false,
@@ -97,6 +99,8 @@ class HttpProviderInspector @Inject constructor(
                             baseUrl = baseUrl,
                             activeModel = activeModel,
                             visionSupported = looksLikeVisionModel(activeModel, baseUrl),
+                            toolCallingSupported = ApiConfigPolicy.supportsToolCalling(activeModel, baseUrl),
+                            realtimeSupported = ApiConfigPolicy.supportsRealtimeVoice(activeModel, baseUrl),
                             imageGenModel = fallbackImageModelForHost(baseUrl),
                             sttModel = fallbackSttModelForHost(baseUrl),
                             ttsModel = fallbackTtsModelForHost(baseUrl),
@@ -106,6 +110,7 @@ class HttpProviderInspector @Inject constructor(
                     parseModelsResponse(raw, config, json)
                 }
             }.getOrElse { err ->
+                val kind = ApiConfigPolicy.classifyThrowable(err)
                 ProviderCapabilities(
                     tested = true,
                     isLoading = false,
@@ -114,10 +119,12 @@ class HttpProviderInspector @Inject constructor(
                     baseUrl = baseUrl,
                     activeModel = activeModel,
                     visionSupported = looksLikeVisionModel(activeModel, baseUrl),
+                    toolCallingSupported = ApiConfigPolicy.supportsToolCalling(activeModel, baseUrl),
+                    realtimeSupported = ApiConfigPolicy.supportsRealtimeVoice(activeModel, baseUrl),
                     imageGenModel = fallbackImageModelForHost(baseUrl),
                     sttModel = fallbackSttModelForHost(baseUrl),
                     ttsModel = fallbackTtsModelForHost(baseUrl),
-                    errorMessage = err.message ?: "Tarmoq xatosi",
+                    errorMessage = ApiConfigPolicy.friendlyNetworkError(kind),
                 )
             }
         }
@@ -205,6 +212,11 @@ class HttpProviderInspector @Inject constructor(
             val sttModel = pickBestSttModel(models, baseUrl)
             val ttsModel = pickBestTtsModel(models, baseUrl)
 
+            val toolCallingSupported = activeEntry?.supportsToolCalling
+                ?: ApiConfigPolicy.supportsToolCalling(recommended, baseUrl)
+            val realtimeSupported = activeEntry?.supportsRealtime
+                ?: ApiConfigPolicy.supportsRealtimeVoice(recommended, baseUrl)
+
             return ProviderCapabilities(
                 tested = true,
                 isLoading = false,
@@ -215,6 +227,8 @@ class HttpProviderInspector @Inject constructor(
                 recommendedChatModel = recommended,
                 visionSupported = visionSupported,
                 fileReadingSupported = true,
+                toolCallingSupported = toolCallingSupported,
+                realtimeSupported = realtimeSupported,
                 imageGenModel = imageGenModel,
                 sttModel = sttModel,
                 ttsModel = ttsModel,
@@ -288,6 +302,16 @@ class HttpProviderInspector @Inject constructor(
             val isAudioStt = looksLikeSttModel(lowerId)
             val isAudioTts = looksLikeTtsModel(lowerId)
             val supportsFileInput = "file" in inputModalities
+            val supportedParams = obj["supported_parameters"]?.let { el ->
+                runCatching { el.jsonArray.mapNotNull { it.jsonPrimitive.contentOrNull?.lowercase() } }.getOrNull()
+            }
+            val apiReportedTools = if (supportedParams != null && supportedParams.isNotEmpty()) {
+                "tools" in supportedParams || "function_calling" in supportedParams
+            } else {
+                null
+            }
+            val supportsToolCalling = ApiConfigPolicy.resolveToolCalling(cleanId, lowerBaseUrl, apiReportedTools)
+            val supportsRealtime = ApiConfigPolicy.supportsRealtimeVoice(cleanId, lowerBaseUrl)
 
             return DiscoveredModel(
                 id = cleanId,
@@ -297,6 +321,8 @@ class HttpProviderInspector @Inject constructor(
                 isAudioStt = isAudioStt,
                 isAudioTts = isAudioTts,
                 supportsFileInput = supportsFileInput,
+                supportsToolCalling = supportsToolCalling,
+                supportsRealtime = supportsRealtime,
             )
         }
 

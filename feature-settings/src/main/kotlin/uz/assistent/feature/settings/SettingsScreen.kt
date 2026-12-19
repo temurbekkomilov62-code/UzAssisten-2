@@ -88,26 +88,15 @@ import java.text.NumberFormat
 import java.util.Locale
 import kotlinx.coroutines.delay
 import uz.assistent.core.R as CoreR
+import uz.assistent.core.ui.theme.JarvisColors
 import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
 import uz.assistent.domain.model.AppLanguage
 import uz.assistent.domain.model.ModelProfile
 import uz.assistent.domain.model.TokenUsageStats
 import uz.assistent.domain.model.VoiceConfig
+import uz.assistent.domain.tools.ApiConfigPolicy
 
-private data class AiPreset(val label: String, val baseUrl: String, val model: String)
-
-private val QuickPresets = listOf(
-    AiPreset("APInex (100M token)", "https://api.apinex.bond/v1", "free/deepseek-v4-flash"),
-    AiPreset("Inception Labs (100M token)", "https://api.inceptionlabs.ai/v1", "deepseek-v3"),
-    AiPreset("Atria (100M token)", "https://api.atria.ai/v1", "deepseek-v3"),
-    AiPreset("DAL (100M token)", "https://api.dal.ai/v1", "deepseek-v3"),
-    AiPreset("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
-    AiPreset("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
-    AiPreset("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
-    AiPreset("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
-    AiPreset("Perplexity", "https://api.perplexity.ai", "sonar"),
-    AiPreset("Lokal Ollama", "http://127.0.0.1:11434/v1", "llama3.2"),
-)
+private val QuickPresets = ApiConfigPolicy.Presets
 
 private val BudgetOptions = listOf(
     0L to CoreR.string.token_budget_unlimited,
@@ -129,6 +118,13 @@ fun SettingsScreen(
     val account by viewModel.accountProfile.collectAsStateWithLifecycle()
     val isScreenAgentEnabled by viewModel.isScreenAgentEnabled.collectAsStateWithLifecycle()
     val ai by viewModel.ai.collectAsStateWithLifecycle()
+    val activeProviderName by viewModel.activeProviderName.collectAsStateWithLifecycle()
+    val isUsingFallback by viewModel.isUsingFallback.collectAsStateWithLifecycle()
+    val wakeWordConfig by viewModel.wakeWordConfig.collectAsStateWithLifecycle()
+    val isWakeWordListening by viewModel.isWakeWordListening.collectAsStateWithLifecycle()
+    val wakeWordError by viewModel.wakeWordError.collectAsStateWithLifecycle()
+    val wakeWordAssetPresent by viewModel.wakeWordAssetPresent.collectAsStateWithLifecycle()
+    val batteryOptimizationIgnored by viewModel.batteryOptimizationIgnored.collectAsStateWithLifecycle()
     val capabilities by viewModel.capabilities.collectAsStateWithLifecycle()
     val modelProfiles by viewModel.modelProfiles.collectAsStateWithLifecycle()
     val tokenUsage by viewModel.tokenUsage.collectAsStateWithLifecycle()
@@ -138,6 +134,7 @@ fun SettingsScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.refreshScreenAgentStatus()
+                viewModel.refreshWakeWordStatus()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -149,10 +146,11 @@ fun SettingsScreen(
     var profilePhone by remember(account.phone) { mutableStateOf(account.phone) }
     var profileBio by remember(account.roleOrBio) { mutableStateOf(account.roleOrBio) }
 
-    var apiKey by remember(ai.apiKey) { mutableStateOf(ai.apiKey) }
+    // Write-only input: saved key is never loaded back into UI TextField state
+    var apiKey by remember { mutableStateOf("") }
     var baseUrl by remember(ai.baseUrl) { mutableStateOf(ai.baseUrl) }
     var model by remember(ai.model) { mutableStateOf(ai.model) }
-    var revealKey by remember { mutableStateOf(false) }
+    var showDeleteKeyDialog by remember { mutableStateOf(false) }
     var showAdvanced by rememberSaveable { mutableStateOf(false) }
     var showFallbacks by rememberSaveable { mutableStateOf(false) }
     var showAddModelDialog by remember { mutableStateOf(false) }
@@ -160,6 +158,7 @@ fun SettingsScreen(
     var newMemory by remember { mutableStateOf("") }
     var savedToast by remember { mutableStateOf(false) }
 
+    val effectiveApiKey = apiKey.trim().ifBlank { ai.apiKey.trim() }
     val detectedByKey = remember(apiKey) { viewModel.detectProviderForKey(apiKey) }
     val providerLabel = remember(capabilities.providerName, detectedByKey, baseUrl) {
         capabilities.providerName.ifBlank {
@@ -167,7 +166,7 @@ fun SettingsScreen(
         }
     }
 
-    // Automatically recognize provider & connect as soon as user enters or pastes a known key
+    // Automatically recognize provider & connect when user enters/pastes a new known key
     LaunchedEffect(apiKey) {
         val clean = apiKey.trim()
         if (clean.length >= 16 && clean != ai.apiKey.trim()) {
@@ -179,6 +178,8 @@ fun SettingsScreen(
                     model = detected.defaultModel
                 }
                 viewModel.autoConnectKey(clean, detected.baseUrl, model)
+                apiKey = ""
+                savedToast = true
             }
         }
     }
@@ -223,8 +224,14 @@ fun SettingsScreen(
                 }
                 Button(
                     onClick = {
-                        viewModel.autoConnectKey(apiKey, baseUrl, model)
-                        savedToast = true
+                        if (effectiveApiKey.isBlank() && !VoiceConfig.isLocalUrl(baseUrl)) {
+                            viewModel.detectCapabilities(baseUrl, model, "")
+                            savedToast = false
+                        } else {
+                            viewModel.autoConnectKey(effectiveApiKey, baseUrl, model)
+                            apiKey = ""
+                            savedToast = true
+                        }
                     },
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
@@ -244,7 +251,19 @@ fun SettingsScreen(
             }
 
             // 1. SINGLE AUTO-DETECTING API SECTION
-            SectionCard(title = stringResource(CoreR.string.api_section_title)) {
+            SectionCard(
+                title = stringResource(CoreR.string.api_section_title),
+                statusColor = when {
+                    ai.apiKey.isNotBlank() && capabilities.tested -> JarvisColors.Success
+                    ai.apiKey.isNotBlank() -> JarvisColors.Warning
+                    else -> JarvisColors.Error
+                },
+                statusLabel = when {
+                    ai.apiKey.isNotBlank() && capabilities.tested -> "Ulangan"
+                    ai.apiKey.isNotBlank() -> "Saqlangan"
+                    else -> "Kalit yo'q"
+                },
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         stringResource(CoreR.string.api_auto_summary_hint),
@@ -271,14 +290,6 @@ fun SettingsScreen(
                                 modifier = Modifier.size(18.dp),
                             )
                         },
-                        trailingIcon = {
-                            IconButton(onClick = { revealKey = !revealKey }) {
-                                Icon(
-                                    if (revealKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = null,
-                                )
-                            }
-                        },
                         label = { Text(stringResource(CoreR.string.field_api_key)) },
                         placeholder = {
                             Text(
@@ -287,8 +298,40 @@ fun SettingsScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         },
-                        visualTransformation = if (revealKey) VisualTransformation.None else PasswordVisualTransformation(),
+                        visualTransformation = PasswordVisualTransformation(),
                     )
+
+                    if (ai.apiKey.isNotBlank()) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    CoreR.string.api_key_masked_summary,
+                                    ApiConfigPolicy.maskApiKey(ai.apiKey),
+                                ),
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextButton(
+                                onClick = { showDeleteKeyDialog = true },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("settings_delete_api_key"),
+                            ) {
+                                Text(
+                                    stringResource(CoreR.string.api_key_delete_button),
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = stringResource(CoreR.string.api_key_empty_message),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
 
                     if (detectedByKey != null) {
                         Surface(
@@ -322,16 +365,24 @@ fun SettingsScreen(
                         )
                     }
 
-                    val canDetect = (detectedByKey != null && apiKey.isNotBlank()) ||
-                        (baseUrl.isNotBlank() && (apiKey.isNotBlank() || VoiceConfig.isLocalUrl(baseUrl)))
+                    val canDetect = (detectedByKey != null && effectiveApiKey.isNotBlank()) ||
+                        (baseUrl.isNotBlank() && (effectiveApiKey.isNotBlank() || VoiceConfig.isLocalUrl(baseUrl)))
 
                     ProviderCapabilitiesCard(
                         capabilities = capabilities,
                         providerLabel = providerLabel,
-                        activeModel = ai.model.ifBlank { model },
+                        activeModel = model.ifBlank { ai.model },
+                        activeBaseUrl = baseUrl.ifBlank { ai.baseUrl },
+                        activeProviderName = activeProviderName,
+                        isUsingFallback = isUsingFallback,
                         isConfigured = canDetect,
                         onDetect = {
-                            viewModel.autoConnectKey(apiKey, baseUrl, model)
+                            if (canDetect) {
+                                viewModel.autoConnectKey(effectiveApiKey, baseUrl, model)
+                                apiKey = ""
+                            } else {
+                                viewModel.detectCapabilities(baseUrl, model, effectiveApiKey)
+                            }
                         },
                         onOpenPicker = { showModelPickerDialog = true },
                     )
@@ -363,19 +414,90 @@ fun SettingsScreen(
 
                     AnimatedVisibility(visible = showAdvanced || unknownFormat) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 QuickPresets.forEach { p ->
-                                    AssistChip(
-                                        onClick = {
-                                            baseUrl = p.baseUrl
-                                            model = p.model
-                                            savedToast = false
+                                    val selected = baseUrl.trim().trimEnd('/').equals(p.baseUrl.trimEnd('/'), ignoreCase = true)
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerLow
                                         },
-                                        label = { Text(p.label) },
-                                    )
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable {
+                                                baseUrl = p.baseUrl
+                                                model = p.recommendedModel
+                                                savedToast = false
+                                            }
+                                            .testTag("preset_${p.name.lowercase().replace(' ', '_')}"),
+                                    ) {
+                                        Column(
+                                            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Row(
+                                                Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    p.name,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                if (!p.verified) {
+                                                    Text(
+                                                        stringResource(CoreR.string.api_badge_unverified),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = JarvisColors.Warning,
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                p.baseUrl,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    p.recommendedModel,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false),
+                                                )
+                                                Text(
+                                                    stringResource(
+                                                        if (p.toolCallingSupported) CoreR.string.api_badge_tool_calling else CoreR.string.api_badge_no_tools,
+                                                    ),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (p.toolCallingSupported) JarvisColors.Success else JarvisColors.Warning,
+                                                )
+                                                Text(
+                                                    stringResource(
+                                                        if (p.realtimeSupported) CoreR.string.api_badge_realtime else CoreR.string.api_badge_http_mode,
+                                                    ),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (p.realtimeSupported) JarvisColors.Accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                             OutlinedTextField(
@@ -446,7 +568,11 @@ fun SettingsScreen(
             }
 
             // 2. TOKEN CONTROL SECTION
-            SectionCard(title = stringResource(CoreR.string.token_section_title)) {
+            SectionCard(
+                title = stringResource(CoreR.string.token_section_title),
+                statusColor = if (tokenUsage.isBudgetExceeded) JarvisColors.Error else JarvisColors.Success,
+                statusLabel = if (tokenUsage.isBudgetExceeded) "Limit" else "Faol",
+            ) {
                 TokenControlCard(
                     usage = tokenUsage,
                     onSelectBudget = viewModel::setTokenBudget,
@@ -455,7 +581,11 @@ fun SettingsScreen(
             }
 
             // 3. CONNECTED PHONE APPS SECTION
-            SectionCard(title = stringResource(CoreR.string.nav_connected_apps)) {
+            SectionCard(
+                title = stringResource(CoreR.string.nav_connected_apps),
+                statusColor = if (isScreenAgentEnabled) JarvisColors.Success else JarvisColors.Warning,
+                statusLabel = if (isScreenAgentEnabled) "Faol" else "O'chiq",
+            ) {
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -514,7 +644,11 @@ fun SettingsScreen(
             }
 
             // 4. ACCOUNT & PROFILE SECTION
-            SectionCard(title = stringResource(CoreR.string.settings_account_title)) {
+            SectionCard(
+                title = stringResource(CoreR.string.settings_account_title),
+                statusColor = if (account.displayName.isNotBlank()) JarvisColors.Success else JarvisColors.Warning,
+                statusLabel = if (account.displayName.isNotBlank()) "To'liq" else "Bo'sh",
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -628,11 +762,44 @@ fun SettingsScreen(
                             }
                         },
                     )
+                    if (!isScreenAgentEnabled) {
+                        Text(
+                            stringResource(CoreR.string.screen_agent_instruction),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                    }
                 }
             }
 
+            WakeWordSettingsCard(
+                accessKeyStored = wakeWordConfig.accessKey,
+                wakeWordEnabled = s.wakeWordEnabled,
+                isListening = isWakeWordListening,
+                isAssetPresent = wakeWordAssetPresent,
+                isBatteryOptimizationIgnored = batteryOptimizationIgnored,
+                lastError = wakeWordError,
+                onSaveKey = viewModel::saveWakeWordKey,
+                onToggleEnabled = viewModel::setWakeWordEnabled,
+                onRefreshStatus = viewModel::refreshWakeWordStatus,
+            )
+
+            PhonePermissionsCard()
+
+            BlockedAppsCard(
+                blockedApps = s.blockedApps,
+                onAddBlockedApp = { viewModel.setBlockedApp(it, true) },
+                onRemoveBlockedApp = { viewModel.setBlockedApp(it, false) },
+                onResetBlockedApps = viewModel::resetBlockedApps,
+            )
+
             // 4. LANGUAGE & SYSTEM TOGGLES (No Theme / Dark Mode clutter)
-            SectionCard(title = stringResource(CoreR.string.settings_general_title)) {
+            SectionCard(
+                title = stringResource(CoreR.string.settings_general_title),
+                statusColor = JarvisColors.Success,
+                statusLabel = "Tayyor",
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         stringResource(CoreR.string.settings_language),
@@ -660,7 +827,11 @@ fun SettingsScreen(
             }
 
             // 4. AI MEMORY SECTION
-            SectionCard(title = stringResource(CoreR.string.settings_memory)) {
+            SectionCard(
+                title = stringResource(CoreR.string.settings_memory),
+                statusColor = if (memories.isNotEmpty()) JarvisColors.Success else JarvisColors.Warning,
+                statusLabel = "${memories.size}",
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         Modifier.fillMaxWidth(),
@@ -731,6 +902,44 @@ fun SettingsScreen(
             onSave = { pName, pUrl, pModel, pKey, pFallback ->
                 viewModel.saveModelProfile(pName, pUrl, pModel, pKey, pFallback)
                 showAddModelDialog = false
+            },
+        )
+    }
+
+    if (showDeleteKeyDialog) {
+        AlertDialog(
+            containerColor = MaterialTheme.colorScheme.surface,
+            onDismissRequest = { showDeleteKeyDialog = false },
+            title = { Text(stringResource(CoreR.string.api_key_delete_title)) },
+            text = { Text(stringResource(CoreR.string.api_key_delete_message)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteKeyDialog = false
+                        apiKey = ""
+                        viewModel.clearApiKey()
+                        Toast.makeText(
+                            context,
+                            context.getString(CoreR.string.api_key_deleted_toast),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("settings_delete_api_key_confirm"),
+                ) {
+                    Text(stringResource(CoreR.string.delete))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDeleteKeyDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(CoreR.string.cancel))
+                }
             },
         )
     }
@@ -1012,7 +1221,17 @@ private fun ModelProfileCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    profile.baseUrl,
+                    buildString {
+                        append(profile.baseUrl)
+                        if (profile.apiKey.isNotBlank()) {
+                            append(" · ")
+                            append(ApiConfigPolicy.maskApiKey(profile.apiKey))
+                        }
+                        if (!ApiConfigPolicy.supportsToolCalling(profile.model, profile.baseUrl)) {
+                            append(" · ")
+                            append("tool yo'q")
+                        }
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1037,7 +1256,7 @@ private fun AddModelProfileDialog(
 ) {
     var name by remember { mutableStateOf("") }
     var baseUrl by remember { mutableStateOf(QuickPresets.first().baseUrl) }
-    var model by remember { mutableStateOf(QuickPresets.first().model) }
+    var model by remember { mutableStateOf(QuickPresets.first().recommendedModel) }
     var apiKey by remember { mutableStateOf("") }
     var isFallback by remember { mutableStateOf(true) }
 
@@ -1057,11 +1276,13 @@ private fun AddModelProfileDialog(
                     QuickPresets.forEach { p ->
                         AssistChip(
                             onClick = {
-                                if (name.isBlank()) name = p.label
+                                if (name.isBlank()) name = p.name
                                 baseUrl = p.baseUrl
-                                model = p.model
+                                model = p.recommendedModel
                             },
-                            label = { Text(p.label) },
+                            label = {
+                                Text(if (p.verified) p.name else "${p.name} (${ApiConfigPolicy.UNVERIFIED_BADGE})")
+                            },
                         )
                     }
                 }
@@ -1140,15 +1361,52 @@ private fun ToggleRow(
 }
 
 @Composable
-private fun SectionCard(title: String, content: @Composable () -> Unit) {
+private fun SectionCard(
+    title: String,
+    statusColor: androidx.compose.ui.graphics.Color? = null,
+    statusLabel: String? = null,
+    content: @Composable () -> Unit,
+) {
     Spacer(Modifier.height(16.dp))
-    Text(
-        title,
-        style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onBackground,
-        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
-    )
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.weight(1f),
+        )
+        if (statusColor != null && !statusLabel.isNullOrBlank()) {
+            Surface(
+                shape = CircleShape,
+                color = statusColor.copy(alpha = 0.14f),
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(statusColor),
+                    )
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = statusColor,
+                    )
+                }
+            }
+        }
+    }
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -1202,26 +1460,38 @@ private fun StatusActionRow(
             .clickable(onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        Box(
+            Modifier
+                .size(9.dp)
+                .clip(CircleShape)
+                .background(
+                    if (isActive) {
+                        MaterialTheme.colorScheme.tertiary
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
+                ),
+        )
         Text(
             label,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f).padding(end = 8.dp),
+            modifier = Modifier.weight(1f),
         )
         Surface(
             shape = CircleShape,
             color = if (isActive) {
-                MaterialTheme.colorScheme.primaryContainer
+                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)
             } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
+                MaterialTheme.colorScheme.errorContainer
             },
         ) {
             Text(
                 status,
                 style = MaterialTheme.typography.labelSmall,
-                color = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (isActive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onErrorContainer,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),

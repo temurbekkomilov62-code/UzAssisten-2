@@ -1,0 +1,285 @@
+package uz.assistent.core.ui
+
+import android.annotation.SuppressLint
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaRecorder
+import android.util.Log
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.concurrent.thread
+import kotlin.math.sqrt
+import uz.assistent.domain.ai.RealtimeAudioFormat
+
+/**
+ * Real-time PCM16 mono audio oqimi (yozish + o'ynatish).
+ * - Ovoz yozuvi hech qachon diskka saqlanmaydi.
+ * - Audio baytlari logga yozilmaydi.
+ * - Barge-in paytida [stopPlaybackImmediate] chiqishni darhol (< 300 ms) to'xtatadi.
+ */
+class RealtimePcmAudioEngine {
+
+    private data class PlaybackChunk(
+        val bytes: ByteArray,
+        val sampleRateHz: Int,
+        val epoch: Long,
+    )
+
+    private val recording = AtomicBoolean(false)
+    private val released = AtomicBoolean(false)
+    private val playbackEpoch = AtomicLong(0L)
+    private val activeSampleRate = AtomicInteger(RealtimeAudioFormat.SAMPLE_RATE_HZ)
+
+    private var recordThread: Thread? = null
+    private var audioRecord: AudioRecord? = null
+
+    private val playbackQueue = LinkedBlockingQueue<PlaybackChunk>(256)
+    private var playbackThread: Thread? = null
+    @Volatile private var audioTrack: AudioTrack? = null
+    @Volatile private var trackSampleRateHz: Int = 0
+    private val trackLock = Any()
+
+    val isRecording: Boolean
+        get() = recording.get()
+
+    @SuppressLint("MissingPermission")
+    fun startRecording(
+        sampleRateHz: Int = RealtimeAudioFormat.SAMPLE_RATE_HZ,
+        onChunk: (pcmBytes: ByteArray, amplitude: Float) -> Unit,
+        onError: (String) -> Unit = {},
+    ): Boolean {
+        if (released.get()) return false
+        if (recording.get() && activeSampleRate.get() == sampleRateHz) return true
+        stopRecording()
+
+        val channelConfig = AudioFormat.CHANNEL_IN_MONO
+        val encoding = AudioFormat.ENCODING_PCM_16BIT
+        val minBuf = AudioRecord.getMinBufferSize(sampleRateHz, channelConfig, encoding)
+        if (minBuf <= 0) {
+            onError("Mikrofon audio buferi yaratilmadi.")
+            return false
+        }
+        val chunkBytes = (sampleRateHz * RealtimeAudioFormat.BYTES_PER_SAMPLE * RealtimeAudioFormat.CHUNK_DURATION_MS) / 1000
+        val bufferSize = maxOf(minBuf * 2, chunkBytes * 2)
+
+        val recorder = try {
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                sampleRateHz,
+                channelConfig,
+                encoding,
+                bufferSize,
+            )
+        } catch (e: SecurityException) {
+            onError("Mikrofon ruxsati berilmagan.")
+            return false
+        } catch (e: Exception) {
+            Log.w(TAG, "AudioRecord init failed: ${e.javaClass.simpleName}")
+            onError("Mikrofonni ishga tushirib bo'lmadi.")
+            return false
+        }
+
+        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+            runCatching { recorder.release() }
+            onError("Mikrofon tayyor emas.")
+            return false
+        }
+
+        return try {
+            recorder.startRecording()
+            audioRecord = recorder
+            activeSampleRate.set(sampleRateHz)
+            recording.set(true)
+            recordThread = thread(start = true, isDaemon = true, name = "realtime-pcm-in") {
+                val readBuf = ByteArray(chunkBytes)
+                while (recording.get() && !released.get()) {
+                    val read = try {
+                        recorder.read(readBuf, 0, readBuf.size)
+                    } catch (_: Exception) {
+                        break
+                    }
+                    if (read > 0) {
+                        val payload = if (read == readBuf.size) readBuf.copyOf() else readBuf.copyOf(read)
+                        val amplitude = computeRmsAmplitude(payload)
+                        onChunk(payload, amplitude)
+                    } else if (read < 0) {
+                        break
+                    }
+                }
+            }
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "AudioRecord start failed: ${e.javaClass.simpleName}")
+            runCatching { recorder.release() }
+            audioRecord = null
+            recording.set(false)
+            onError("Mikrofonni ishga tushirib bo'lmadi.")
+            false
+        }
+    }
+
+    fun stopRecording() {
+        recording.set(false)
+        val t = recordThread
+        recordThread = null
+        val rec = audioRecord
+        audioRecord = null
+        runCatching { rec?.stop() }
+        runCatching { t?.join(250L) }
+        runCatching { rec?.release() }
+    }
+
+    fun enqueuePlayback(
+        pcmBytes: ByteArray,
+        sampleRateHz: Int = RealtimeAudioFormat.SAMPLE_RATE_HZ,
+    ) {
+        if (released.get() || pcmBytes.isEmpty()) return
+        ensurePlaybackThread()
+        val chunk = PlaybackChunk(
+            bytes = pcmBytes.copyOf(),
+            sampleRateHz = sampleRateHz,
+            epoch = playbackEpoch.get(),
+        )
+        if (!playbackQueue.offer(chunk)) {
+            playbackQueue.poll()
+            playbackQueue.offer(chunk)
+        }
+    }
+
+    /**
+     * Barge-in uchun chiqish ovozini darhol to'xtatadi va buferni tozalaydi (< 300 ms).
+     */
+    fun stopPlaybackImmediate() {
+        playbackEpoch.incrementAndGet()
+        playbackQueue.clear()
+        synchronized(trackLock) {
+            val track = audioTrack ?: return
+            runCatching {
+                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                    track.pause()
+                }
+                track.flush()
+                track.stop()
+            }
+        }
+    }
+
+    private fun ensurePlaybackThread() {
+        if (playbackThread?.isAlive == true || released.get()) return
+        synchronized(this) {
+            if (playbackThread?.isAlive == true || released.get()) return
+            playbackThread = thread(start = true, isDaemon = true, name = "realtime-pcm-out") {
+                while (!released.get()) {
+                    val chunk = try {
+                        playbackQueue.take()
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                    if (chunk.epoch != playbackEpoch.get()) continue
+                    writeChunk(chunk)
+                }
+            }
+        }
+    }
+
+    private fun writeChunk(chunk: PlaybackChunk) {
+        synchronized(trackLock) {
+            if (released.get() || chunk.epoch != playbackEpoch.get()) return
+            val track = obtainTrack(chunk.sampleRateHz) ?: return
+            runCatching {
+                if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                    track.play()
+                }
+                var offset = 0
+                while (offset < chunk.bytes.size && !released.get() && chunk.epoch == playbackEpoch.get()) {
+                    val written = track.write(chunk.bytes, offset, chunk.bytes.size - offset, AudioTrack.WRITE_BLOCKING)
+                    if (written <= 0) break
+                    offset += written
+                }
+            }.onFailure { e ->
+                Log.w(TAG, "AudioTrack write failed: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private fun obtainTrack(sampleRateHz: Int): AudioTrack? {
+        val current = audioTrack
+        if (current != null && trackSampleRateHz == sampleRateHz && current.state == AudioTrack.STATE_INITIALIZED) {
+            return current
+        }
+        runCatching { current?.release() }
+        val minBuf = AudioTrack.getMinBufferSize(
+            sampleRateHz,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+        )
+        if (minBuf <= 0) return null
+        val track = try {
+            AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRateHz)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build(),
+                )
+                .setBufferSizeInBytes(maxOf(minBuf * 2, sampleRateHz / 2))
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+        } catch (e: Exception) {
+            Log.w(TAG, "AudioTrack build failed: ${e.javaClass.simpleName}")
+            return null
+        }
+        if (track.state != AudioTrack.STATE_INITIALIZED) {
+            runCatching { track.release() }
+            return null
+        }
+        audioTrack = track
+        trackSampleRateHz = sampleRateHz
+        return track
+    }
+
+    fun release() {
+        if (!released.compareAndSet(false, true)) return
+        stopRecording()
+        stopPlaybackImmediate()
+        playbackThread?.interrupt()
+        playbackThread = null
+        synchronized(trackLock) {
+            runCatching { audioTrack?.release() }
+            audioTrack = null
+            trackSampleRateHz = 0
+        }
+    }
+
+    private fun computeRmsAmplitude(pcm16Le: ByteArray): Float {
+        val samples = pcm16Le.size / 2
+        if (samples <= 0) return 0f
+        var sumSq = 0.0
+        var i = 0
+        while (i + 1 < pcm16Le.size) {
+            val lo = pcm16Le[i].toInt() and 0xFF
+            val hi = pcm16Le[i + 1].toInt()
+            val sample = (hi shl 8) or lo
+            val normalized = sample / 32768.0
+            sumSq += normalized * normalized
+            i += 2
+        }
+        val rms = sqrt(sumSq / samples).toFloat()
+        return (rms * 3.5f).coerceIn(0f, 1f)
+    }
+
+    companion object {
+        private const val TAG = "RealtimePcmAudioEngine"
+    }
+}

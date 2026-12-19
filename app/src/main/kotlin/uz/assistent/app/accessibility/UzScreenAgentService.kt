@@ -10,6 +10,8 @@ import uz.assistent.domain.ai.ScreenAgentBridge
 import uz.assistent.domain.ai.ScreenAgentDriver
 import uz.assistent.domain.ai.ScreenNodeInfo
 import uz.assistent.domain.ai.ScreenSnapshot
+import uz.assistent.domain.tools.BlockedAppsPolicy
+import uz.assistent.domain.tools.BlockedAppsRuntimeGuard
 
 class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
 
@@ -18,7 +20,14 @@ class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
         ScreenAgentBridge.attach(this)
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val type = event?.eventType ?: return
+        if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
+            type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        ) {
+            ScreenAgentBridge.notifyScreenChanged()
+        }
+    }
 
     override fun onInterrupt() = Unit
 
@@ -45,6 +54,10 @@ class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
 
     override fun tap(query: String): Boolean {
         val root = rootInActiveWindow ?: return false
+        val activePkg = root.packageName?.toString().orEmpty()
+        if (BlockedAppsPolicy.isBlockedPackage(activePkg, BlockedAppsRuntimeGuard.blockedPackages)) {
+            return false
+        }
         val clean = query.trim()
         if (clean.isEmpty()) return false
 
@@ -69,6 +82,10 @@ class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
 
     override fun typeText(text: String, targetFieldQuery: String, submitAfter: Boolean): Boolean {
         val root = rootInActiveWindow ?: return false
+        val activePkg = root.packageName?.toString().orEmpty()
+        if (BlockedAppsPolicy.isBlockedPackage(activePkg, BlockedAppsRuntimeGuard.blockedPackages)) {
+            return false
+        }
         val editables = ArrayList<AccessibilityNodeInfo>()
         collectEditableNodes(root, editables)
         if (editables.isEmpty()) return false
@@ -121,8 +138,9 @@ class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
         node: AccessibilityNodeInfo,
         out: MutableList<ScreenNodeInfo>,
     ) {
-        if (out.size >= 60) return
+        if (out.size >= 60 || node.isPassword) return
         val label = nodeLabel(node)
+        val viewId = node.viewIdResourceName?.substringAfterLast('/').orEmpty()
         val interesting = label.isNotBlank() || node.isEditable || node.isClickable
         if (interesting && label.isNotBlank()) {
             out += ScreenNodeInfo(
@@ -133,6 +151,7 @@ class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
                 editable = node.isEditable,
                 scrollable = node.isScrollable,
                 focused = node.isFocused,
+                viewId = viewId,
             )
         } else if (node.isEditable && label.isBlank()) {
             out += ScreenNodeInfo(
@@ -143,6 +162,7 @@ class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
                 editable = true,
                 scrollable = node.isScrollable,
                 focused = node.isFocused,
+                viewId = viewId,
             )
         }
         for (i in 0 until node.childCount) {
@@ -155,9 +175,9 @@ class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
         node: AccessibilityNodeInfo,
         out: MutableList<AccessibilityNodeInfo>,
     ) {
-        if (out.size >= 60) return
+        if (out.size >= 60 || node.isPassword) return
         val label = nodeLabel(node)
-        if ((label.isNotBlank() || node.isEditable)) {
+        if (label.isNotBlank() || node.isEditable) {
             out += node
         }
         for (i in 0 until node.childCount) {
@@ -170,6 +190,7 @@ class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
         node: AccessibilityNodeInfo,
         out: MutableList<AccessibilityNodeInfo>,
     ) {
+        if (node.isPassword) return
         if (node.isEditable) out += node
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
@@ -182,6 +203,7 @@ class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
         needle: String,
         out: MutableList<AccessibilityNodeInfo>,
     ) {
+        if (node.isPassword) return
         val lbl = nodeLabel(node).lowercase()
         if (lbl.isNotBlank() && lbl.contains(needle)) {
             out += node

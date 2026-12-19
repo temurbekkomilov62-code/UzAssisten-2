@@ -54,6 +54,9 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
+import android.widget.Toast
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -93,9 +96,17 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import uz.assistent.core.R as CoreR
+import uz.assistent.core.ui.DangerousActionSheetCard
 import uz.assistent.core.ui.HybridSpeechPlayer
+import uz.assistent.core.ui.JarvisOrb
+import uz.assistent.core.ui.JarvisOrbState
+import uz.assistent.core.ui.JarvisStatusPill
+import uz.assistent.core.ui.JarvisStopButton
 import uz.assistent.core.ui.PhoneAppActionExecutor
+import uz.assistent.core.ui.RealtimePcmAudioEngine
 import uz.assistent.core.ui.VoiceAudioRecorder
+import uz.assistent.core.ui.theme.JarvisColors
+import uz.assistent.domain.tools.DangerousActionPolicy
 
 @Composable
 fun VoiceCallScreen(
@@ -110,8 +121,18 @@ fun VoiceCallScreen(
     var showLangMenu by remember { mutableStateOf(false) }
     var liveAmplitude by remember { mutableFloatStateOf(0f) }
 
+    val cancelledToast = stringResource(CoreR.string.action_cancelled_toast)
+    val confirmTitle = stringResource(CoreR.string.confirm_dangerous_title)
+    val confirmCallTitle = stringResource(CoreR.string.confirm_call_title)
+
     LaunchedEffect(Unit) {
         viewModel.liveAppActionStep.collect { step ->
+            viewModel.requestPhoneAction(step)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.executeApprovedAction.collect { step ->
             PhoneAppActionExecutor.executeStep(context, step)
         }
     }
@@ -142,8 +163,60 @@ fun VoiceCallScreen(
     val frameHolder = remember { LiveFrameHolder() }
     val speechPlayer = remember { HybridSpeechPlayer(context, scope, viewModel.voiceEngine) }
     val audioRecorder = remember { VoiceAudioRecorder(context) }
+    val pcmEngine = remember { RealtimePcmAudioEngine() }
     val recognizer = remember {
         if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.startRealtimeIfSupported()
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.bargeInEvent.collect {
+            pcmEngine.stopPlaybackImmediate()
+            speechPlayer.stop()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.realtimeAudioChunk.collect { chunk ->
+            pcmEngine.enqueuePlayback(chunk.pcmBytes, chunk.sampleRateHz)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.speakNotice.collect { notice ->
+            speechPlayer.speak(
+                text = notice,
+                onStart = { viewModel.setPhase(VoicePhase.SPEAKING) },
+                onComplete = {
+                    val nextPhase = if (viewModel.state.value.isRealtimeMode) VoicePhase.LISTENING else VoicePhase.IDLE
+                    viewModel.setPhase(nextPhase)
+                },
+            )
+        }
+    }
+
+    LaunchedEffect(state.isRealtimeMode, state.realtimeInputSampleRateHz, hasMicPermission, state.isBudgetExceeded) {
+        if (state.isRealtimeMode && hasMicPermission && !state.isBudgetExceeded) {
+            val started = pcmEngine.startRecording(
+                sampleRateHz = state.realtimeInputSampleRateHz,
+                onChunk = { bytes, amp ->
+                    liveAmplitude = amp
+                    viewModel.sendRealtimeAudio(bytes)
+                },
+                onError = { msg -> viewModel.setError(msg) },
+            )
+            if (started && viewModel.state.value.phase == VoicePhase.IDLE) {
+                viewModel.setPhase(VoicePhase.LISTENING)
+            }
+        } else {
+            pcmEngine.stopRecording()
+            if (state.isRealtimeMode && !hasMicPermission) {
+                viewModel.setError(context.getString(CoreR.string.voice_perm_needed))
+            }
+        }
     }
 
     fun snapshotIfCameraActive() = if (viewModel.state.value.isCameraEnabled && hasCameraPermission) {
@@ -233,6 +306,26 @@ fun VoiceCallScreen(
     }
 
     fun handleOrbOrMicTap() {
+        if (state.isRealtimeMode) {
+            if (!hasMicPermission) {
+                micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                return
+            }
+            when (state.phase) {
+                VoicePhase.SPEAKING, VoicePhase.THINKING -> {
+                    pcmEngine.stopPlaybackImmediate()
+                    speechPlayer.stop()
+                    viewModel.stopGeneration()
+                    viewModel.setPhase(VoicePhase.LISTENING)
+                }
+                VoicePhase.IDLE -> viewModel.setPhase(VoicePhase.LISTENING)
+                VoicePhase.LISTENING -> {
+                    pcmEngine.stopPlaybackImmediate()
+                    speechPlayer.stop()
+                }
+            }
+            return
+        }
         when (state.phase) {
             VoicePhase.IDLE -> startListening()
             VoicePhase.LISTENING -> {
@@ -325,9 +418,11 @@ fun VoiceCallScreen(
     DisposableEffect(Unit) {
         onDispose {
             runCatching { recognizer?.destroy() }
+            pcmEngine.release()
             audioRecorder.stopAndDelete()
             speechPlayer.release()
             frameHolder.clear()
+            viewModel.stopRealtime()
         }
     }
 
@@ -504,6 +599,23 @@ fun VoiceCallScreen(
                         }
                     }
                 }
+
+                Spacer(Modifier.width(8.dp))
+                val modeLabel = when {
+                    state.isRealtimeMode -> stringResource(CoreR.string.jarvis_voice_mode_realtime)
+                    !state.realtimeStatus.isNullOrBlank() -> state.realtimeStatus!!
+                    else -> stringResource(CoreR.string.jarvis_voice_mode_http_fallback)
+                }
+                val modeDotColor = when {
+                    state.isRealtimeMode -> JarvisColors.Accent
+                    state.isRealtimeConnecting -> JarvisColors.Warning
+                    else -> JarvisColors.OrbErrorMuted
+                }
+                JarvisStatusPill(
+                    label = modeLabel,
+                    dotColor = modeDotColor,
+                    modifier = Modifier.testTag("voice_mode_status_pill"),
+                )
             }
 
             val statusText = when {
@@ -664,17 +776,38 @@ fun VoiceCallScreen(
             } else {
                 Spacer(Modifier.weight(1f))
 
-                VoiceOrb(
-                    phase = state.phase,
-                    liveAmplitude = liveAmplitude,
+                val orbState = when {
+                    state.pendingDangerousAction != null -> JarvisOrbState.AWAITING_CONFIRMATION
+                    state.error?.contains("bloklangan", ignoreCase = true) == true -> JarvisOrbState.BLOCKED
+                    !state.error.isNullOrBlank() -> JarvisOrbState.ERROR
+                    state.phase == VoicePhase.LISTENING -> JarvisOrbState.LISTENING
+                    state.phase == VoicePhase.THINKING -> JarvisOrbState.THINKING
+                    state.phase == VoicePhase.SPEAKING -> JarvisOrbState.SPEAKING
+                    else -> JarvisOrbState.IDLE
+                }
+
+                JarvisOrb(
+                    state = orbState,
+                    size = 196.dp,
+                    audioLevel = liveAmplitude,
+                    replyLength = state.assistantReply.length,
+                    errorReason = if (orbState == JarvisOrbState.ERROR) state.error else null,
+                    contentDescriptionText = statusText,
                     onClick = { handleOrbOrMicTap() },
+                    modifier = Modifier.testTag("voice_orb_button"),
                 )
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
                 Text(
                     statusText,
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = when (orbState) {
+                        JarvisOrbState.AWAITING_CONFIRMATION -> JarvisColors.Warning
+                        JarvisOrbState.BLOCKED -> JarvisColors.Error
+                        JarvisOrbState.ERROR -> JarvisColors.OrbErrorMuted
+                        JarvisOrbState.SPEAKING -> JarvisColors.Success
+                        else -> MaterialTheme.colorScheme.primary
+                    },
                     fontWeight = FontWeight.SemiBold,
                 )
 
@@ -713,7 +846,7 @@ fun VoiceCallScreen(
                                     .clip(CircleShape)
                                     .clickable {
                                         if (step.actionType.isNotBlank()) {
-                                            PhoneAppActionExecutor.executeStep(context, step)
+                                            viewModel.requestPhoneAction(step)
                                         }
                                     },
                             ) {
@@ -793,7 +926,22 @@ fun VoiceCallScreen(
                 )
             }
 
-            // Gemini Live Bottom Dock: Camera + Flip + Mic/Pause + End Call
+            if (state.phase != VoicePhase.IDLE) {
+                JarvisStopButton(
+                    label = stringResource(CoreR.string.jarvis_stop_label),
+                    onClick = {
+                        pcmEngine.stopPlaybackImmediate()
+                        speechPlayer.stop()
+                        runCatching { recognizer?.stopListening() }
+                        audioRecorder.stopAndDelete()
+                        viewModel.stopGeneration()
+                    },
+                    testTag = "voice_stop_button",
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+
+            // Live Bottom Dock: Camera + Flip + Mic/Pause + End Call
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -848,8 +996,11 @@ fun VoiceCallScreen(
 
                 Button(
                     onClick = {
+                        pcmEngine.stopPlaybackImmediate()
+                        pcmEngine.stopRecording()
                         speechPlayer.stop()
                         runCatching { recognizer?.stopListening() }
+                        viewModel.stopRealtime()
                         viewModel.stopGeneration()
                         viewModel.setCameraEnabled(false)
                         onBack()
@@ -868,6 +1019,35 @@ fun VoiceCallScreen(
                     Text(stringResource(CoreR.string.voice_end_call), style = MaterialTheme.typography.labelLarge)
                 }
             }
+        }
+    }
+
+    state.pendingDangerousAction?.let { step ->
+        val promptTitle = if (DangerousActionPolicy.isCallAction(step)) confirmCallTitle else confirmTitle
+        val promptDetails = DangerousActionPolicy.formatConfirmationPrompt(step)
+        LaunchedEffect(step) {
+            speechPlayer.speak(promptDetails, onStart = {}, onComplete = {})
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding(),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            DangerousActionSheetCard(
+                title = promptTitle,
+                message = promptDetails,
+                yesLabel = stringResource(CoreR.string.confirm_yes),
+                noLabel = stringResource(CoreR.string.confirm_no),
+                timeoutSeconds = (DangerousActionPolicy.CONFIRM_TIMEOUT_MS / 1_000L).toInt(),
+                yesTestTag = "voice_confirm_dangerous_yes",
+                noTestTag = "voice_confirm_dangerous_no",
+                onConfirm = { viewModel.confirmDangerousAction(step) },
+                onDismiss = {
+                    viewModel.dismissDangerousAction(step)
+                    Toast.makeText(context, cancelledToast, Toast.LENGTH_SHORT).show()
+                },
+            )
         }
     }
 }

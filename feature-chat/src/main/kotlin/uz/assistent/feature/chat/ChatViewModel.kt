@@ -13,6 +13,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -40,6 +41,7 @@ import uz.assistent.domain.ai.ProviderInspector
 import uz.assistent.domain.ai.ScreenAgentController
 import uz.assistent.domain.ai.SpaceRepository
 import uz.assistent.domain.ai.SpeechTranscriptionEngine
+import uz.assistent.domain.ai.ToolLogRepository
 import uz.assistent.domain.ai.VoiceSynthesisEngine
 import uz.assistent.domain.model.AiConfig
 import uz.assistent.domain.model.AppLanguage
@@ -59,7 +61,10 @@ import uz.assistent.domain.model.TokenUsageStats
 import uz.assistent.domain.model.ToolStep
 import uz.assistent.domain.pipeline.PipelineEvent
 import uz.assistent.domain.repository.SettingsRepository
+import uz.assistent.domain.tools.BlockedAppsPolicy
+import uz.assistent.domain.tools.DangerousActionPolicy
 import uz.assistent.domain.tools.DocumentRag
+import uz.assistent.domain.tools.SharedAgentLoop
 
 enum class ChatError { NOT_CONFIGURED, AUTH, RATE_LIMIT, NETWORK, BUDGET_EXCEEDED, UNKNOWN }
 
@@ -77,6 +82,7 @@ data class ChatUiState(
     val errorDetail: String = "",
     val activeSpace: Space? = null,
     val focus: Focus = Focus.ALL,
+    val pendingDangerousAction: ToolStep? = null,
 )
 
 @HiltViewModel
@@ -85,6 +91,7 @@ class ChatViewModel @Inject constructor(
     private val conversations: ConversationRepository,
     private val spaces: SpaceRepository,
     private val memory: MemoryRepository,
+    private val toolLogRepository: ToolLogRepository,
     private val draftPrompt: DraftPromptRepository,
     private val factory: PipelineFactory,
     private val config: ConfigRepository,
@@ -127,11 +134,16 @@ class ChatViewModel @Inject constructor(
     private val _liveAppActionStep = MutableSharedFlow<ToolStep>(extraBufferCapacity = 8)
     val liveAppActionStep: SharedFlow<ToolStep> = _liveAppActionStep.asSharedFlow()
 
+    private val _executeApprovedAction = MutableSharedFlow<ToolStep>(extraBufferCapacity = 8)
+    val executeApprovedAction: SharedFlow<ToolStep> = _executeApprovedAction.asSharedFlow()
+
     private val conversationId = MutableStateFlow(savedState.get<Long>("id") ?: -1L)
     private val streaming = MutableStateFlow<StreamingState?>(null)
     private val error = MutableStateFlow<Pair<ChatError, String>?>(null)
     private val activeSpace = MutableStateFlow<Space?>(null)
     private val focusState = MutableStateFlow(Focus.ALL)
+    private val pendingDangerousAction = MutableStateFlow<ToolStep?>(null)
+    private var confirmTimeoutJob: Job? = null
     private var job: Job? = null
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -150,6 +162,8 @@ class ChatViewModel @Inject constructor(
             activeSpace = space,
             focus = focus,
         )
+    }.combine(pendingDangerousAction) { ui, pending ->
+        ui.copy(pendingDangerousAction = pending)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChatUiState())
 
     init {
@@ -322,6 +336,13 @@ class ChatViewModel @Inject constructor(
                             streaming.update { it?.copy(toolSteps = toolSteps.toList()) }
                             if (event.step.actionType in LIVE_APP_ACTION_TYPES) {
                                 _liveAppActionStep.tryEmit(event.step)
+                            } else {
+                                val logStatus = if (event.step.actionType == BlockedAppsPolicy.ACTION_TYPE_BLOCKED) {
+                                    "BLOCKED"
+                                } else {
+                                    "EXECUTED"
+                                }
+                                logToolAction(event.step, logStatus)
                             }
                         }
                         is PipelineEvent.SourcesFound -> {
@@ -382,6 +403,7 @@ class ChatViewModel @Inject constructor(
     }
 
     fun stop() {
+        SharedAgentLoop.guard.stop()
         job?.cancel()
         job = null
         streaming.value = null
@@ -428,6 +450,51 @@ class ChatViewModel @Inject constructor(
         error.value = null
     }
 
+    fun requestPhoneAction(step: ToolStep) {
+        if (DangerousActionPolicy.isDangerous(step)) {
+            confirmTimeoutJob?.cancel()
+            pendingDangerousAction.value = step
+            confirmTimeoutJob = viewModelScope.launch {
+                delay(DangerousActionPolicy.CONFIRM_TIMEOUT_MS)
+                if (pendingDangerousAction.value == step) {
+                    dismissDangerousAction(step)
+                }
+            }
+        } else {
+            logToolAction(step, "EXECUTED")
+            _executeApprovedAction.tryEmit(step)
+        }
+    }
+
+    fun confirmDangerousAction(step: ToolStep) {
+        confirmTimeoutJob?.cancel()
+        confirmTimeoutJob = null
+        pendingDangerousAction.value = null
+        logToolAction(step, "EXECUTED")
+        _executeApprovedAction.tryEmit(step)
+    }
+
+    fun dismissDangerousAction(step: ToolStep) {
+        confirmTimeoutJob?.cancel()
+        confirmTimeoutJob = null
+        pendingDangerousAction.value = null
+        logToolAction(step, "CANCELLED")
+    }
+
+    private fun logToolAction(step: ToolStep, status: String) {
+        viewModelScope.launch {
+            runCatching {
+                toolLogRepository.log(
+                    toolName = step.toolName,
+                    actionType = step.actionType,
+                    payload = DangerousActionPolicy.redactPayloadForLog(step.actionPayload),
+                    summary = DangerousActionPolicy.redactSummaryForLog(step.inputSummary),
+                    status = status,
+                )
+            }
+        }
+    }
+
     companion object {
         private val LIVE_APP_ACTION_TYPES = setOf(
             "APP_ACTION",
@@ -437,6 +504,8 @@ class ChatViewModel @Inject constructor(
             "OPEN_URL",
             "COMPOSE_EMAIL",
             "SHARE_TEXT",
+            "SMS",
+            "CALL",
         )
     }
 

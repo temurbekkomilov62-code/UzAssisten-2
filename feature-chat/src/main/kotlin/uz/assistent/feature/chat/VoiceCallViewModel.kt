@@ -9,6 +9,7 @@ import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -25,8 +26,13 @@ import uz.assistent.domain.ai.MemoryRepository
 import uz.assistent.domain.ai.PhoneAppsGateway
 import uz.assistent.domain.ai.PipelineFactory
 import uz.assistent.domain.ai.ProviderInspector
+import uz.assistent.domain.ai.RealtimeAudioFormat
+import uz.assistent.domain.ai.RealtimeEndpointResolver
+import uz.assistent.domain.ai.RealtimeEvent
+import uz.assistent.domain.ai.RealtimeProvider
 import uz.assistent.domain.ai.ScreenAgentController
 import uz.assistent.domain.ai.SpeechTranscriptionEngine
+import uz.assistent.domain.ai.ToolLogRepository
 import uz.assistent.domain.ai.VoiceSynthesisEngine
 import uz.assistent.domain.model.Attachment
 import uz.assistent.domain.model.ChatMessage
@@ -38,6 +44,9 @@ import uz.assistent.domain.model.ToolStep
 import uz.assistent.domain.model.VoiceConfig
 import uz.assistent.domain.pipeline.PipelineEvent
 import uz.assistent.domain.repository.SettingsRepository
+import uz.assistent.domain.tools.BlockedAppsPolicy
+import uz.assistent.domain.tools.DangerousActionPolicy
+import uz.assistent.domain.tools.SharedAgentLoop
 
 enum class VoicePhase { IDLE, LISTENING, THINKING, SPEAKING }
 
@@ -57,6 +66,12 @@ data class VoiceCallUiState(
     val isTranscribing: Boolean = false,
     val isBudgetExceeded: Boolean = false,
     val lastTools: List<ToolStep> = emptyList(),
+    val pendingDangerousAction: ToolStep? = null,
+    val isRealtimeMode: Boolean = false,
+    val isRealtimeConnecting: Boolean = false,
+    val realtimeStatus: String? = null,
+    val realtimeInputSampleRateHz: Int = RealtimeAudioFormat.SAMPLE_RATE_HZ,
+    val firstChunkLatencyMs: Long? = null,
 )
 
 @HiltViewModel
@@ -64,6 +79,7 @@ class VoiceCallViewModel @Inject constructor(
     private val factory: PipelineFactory,
     private val conversations: ConversationRepository,
     private val memory: MemoryRepository,
+    private val toolLogRepository: ToolLogRepository,
     val voiceEngine: VoiceSynthesisEngine,
     private val speechEngine: SpeechTranscriptionEngine,
     private val config: ConfigRepository,
@@ -71,10 +87,23 @@ class VoiceCallViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val phoneAppsGateway: PhoneAppsGateway,
     private val screenAgentController: ScreenAgentController,
+    private val realtimeProvider: RealtimeProvider,
 ) : ViewModel() {
 
     private val _liveAppActionStep = MutableSharedFlow<ToolStep>(extraBufferCapacity = 8)
     val liveAppActionStep: SharedFlow<ToolStep> = _liveAppActionStep.asSharedFlow()
+
+    private val _executeApprovedAction = MutableSharedFlow<ToolStep>(extraBufferCapacity = 8)
+    val executeApprovedAction: SharedFlow<ToolStep> = _executeApprovedAction.asSharedFlow()
+
+    private val _bargeInEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val bargeInEvent: SharedFlow<Unit> = _bargeInEvent.asSharedFlow()
+
+    private val _realtimeAudioChunk = MutableSharedFlow<RealtimeEvent.ResponseAudioChunk>(extraBufferCapacity = 64)
+    val realtimeAudioChunk: SharedFlow<RealtimeEvent.ResponseAudioChunk> = _realtimeAudioChunk.asSharedFlow()
+
+    private val _speakNotice = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val speakNotice: SharedFlow<String> = _speakNotice.asSharedFlow()
 
     private val _state = MutableStateFlow(
         VoiceCallUiState(
@@ -87,6 +116,12 @@ class VoiceCallViewModel @Inject constructor(
 
     private var conversationId: Long = -1L
     private var pipelineJob: Job? = null
+    private var confirmTimeoutJob: Job? = null
+    private var realtimeReplyBuffer = StringBuilder()
+    private var speechStoppedAtMs: Long = 0L
+    private var awaitingFirstChunk: Boolean = false
+    private var hasConnectedRealtimeOnce: Boolean = false
+    private var isRealtimeRequested: Boolean = false
 
     init {
         viewModelScope.launch {
@@ -114,6 +149,255 @@ class VoiceCallViewModel @Inject constructor(
                     )
                 }
             }
+        }
+        viewModelScope.launch {
+            realtimeProvider.events.collect { event ->
+                handleRealtimeEvent(event)
+            }
+        }
+    }
+
+    fun startRealtimeIfSupported() {
+        if (isRealtimeRequested && (_state.value.isRealtimeMode || _state.value.isRealtimeConnecting)) return
+        viewModelScope.launch {
+            val aiConfig = config.ai.value
+            val caps = inspector.capabilities.value
+            val history = if (conversationId >= 0) {
+                runCatching {
+                    conversations.history(conversationId).takeLast(RealtimeAudioFormat.MAX_RECONNECT_CONTEXT_MESSAGES)
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+            val instructions = buildRealtimeInstructions()
+            val session = realtimeProvider.resolveConfig(
+                aiConfig = aiConfig,
+                capabilities = caps,
+                instructions = instructions,
+                history = history,
+            )
+            if (session == null) {
+                isRealtimeRequested = false
+                _state.update {
+                    it.copy(
+                        isRealtimeMode = false,
+                        isRealtimeConnecting = false,
+                        realtimeStatus = "Oddiy (HTTP)",
+                    )
+                }
+                return@launch
+            }
+            isRealtimeRequested = true
+            hasConnectedRealtimeOnce = false
+            realtimeReplyBuffer.clear()
+            _state.update {
+                it.copy(
+                    isRealtimeConnecting = true,
+                    realtimeInputSampleRateHz = RealtimeEndpointResolver.inputSampleRateFor(session.protocol),
+                    realtimeStatus = "Ulanmoqda…",
+                    error = null,
+                )
+            }
+            realtimeProvider.connect(session)
+        }
+    }
+
+    fun sendRealtimeAudio(pcmBytes: ByteArray) {
+        if (!_state.value.isRealtimeMode || pcmBytes.isEmpty()) return
+        viewModelScope.launch {
+            realtimeProvider.sendAudio(pcmBytes)
+        }
+    }
+
+    fun stopRealtime() {
+        isRealtimeRequested = false
+        hasConnectedRealtimeOnce = false
+        awaitingFirstChunk = false
+        speechStoppedAtMs = 0L
+        realtimeReplyBuffer.clear()
+        realtimeProvider.disconnect()
+        _state.update {
+            it.copy(
+                isRealtimeMode = false,
+                isRealtimeConnecting = false,
+            )
+        }
+    }
+
+    private suspend fun buildRealtimeInstructions(): String {
+        val memText = runCatching { memory.snapshot().joinToString("\n") { "- ${it.fact}" } }.getOrDefault("")
+        val langHint = when {
+            _state.value.speechLocaleTag.startsWith("ru") -> "Javoblarni rus tilida qisqa va tabiiy qilib ber."
+            _state.value.speechLocaleTag.startsWith("en") -> "Answer briefly and naturally in English."
+            else -> "Javoblarni o'zbek tilida qisqa va tabiiy (2-4 gap) qilib ber."
+        }
+        return buildString {
+            appendLine("Sen UzAssisten — JARVIS uslubidagi shaxsiy ovozli yordamchisan.")
+            appendLine(langHint)
+            appendLine("XAVFSIZLIK QOIDASI: SMS yuborish, qo'ng'iroq qilish, ma'lumot o'chirish, to'lov yoki sozlamalarni o'zgartirish kabi xavfli amallarni hech qachon tasdiqsiz bajarma. Har doim 'Yuboraymi, janob?' yoki 'Qo'ng'iroq qilaymi, janob?' deb so'ra va faqat foydalanuvchi aniq 'ha' desa bajar.")
+            if (memText.isNotBlank()) {
+                appendLine("Xotira:")
+                appendLine(memText)
+            }
+        }.trim()
+    }
+
+    private fun handleRealtimeEvent(event: RealtimeEvent) {
+        when (event) {
+            is RealtimeEvent.Connected -> {
+                val isReconnect = hasConnectedRealtimeOnce
+                hasConnectedRealtimeOnce = true
+                _state.update {
+                    it.copy(
+                        isRealtimeMode = true,
+                        isRealtimeConnecting = false,
+                        realtimeStatus = "Realtime",
+                        error = null,
+                    )
+                }
+                if (isReconnect && conversationId >= 0) {
+                    viewModelScope.launch {
+                        val recent = runCatching {
+                            conversations.history(conversationId)
+                                .takeLast(RealtimeAudioFormat.MAX_RECONNECT_CONTEXT_MESSAGES)
+                        }.getOrDefault(emptyList())
+                        if (recent.isNotEmpty()) {
+                            realtimeProvider.sendContext(recent)
+                        }
+                    }
+                }
+            }
+            RealtimeEvent.SpeechStarted -> {
+                awaitingFirstChunk = false
+                speechStoppedAtMs = 0L
+                realtimeReplyBuffer.clear()
+                _bargeInEvent.tryEmit(Unit)
+                viewModelScope.launch { realtimeProvider.cancelResponse() }
+                _state.update { it.copy(phase = VoicePhase.LISTENING) }
+            }
+            RealtimeEvent.SpeechStopped -> {
+                speechStoppedAtMs = System.currentTimeMillis()
+                awaitingFirstChunk = true
+                _state.update { it.copy(phase = VoicePhase.THINKING) }
+            }
+            is RealtimeEvent.PartialTranscript -> {
+                _state.update { cur ->
+                    val next = if (cur.phase == VoicePhase.LISTENING) {
+                        (cur.userTranscript + event.text).takeLast(300)
+                    } else {
+                        event.text
+                    }
+                    cur.copy(userTranscript = next, error = null)
+                }
+            }
+            is RealtimeEvent.FinalTranscript -> {
+                val transcript = event.text.trim()
+                if (transcript.isEmpty()) return
+                val pending = _state.value.pendingDangerousAction
+                if (pending != null) {
+                    if (DangerousActionPolicy.isExplicitApproval(transcript)) {
+                        confirmDangerousAction(pending)
+                        val reply = "Bajarilmoqda."
+                        _state.update {
+                            it.copy(userTranscript = transcript, assistantReply = reply, phase = VoicePhase.SPEAKING)
+                        }
+                        _speakNotice.tryEmit(reply)
+                    } else {
+                        dismissDangerousAction(pending)
+                        val reply = "Amal bekor qilindi."
+                        _state.update {
+                            it.copy(userTranscript = transcript, assistantReply = reply, phase = VoicePhase.SPEAKING)
+                        }
+                        _speakNotice.tryEmit(reply)
+                    }
+                    return
+                }
+                _state.update { it.copy(userTranscript = transcript, error = null) }
+                viewModelScope.launch {
+                    runCatching {
+                        if (conversationId < 0) {
+                            conversationId = conversations.create("Realtime ovoz: ${transcript.take(26)}")
+                        }
+                        conversations.addMessage(
+                            conversationId,
+                            ChatMessage(role = Role.USER, content = transcript),
+                        )
+                    }
+                }
+            }
+            is RealtimeEvent.ResponseAudioChunk -> {
+                recordFirstChunkLatencyIfNeeded()
+                _realtimeAudioChunk.tryEmit(event)
+                _state.update { it.copy(phase = VoicePhase.SPEAKING) }
+            }
+            is RealtimeEvent.ResponseText -> {
+                recordFirstChunkLatencyIfNeeded()
+                if (event.isFinal) {
+                    val finalReply = event.text.ifBlank { realtimeReplyBuffer.toString() }.trim()
+                    realtimeReplyBuffer.clear()
+                    if (finalReply.isNotEmpty()) {
+                        _state.update { it.copy(assistantReply = finalReply) }
+                        viewModelScope.launch {
+                            runCatching {
+                                if (conversationId >= 0) {
+                                    conversations.addMessage(
+                                        conversationId,
+                                        ChatMessage(role = Role.ASSISTANT, content = finalReply),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    realtimeReplyBuffer.append(event.text)
+                    _state.update { it.copy(assistantReply = realtimeReplyBuffer.toString()) }
+                }
+            }
+            is RealtimeEvent.Reconnecting -> {
+                _state.update {
+                    it.copy(
+                        isRealtimeConnecting = true,
+                        isRealtimeMode = false,
+                        realtimeStatus = "Qayta ulanilmoqda (${event.attempt}/${event.maxAttempts})…",
+                    )
+                }
+            }
+            is RealtimeEvent.FallbackToHttp -> {
+                isRealtimeRequested = false
+                hasConnectedRealtimeOnce = false
+                awaitingFirstChunk = false
+                _bargeInEvent.tryEmit(Unit)
+                _state.update {
+                    it.copy(
+                        isRealtimeMode = false,
+                        isRealtimeConnecting = false,
+                        realtimeStatus = "Oddiy (HTTP)",
+                        phase = VoicePhase.IDLE,
+                        error = event.reason,
+                    )
+                }
+            }
+            is RealtimeEvent.Error -> {
+                _state.update { it.copy(error = event.message) }
+            }
+            RealtimeEvent.Disconnected -> {
+                awaitingFirstChunk = false
+                _state.update {
+                    it.copy(
+                        isRealtimeMode = false,
+                        isRealtimeConnecting = false,
+                        phase = if (it.phase == VoicePhase.SPEAKING || it.phase == VoicePhase.THINKING) VoicePhase.IDLE else it.phase,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun recordFirstChunkLatencyIfNeeded() {
+        if (awaitingFirstChunk && speechStoppedAtMs > 0L) {
+            awaitingFirstChunk = false
+            val latencyMs = (System.currentTimeMillis() - speechStoppedAtMs).coerceAtLeast(0L)
+            _state.update { it.copy(firstChunkLatencyMs = latencyMs) }
         }
     }
 
@@ -182,6 +466,21 @@ class VoiceCallViewModel @Inject constructor(
         val question = text.trim()
         if (question.isEmpty()) {
             _state.update { it.copy(phase = VoicePhase.IDLE) }
+            return
+        }
+        val pending = _state.value.pendingDangerousAction
+        if (pending != null) {
+            if (DangerousActionPolicy.isExplicitApproval(question)) {
+                confirmDangerousAction(pending)
+                val reply = "Bajarilmoqda."
+                _state.update { it.copy(userTranscript = question, assistantReply = reply, phase = VoicePhase.SPEAKING) }
+                onSpeakReply(reply)
+            } else {
+                dismissDangerousAction(pending)
+                val reply = "Amal bekor qilindi."
+                _state.update { it.copy(userTranscript = question, assistantReply = reply, phase = VoicePhase.SPEAKING) }
+                onSpeakReply(reply)
+            }
             return
         }
         pipelineJob?.cancel()
@@ -270,6 +569,13 @@ class VoiceCallViewModel @Inject constructor(
                             _state.update { it.copy(lastTools = tools.toList()) }
                             if (event.step.actionType in LIVE_APP_ACTION_TYPES) {
                                 _liveAppActionStep.tryEmit(event.step)
+                            } else {
+                                val logStatus = if (event.step.actionType == BlockedAppsPolicy.ACTION_TYPE_BLOCKED) {
+                                    "BLOCKED"
+                                } else {
+                                    "EXECUTED"
+                                }
+                                logToolAction(event.step, logStatus)
                             }
                         }
                         is PipelineEvent.Token -> {
@@ -299,8 +605,63 @@ class VoiceCallViewModel @Inject constructor(
     }
 
     fun stopGeneration() {
+        SharedAgentLoop.guard.stop()
         pipelineJob?.cancel()
+        if (_state.value.isRealtimeMode) {
+            _bargeInEvent.tryEmit(Unit)
+            viewModelScope.launch { realtimeProvider.cancelResponse() }
+        }
         _state.update { it.copy(phase = VoicePhase.IDLE) }
+    }
+
+    override fun onCleared() {
+        realtimeProvider.disconnect()
+        super.onCleared()
+    }
+
+    fun requestPhoneAction(step: ToolStep) {
+        if (DangerousActionPolicy.isDangerous(step)) {
+            confirmTimeoutJob?.cancel()
+            _state.update { it.copy(pendingDangerousAction = step) }
+            confirmTimeoutJob = viewModelScope.launch {
+                delay(DangerousActionPolicy.CONFIRM_TIMEOUT_MS)
+                if (_state.value.pendingDangerousAction == step) {
+                    dismissDangerousAction(step)
+                }
+            }
+        } else {
+            logToolAction(step, "EXECUTED")
+            _executeApprovedAction.tryEmit(step)
+        }
+    }
+
+    fun confirmDangerousAction(step: ToolStep) {
+        confirmTimeoutJob?.cancel()
+        confirmTimeoutJob = null
+        _state.update { it.copy(pendingDangerousAction = null) }
+        logToolAction(step, "EXECUTED")
+        _executeApprovedAction.tryEmit(step)
+    }
+
+    fun dismissDangerousAction(step: ToolStep) {
+        confirmTimeoutJob?.cancel()
+        confirmTimeoutJob = null
+        _state.update { it.copy(pendingDangerousAction = null) }
+        logToolAction(step, "CANCELLED")
+    }
+
+    private fun logToolAction(step: ToolStep, status: String) {
+        viewModelScope.launch {
+            runCatching {
+                toolLogRepository.log(
+                    toolName = step.toolName,
+                    actionType = step.actionType,
+                    payload = DangerousActionPolicy.redactPayloadForLog(step.actionPayload),
+                    summary = DangerousActionPolicy.redactSummaryForLog(step.inputSummary),
+                    status = status,
+                )
+            }
+        }
     }
 
     companion object {
@@ -312,6 +673,8 @@ class VoiceCallViewModel @Inject constructor(
             "OPEN_URL",
             "COMPOSE_EMAIL",
             "SHARE_TEXT",
+            "SMS",
+            "CALL",
         )
     }
 }
