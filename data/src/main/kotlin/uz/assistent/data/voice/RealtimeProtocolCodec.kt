@@ -134,6 +134,33 @@ object RealtimeProtocolCodec {
         }.toString()
     }
 
+    fun encodeImageFrame(protocol: RealtimeProtocol, base64Jpeg: String): String = when (protocol) {
+        RealtimeProtocol.OPENAI_REALTIME -> buildJsonObject {
+            put("type", "conversation.item.create")
+            putJsonObject("item") {
+                put("type", "message")
+                put("role", "user")
+                putJsonArray("content") {
+                    addJsonObject {
+                        put("type", "input_image")
+                        put("image_url", "data:image/jpeg;base64,$base64Jpeg")
+                    }
+                }
+            }
+        }.toString()
+
+        RealtimeProtocol.GEMINI_LIVE -> buildJsonObject {
+            putJsonObject("realtimeInput") {
+                putJsonArray("mediaChunks") {
+                    addJsonObject {
+                        put("mimeType", "image/jpeg")
+                        put("data", base64Jpeg)
+                    }
+                }
+            }
+        }.toString()
+    }
+
     fun encodeCancelResponse(protocol: RealtimeProtocol): String? = when (protocol) {
         RealtimeProtocol.OPENAI_REALTIME -> buildJsonObject {
             put("type", "response.cancel")

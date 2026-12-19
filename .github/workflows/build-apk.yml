@@ -74,6 +74,13 @@ jobs:
             fi
           done < <(find app core data domain feature-* -path "*/src/*" \( -name "*.kt" -o -name "*.xml" \) -print0)
 
+      - name: Run Unit Tests
+        run: |
+          ./gradlew :domain:test :data:testDebugUnitTest :feature-chat:testDebugUnitTest :feature-settings:testDebugUnitTest \
+            --no-daemon \
+            --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx3072m -Dfile.encoding=UTF-8"
+
       - name: Assemble Debug APK
         run: |
           ./gradlew :app:assembleDebug \

@@ -20,9 +20,35 @@ object BlockedAppsPolicy {
     val GUARDED_TOOL_NAMES: Set<String> = setOf(
         "open_app",
         "run_app_action",
+        "open_url",
+        "fetch_url",
         "screen_navigate",
         "screen_tap",
         "screen_type",
+    )
+
+    val BLOCKED_PAYMENT_DOMAINS: Set<String> = setOf(
+        "click.uz",
+        "payme.uz",
+        "paycom.uz",
+        "uzumbank.uz",
+        "apelsin.uz",
+        "paynet.uz",
+        "uzcard.uz",
+        "humocard.uz",
+        "anorbank.uz",
+        "kapitalbank.uz",
+        "tbcbank.uz",
+        "hamkorbank.uz",
+        "ipotekabank.uz",
+        "agrobank.uz",
+        "xazna.uz",
+        "sqb.uz",
+        "asakabank.uz",
+        "zoomrad.uz",
+        "nbu.uz",
+        "ipakyulibank.uz",
+        "tengebank.uz",
     )
 
     val DEFAULT_BLOCKED_APPS: List<BlockedAppEntry> = listOf(
@@ -110,6 +136,22 @@ object BlockedAppsPolicy {
         }
     }
 
+    fun isBlockedPaymentUrl(rawUrl: String): Boolean {
+        val trimmed = rawUrl.trim().lowercase()
+        if (trimmed.isEmpty()) return false
+        val withoutScheme = trimmed
+            .substringAfter("://", trimmed)
+            .substringBefore('/')
+            .substringBefore('?')
+            .substringBefore('#')
+            .substringBefore(':')
+            .removePrefix("www.")
+        if (withoutScheme.isEmpty()) return false
+        return BLOCKED_PAYMENT_DOMAINS.any { domain ->
+            withoutScheme == domain || withoutScheme.endsWith(".$domain")
+        }
+    }
+
     private fun matchesToken(text: String, token: String): Boolean {
         if (token.isBlank()) return false
         return if (token.length <= 4 && token.all { it.isLetterOrDigit() }) {
@@ -159,12 +201,18 @@ class BlockedAppGuardedTool(
     private suspend fun findBlockedTarget(args: Map<String, String>): String? = when (delegate.name) {
         "open_app", "run_app_action" -> {
             val query = (args["app"] ?: args["name"] ?: args.values.firstOrNull().orEmpty()).trim()
+            val urlHint = (args["target"] ?: args["text"] ?: "").trim()
             val resolvedPkg = if (query.isNotBlank()) resolvePackage(query) else null
-            if (BlockedAppsPolicy.isBlockedAppQuery(query, resolvedPkg, blockedPackages)) {
-                resolvedPkg?.takeIf { it.isNotBlank() } ?: query
-            } else {
-                null
+            when {
+                BlockedAppsPolicy.isBlockedAppQuery(query, resolvedPkg, blockedPackages) ->
+                    resolvedPkg?.takeIf { it.isNotBlank() } ?: query
+                BlockedAppsPolicy.isBlockedPaymentUrl(urlHint) -> urlHint
+                else -> null
             }
+        }
+        "open_url", "fetch_url" -> {
+            val url = (args["url"] ?: args.values.firstOrNull().orEmpty()).trim()
+            if (BlockedAppsPolicy.isBlockedPaymentUrl(url)) url else null
         }
         "screen_navigate", "screen_type" -> {
             val activePkg = activePackageProvider().orEmpty().trim()

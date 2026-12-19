@@ -213,6 +213,16 @@ class VoiceCallViewModel @Inject constructor(
         }
     }
 
+    fun sendRealtimeImageFrame(base64Jpeg: String) {
+        val current = _state.value
+        if (!current.isRealtimeMode || !current.isCameraEnabled || current.isBudgetExceeded || base64Jpeg.isBlank()) {
+            return
+        }
+        viewModelScope.launch {
+            realtimeProvider.sendImageFrame(base64Jpeg)
+        }
+    }
+
     fun stopRealtime() {
         isRealtimeRequested = false
         hasConnectedRealtimeOnce = false

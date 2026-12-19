@@ -163,7 +163,7 @@ fun VoiceCallScreen(
     val frameHolder = remember { LiveFrameHolder() }
     val speechPlayer = remember { HybridSpeechPlayer(context, scope, viewModel.voiceEngine) }
     val audioRecorder = remember { VoiceAudioRecorder(context) }
-    val pcmEngine = remember { RealtimePcmAudioEngine() }
+    val pcmEngine = remember(context) { RealtimePcmAudioEngine(context.applicationContext) }
     val recognizer = remember {
         if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
     }
@@ -216,6 +216,21 @@ fun VoiceCallScreen(
             if (state.isRealtimeMode && !hasMicPermission) {
                 viewModel.setError(context.getString(CoreR.string.voice_perm_needed))
             }
+        }
+    }
+
+    LaunchedEffect(state.isRealtimeMode, state.isCameraEnabled, hasCameraPermission, state.isBudgetExceeded) {
+        if (!state.isRealtimeMode || !state.isCameraEnabled || !hasCameraPermission || state.isBudgetExceeded) {
+            return@LaunchedEffect
+        }
+        var lastSentB64: String? = null
+        while (isActive) {
+            val b64 = frameHolder.latestJpegBase64
+            if (!b64.isNullOrBlank() && b64 != lastSentB64) {
+                viewModel.sendRealtimeImageFrame(b64)
+                lastSentB64 = b64
+            }
+            delay(2_000L)
         }
     }
 

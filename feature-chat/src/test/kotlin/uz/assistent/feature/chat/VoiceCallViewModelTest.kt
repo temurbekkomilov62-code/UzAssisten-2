@@ -287,6 +287,33 @@ class VoiceCallViewModelTest {
         job.cancel()
     }
 
+    @Test
+    fun sendRealtimeImageFrame_onlyStreamsWhenRealtimeAndCameraEnabled() = runTest(testDispatcher) {
+        val fakeRealtime = FakeRealtimeProvider()
+        val vm = createViewModel(realtimeProvider = fakeRealtime)
+
+        // Not connected & camera disabled -> ignored
+        vm.sendRealtimeImageFrame("frame0")
+        assertTrue(fakeRealtime.imageFrames.isEmpty())
+
+        // Connected, camera disabled -> ignored
+        vm.startRealtimeIfSupported()
+        fakeRealtime.emit(RealtimeEvent.Connected(latencyMs = 50L))
+        vm.sendRealtimeImageFrame("frame1")
+        assertTrue(fakeRealtime.imageFrames.isEmpty())
+
+        // Camera enabled -> streamed
+        vm.setCameraEnabled(true)
+        vm.sendRealtimeImageFrame("frame2")
+        assertEquals(listOf("frame2"), fakeRealtime.imageFrames)
+
+        // Blank ignored, camera off stops streaming
+        vm.sendRealtimeImageFrame("   ")
+        vm.setCameraEnabled(false)
+        vm.sendRealtimeImageFrame("frame3")
+        assertEquals(listOf("frame2"), fakeRealtime.imageFrames)
+    }
+
     private fun createViewModel(
         realtimeProvider: FakeRealtimeProvider = FakeRealtimeProvider(),
         realtimeToolExecutor: FakeRealtimeToolExecutor = FakeRealtimeToolExecutor(),
@@ -331,6 +358,7 @@ class VoiceCallViewModelTest {
         var lastConnectedConfig: RealtimeSessionConfig? = null
         var cancelCount: Int = 0
         val toolResults = mutableListOf<Triple<String, String, String>>()
+        val imageFrames = mutableListOf<String>()
 
         suspend fun emit(event: RealtimeEvent) {
             _events.emit(event)
@@ -350,6 +378,9 @@ class VoiceCallViewModelTest {
         }
 
         override suspend fun sendAudio(pcmBytes: ByteArray) = Unit
+        override suspend fun sendImageFrame(base64Jpeg: String) {
+            imageFrames += base64Jpeg
+        }
         override suspend fun sendText(text: String) = Unit
         override suspend fun sendContext(messages: List<ChatMessage>) = Unit
 

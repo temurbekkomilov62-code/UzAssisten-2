@@ -107,6 +107,7 @@ interface RealtimeProvider {
 
     suspend fun connect(sessionConfig: RealtimeSessionConfig)
     suspend fun sendAudio(pcmBytes: ByteArray)
+    suspend fun sendImageFrame(base64Jpeg: String) {}
     suspend fun sendText(text: String)
     suspend fun sendContext(messages: List<ChatMessage>)
     suspend fun sendToolResult(callId: String, toolName: String, outputText: String) {}

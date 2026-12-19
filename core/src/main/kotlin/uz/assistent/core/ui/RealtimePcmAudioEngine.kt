@@ -1,13 +1,18 @@
 package uz.assistent.core.ui
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
+import android.os.Build
 import android.util.Log
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicBoolean
@@ -23,7 +28,9 @@ import uz.assistent.domain.ai.RealtimeAudioFormat
  * - Audio baytlari logga yozilmaydi.
  * - Barge-in paytida [stopPlaybackImmediate] chiqishni darhol (< 300 ms) to'xtatadi.
  */
-class RealtimePcmAudioEngine {
+class RealtimePcmAudioEngine(
+    context: Context? = null,
+) {
 
     private data class PlaybackChunk(
         val bytes: ByteArray,
@@ -46,6 +53,13 @@ class RealtimePcmAudioEngine {
     @Volatile private var audioTrack: AudioTrack? = null
     @Volatile private var trackSampleRateHz: Int = 0
     private val trackLock = Any()
+    private val audioManager: AudioManager? =
+        context?.applicationContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val routingLock = Any()
+    private var routingActive = false
+    private var previousAudioMode: Int? = null
+    private var focusRequest: AudioFocusRequest? = null
+    private var scoStarted = false
 
     val isRecording: Boolean
         get() = recording.get()
@@ -70,6 +84,8 @@ class RealtimePcmAudioEngine {
         val chunkBytes = (sampleRateHz * RealtimeAudioFormat.BYTES_PER_SAMPLE * RealtimeAudioFormat.CHUNK_DURATION_MS) / 1000
         val bufferSize = maxOf(minBuf * 2, chunkBytes * 2)
 
+        acquireCallAudioRouting()
+
         val recorder = try {
             AudioRecord(
                 MediaRecorder.AudioSource.VOICE_COMMUNICATION,
@@ -79,9 +95,11 @@ class RealtimePcmAudioEngine {
                 bufferSize,
             )
         } catch (e: SecurityException) {
+            releaseCallAudioRouting()
             onError("Mikrofon ruxsati berilmagan.")
             return false
         } catch (e: Exception) {
+            releaseCallAudioRouting()
             Log.w(TAG, "AudioRecord init failed: ${e.javaClass.simpleName}")
             onError("Mikrofonni ishga tushirib bo'lmadi.")
             return false
@@ -89,6 +107,7 @@ class RealtimePcmAudioEngine {
 
         if (recorder.state != AudioRecord.STATE_INITIALIZED) {
             runCatching { recorder.release() }
+            releaseCallAudioRouting()
             onError("Mikrofon tayyor emas.")
             return false
         }
@@ -122,6 +141,7 @@ class RealtimePcmAudioEngine {
             Log.w(TAG, "AudioRecord start failed: ${e.javaClass.simpleName}")
             releaseAudioEffects()
             runCatching { recorder.release() }
+            releaseCallAudioRouting()
             audioRecord = null
             recording.set(false)
             onError("Mikrofonni ishga tushirib bo'lmadi.")
@@ -139,6 +159,93 @@ class RealtimePcmAudioEngine {
         runCatching { t?.join(250L) }
         releaseAudioEffects()
         runCatching { rec?.release() }
+        releaseCallAudioRouting()
+    }
+
+    private fun acquireCallAudioRouting() {
+        val am = audioManager ?: return
+        synchronized(routingLock) {
+            if (routingActive) return
+            routingActive = true
+            previousAudioMode = runCatching { am.mode }.getOrNull()
+            runCatching { am.mode = AudioManager.MODE_IN_COMMUNICATION }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build(),
+                    )
+                    .setAcceptsDelayedFocusGain(false)
+                    .setWillPauseWhenDucked(false)
+                    .build()
+                focusRequest = req
+                runCatching { am.requestAudioFocus(req) }
+            } else {
+                @Suppress("DEPRECATION")
+                runCatching {
+                    am.requestAudioFocus(
+                        null,
+                        AudioManager.STREAM_VOICE_CALL,
+                        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE,
+                    )
+                }
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                runCatching {
+                    val devices = am.availableCommunicationDevices
+                    val preferred = devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLE_HEADSET }
+                        ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+                        ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET }
+                        ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_USB_HEADSET }
+                    if (preferred != null) {
+                        am.setCommunicationDevice(preferred)
+                    }
+                }
+            } else {
+                runCatching {
+                    @Suppress("DEPRECATION")
+                    if (am.isBluetoothScoAvailableOffCall && !am.isBluetoothScoOn) {
+                        am.startBluetoothSco()
+                        am.isBluetoothScoOn = true
+                        scoStarted = true
+                    }
+                }
+            }
+        }
+    }
+
+    private fun releaseCallAudioRouting() {
+        val am = audioManager ?: return
+        synchronized(routingLock) {
+            if (!routingActive) return
+            routingActive = false
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                runCatching { am.clearCommunicationDevice() }
+            } else if (scoStarted) {
+                @Suppress("DEPRECATION")
+                runCatching {
+                    am.isBluetoothScoOn = false
+                    am.stopBluetoothSco()
+                }
+                scoStarted = false
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                focusRequest?.let { req -> runCatching { am.abandonAudioFocusRequest(req) } }
+                focusRequest = null
+            } else {
+                @Suppress("DEPRECATION")
+                runCatching { am.abandonAudioFocus(null) }
+            }
+
+            previousAudioMode?.let { prev -> runCatching { am.mode = prev } }
+            previousAudioMode = null
+        }
     }
 
     private fun attachAudioEffects(audioSessionId: Int) {

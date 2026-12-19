@@ -159,4 +159,49 @@ class BlockedAppsPolicyTest {
         assertEquals(BlockedAppsPolicy.ACTION_TYPE_BLOCKED, res.actionType)
         assertEquals(0, fake.executedCount)
     }
+
+    @Test
+    fun `payment domains and subdomains are detected by isBlockedPaymentUrl`() {
+        assertTrue(BlockedAppsPolicy.isBlockedPaymentUrl("https://click.uz/pay"))
+        assertTrue(BlockedAppsPolicy.isBlockedPaymentUrl("https://my.payme.uz/checkout?id=1"))
+        assertTrue(BlockedAppsPolicy.isBlockedPaymentUrl("http://www.uzumbank.uz"))
+        assertTrue(BlockedAppsPolicy.isBlockedPaymentUrl("humocard.uz:443/transfer"))
+        assertFalse(BlockedAppsPolicy.isBlockedPaymentUrl("https://example.com/news"))
+        assertFalse(BlockedAppsPolicy.isBlockedPaymentUrl("https://notpayme.uz"))
+        assertFalse(BlockedAppsPolicy.isBlockedPaymentUrl(""))
+    }
+
+    @Test
+    fun `open_url and fetch_url guard blocks banking payment URLs and allows normal URLs`() = runTest {
+        for (toolName in listOf("open_url", "fetch_url")) {
+            val fake = FakeTool(toolName)
+            val guarded = fake.guardBlockedApps(
+                blockedPackages = BlockedAppsPolicy.DEFAULT_BLOCKED_PACKAGES,
+                resolvePackage = { null },
+                activePackageProvider = { null },
+            )
+            val blockedRes = guarded.execute(mapOf("url" to "https://checkout.payme.uz/123"))
+            assertEquals("Expected block for $toolName", BlockedAppsPolicy.BLOCKED_MESSAGE_UZ, blockedRes.output)
+            assertEquals(BlockedAppsPolicy.ACTION_TYPE_BLOCKED, blockedRes.actionType)
+            assertEquals(0, fake.executedCount)
+
+            val okRes = guarded.execute(mapOf("url" to "https://wikipedia.org/wiki/Tashkent"))
+            assertEquals("OK:$toolName", okRes.output)
+            assertEquals(1, fake.executedCount)
+        }
+    }
+
+    @Test
+    fun `run_app_action blocks browser target pointing to banking domain`() = runTest {
+        val fake = FakeTool("run_app_action")
+        val guarded = fake.guardBlockedApps(
+            blockedPackages = BlockedAppsPolicy.DEFAULT_BLOCKED_PACKAGES,
+            resolvePackage = { "com.android.chrome" },
+            activePackageProvider = { null },
+        )
+        val res = guarded.execute(mapOf("app" to "Chrome", "action" to "open", "target" to "https://click.uz"))
+        assertEquals(BlockedAppsPolicy.BLOCKED_MESSAGE_UZ, res.output)
+        assertEquals(BlockedAppsPolicy.ACTION_TYPE_BLOCKED, res.actionType)
+        assertEquals(0, fake.executedCount)
+    }
 }

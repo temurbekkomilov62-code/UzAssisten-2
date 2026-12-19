@@ -325,4 +325,19 @@ class RealtimeProtocolCodecTest {
         assertFalse(DangerousActionPolicy.isExplicitApproval("balki"))
         assertFalse(DangerousActionPolicy.isExplicitApproval(""))
     }
+
+    @Test
+    fun imageFrameEncoding_matchesOpenAiAndGeminiLiveSchemas() {
+        val sampleJpeg = "/9j/4AAQSkZJRg=="
+        val openAiFrame = RealtimeProtocolCodec.encodeImageFrame(RealtimeProtocol.OPENAI_REALTIME, sampleJpeg)
+        assertTrue(openAiFrame.contains("\"conversation.item.create\""))
+        assertTrue(openAiFrame.contains("\"input_image\""))
+        assertTrue(openAiFrame.contains("data:image/jpeg;base64,$sampleJpeg"))
+
+        val geminiFrame = RealtimeProtocolCodec.encodeImageFrame(RealtimeProtocol.GEMINI_LIVE, sampleJpeg)
+        assertTrue(geminiFrame.contains("\"realtimeInput\""))
+        assertTrue(geminiFrame.contains("\"mediaChunks\""))
+        assertTrue(geminiFrame.contains("\"image/jpeg\""))
+        assertTrue(geminiFrame.contains(sampleJpeg))
+    }
 }

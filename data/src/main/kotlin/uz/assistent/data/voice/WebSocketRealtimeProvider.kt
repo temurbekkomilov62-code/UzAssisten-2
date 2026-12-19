@@ -220,6 +220,14 @@ class WebSocketRealtimeProvider @Inject constructor(
         ws.send(RealtimeProtocolCodec.encodeAudioAppend(protocol, b64))
     }
 
+    override suspend fun sendImageFrame(base64Jpeg: String) {
+        val ws = webSocket ?: return
+        val protocol = _activeProtocol.value ?: return
+        val clean = base64Jpeg.trim()
+        if (clean.isEmpty()) return
+        ws.send(RealtimeProtocolCodec.encodeImageFrame(protocol, clean))
+    }
+
     override suspend fun sendText(text: String) {
         val ws = webSocket ?: return
         val protocol = _activeProtocol.value ?: return
