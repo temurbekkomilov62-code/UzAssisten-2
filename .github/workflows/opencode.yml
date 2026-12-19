@@ -34,6 +34,10 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
+          if [ -z "$HF_TOKEN" ]; then
+            echo "HF_TOKEN topilmadi, kod tahlili o'tkazib yuborildi."
+            exit 0
+          fi
           CHANGED_FILES=$(git diff --name-only HEAD~1 HEAD -- '*.kt' '*.kts' || true)
           if [ -z "$CHANGED_FILES" ]; then
             echo "Yangi o'zgargan Kotlin (.kt) fayllar topilmadi."
@@ -41,4 +45,4 @@ jobs:
           fi
           echo "Tekshirilayotgan Kotlin fayllar:"
           echo "$CHANGED_FILES"
-          opencode run "Quyidagi Kotlin fayllardagi xatolarni, null-safety muammolarini va yaxshilash mumkin bo'lgan joylarni o'zbek tilida qisqa va aniq tahlil qilib ber: $CHANGED_FILES"
+          opencode run "Quyidagi Kotlin fayllardagi xatolarni, null-safety muammolarini va yaxshilash mumkin bo'lgan joylarni o'zbek tilida qisqa va aniq tahlil qilib ber: $CHANGED_FILES" || true
