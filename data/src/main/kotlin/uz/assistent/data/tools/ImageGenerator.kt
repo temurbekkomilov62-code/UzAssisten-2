@@ -202,7 +202,31 @@ class ImageGenerator private constructor(
     private fun decodeBase64(b64: String): ByteArray = try {
         Base64.decode(b64, Base64.DEFAULT)
     } catch (_: RuntimeException) {
-        java.util.Base64.getDecoder().decode(b64)
+        decodeBase64Fallback(b64)
+    }
+
+    private fun decodeBase64Fallback(input: String): ByteArray {
+        val clean = input.filter { !it.isWhitespace() && it != '=' }
+        val out = java.io.ByteArrayOutputStream((clean.length * 3) / 4)
+        var buffer = 0
+        var bits = 0
+        for (ch in clean) {
+            val v = when (ch) {
+                in 'A'..'Z' -> ch - 'A'
+                in 'a'..'z' -> ch - 'a' + 26
+                in '0'..'9' -> ch - '0' + 52
+                '+', '-' -> 62
+                '/', '_' -> 63
+                else -> continue
+            }
+            buffer = (buffer shl 6) or v
+            bits += 6
+            if (bits >= 8) {
+                bits -= 8
+                out.write((buffer shr bits) and 0xFF)
+            }
+        }
+        return out.toByteArray()
     }
 
     private fun saveImageBytes(bytes: ByteArray): File {

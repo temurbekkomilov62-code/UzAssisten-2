@@ -533,7 +533,11 @@ private class OpenAppTool(
             )
         }
         val pm = context.packageManager
-        val pkgName = when {
+        val installedApps = runCatching { phoneAppsGateway.listInstalledApps() }.getOrDefault(emptyList())
+        val matchedApp = installedApps.firstOrNull {
+            it.label.lowercase().contains(query) || it.packageName.lowercase().contains(query)
+        }
+        val pkgName = matchedApp?.packageName ?: when {
             query.contains("instagram") -> "com.instagram.android"
             query.contains("telegram") -> "org.telegram.messenger"
             query.contains("whatsapp") -> "com.whatsapp"
@@ -543,9 +547,9 @@ private class OpenAppTool(
             query.contains("settings") -> "com.android.settings"
             else -> ""
         }
-        if (pkgName.isNotBlank() && pm.getLaunchIntentForPackage(pkgName) != null) {
+        if (pkgName.isNotBlank()) {
             return ToolResult(
-                output = "Ilova ochilmoqda: $pkgName",
+                output = "Ilova ochilmoqda: ${matchedApp?.label ?: raw} ($pkgName)",
                 displayInput = raw,
                 displayOutput = pkgName,
                 actionType = "OPEN_APP",

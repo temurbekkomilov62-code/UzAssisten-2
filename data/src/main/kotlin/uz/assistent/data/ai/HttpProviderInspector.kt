@@ -139,6 +139,9 @@ class HttpProviderInspector @Inject constructor(
             if (k.isEmpty()) return null
             return when {
                 k.startsWith("sk-apx-") -> DetectedProvider("APInex", "https://api.apinex.bond/v1", "free/deepseek-v4-flash")
+                k.startsWith("sk-inc-") -> DetectedProvider("Inception Labs", "https://api.inceptionlabs.ai/v1", "deepseek-v3")
+                k.startsWith("sk-atr-") -> DetectedProvider("Atria", "https://api.atria.ai/v1", "deepseek-v3")
+                k.startsWith("sk-dal-") -> DetectedProvider("DAL", "https://api.dal.ai/v1", "deepseek-v3")
                 k.startsWith("sk-or-") -> DetectedProvider("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini")
                 k.startsWith("AIza") -> DetectedProvider("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash")
                 k.startsWith("gsk_") -> DetectedProvider("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile")
@@ -155,6 +158,9 @@ class HttpProviderInspector @Inject constructor(
             val lower = baseUrl.lowercase()
             return when {
                 lower.contains("apinex.") -> "APInex"
+                lower.contains("inceptionlabs.") -> "Inception Labs"
+                lower.contains("atria.") -> "Atria"
+                lower.contains("dal.ai") -> "DAL"
                 lower.contains("openrouter.ai") -> "OpenRouter"
                 lower.contains("generativelanguage.googleapis.com") -> "Google Gemini"
                 lower.contains("api.groq.com") -> "Groq"

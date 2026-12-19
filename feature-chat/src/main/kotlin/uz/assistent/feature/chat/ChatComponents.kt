@@ -65,9 +65,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -642,8 +642,9 @@ internal fun ToolStepsSection(
                         PhoneAppActionExecutor.parsePayload(step.actionPayload)
                     }
                     val appPkg = payload?.packageName.orEmpty()
-                    val iconBmp by produceState<Bitmap?>(initialValue = null, appPkg) {
-                        value = if (appPkg.isNotBlank()) {
+                    var iconBmp by remember(appPkg) { mutableStateOf<Bitmap?>(null) }
+                    LaunchedEffect(appPkg) {
+                        iconBmp = if (appPkg.isNotBlank()) {
                             withContext(Dispatchers.IO) { PhoneAppActionExecutor.loadAppIcon(context, appPkg) }
                         } else {
                             null

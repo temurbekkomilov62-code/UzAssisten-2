@@ -97,7 +97,10 @@ import uz.assistent.domain.model.VoiceConfig
 private data class AiPreset(val label: String, val baseUrl: String, val model: String)
 
 private val QuickPresets = listOf(
-    AiPreset("APInex", "https://api.apinex.bond/v1", "free/deepseek-v4-flash"),
+    AiPreset("APInex (100M token)", "https://api.apinex.bond/v1", "free/deepseek-v4-flash"),
+    AiPreset("Inception Labs (100M token)", "https://api.inceptionlabs.ai/v1", "deepseek-v3"),
+    AiPreset("Atria (100M token)", "https://api.atria.ai/v1", "deepseek-v3"),
+    AiPreset("DAL (100M token)", "https://api.dal.ai/v1", "deepseek-v3"),
     AiPreset("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
     AiPreset("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
     AiPreset("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),

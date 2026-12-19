@@ -317,8 +317,22 @@ object PhoneAppActionExecutor {
 
     private fun launchPackage(context: Context, packageName: String): Boolean {
         if (packageName.isBlank()) return false
-        val launch = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false
-        return tryStart(context, launch)
+        val pm = context.packageManager
+        val direct = pm.getLaunchIntentForPackage(packageName)
+        if (direct != null && tryStart(context, direct)) return true
+
+        val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val resolved = pm.queryIntentActivities(mainIntent, 0)
+        val cleanQuery = packageName.lowercase()
+        for (info in resolved) {
+            val pkg = info.activityInfo?.packageName ?: continue
+            val label = runCatching { info.loadLabel(pm).toString().lowercase() }.getOrDefault("")
+            if (pkg.lowercase().contains(cleanQuery) || label.contains(cleanQuery)) {
+                val intent = pm.getLaunchIntentForPackage(pkg)
+                if (intent != null && tryStart(context, intent)) return true
+            }
+        }
+        return false
     }
 
     private fun sendTextToPackageOrChooser(
