@@ -10,8 +10,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import uz.assistent.data.ai.FallbackAiProvider
+import uz.assistent.data.ai.GeminiCodec
+import uz.assistent.data.ai.GeminiProvider
 import uz.assistent.data.ai.HttpProviderInspector
 import uz.assistent.data.ai.OpenAiCompatProvider
+import uz.assistent.domain.model.AiConfig
 import uz.assistent.domain.tools.ActiveProviderTracker
 import uz.assistent.data.search.FallbackWebSearchProvider
 import uz.assistent.data.search.TavilySearchProvider
@@ -64,21 +67,6 @@ class PipelineFactoryImpl @Inject constructor(
             }
         }
 
-        val providerNames = chainConfigs.map { cfg ->
-            val label = HttpProviderInspector.providerDisplayName(cfg.baseUrl).ifBlank { "Custom API" }
-            "$label · ${cfg.model.substringAfterLast('/')}"
-        }
-        ActiveProviderTracker.setActive(providerNames.first(), isFallback = false)
-
-        val aiProvider: AiProvider = if (chainConfigs.size == 1) {
-            OpenAiCompatProvider(chainConfigs.first(), client, onUsage = recordUsage)
-        } else {
-            FallbackAiProvider(
-                providers = chainConfigs.map { OpenAiCompatProvider(it, client, onUsage = recordUsage) },
-                providerNames = providerNames,
-            )
-        }
-
         val appSettings = settings.settings.first()
         val key = config.search.value.tavilyKey
         val search = when {
@@ -108,6 +96,28 @@ class PipelineFactoryImpl @Inject constructor(
             }
         } else {
             emptyList()
+        }
+
+        val providerNames = chainConfigs.map { cfg ->
+            val label = HttpProviderInspector.providerDisplayName(cfg.baseUrl).ifBlank { "Custom API" }
+            "$label · ${cfg.model.substringAfterLast('/')}"
+        }
+        ActiveProviderTracker.setActive(providerNames.first(), isFallback = false)
+
+        fun buildProvider(cfg: AiConfig): AiProvider =
+            if (GeminiCodec.isGeminiUrl(cfg.baseUrl)) {
+                GeminiProvider(cfg, client, tools = activeTools, onUsage = recordUsage)
+            } else {
+                OpenAiCompatProvider(cfg, client, onUsage = recordUsage)
+            }
+
+        val aiProvider: AiProvider = if (chainConfigs.size == 1) {
+            buildProvider(chainConfigs.first())
+        } else {
+            FallbackAiProvider(
+                providers = chainConfigs.map(::buildProvider),
+                providerNames = providerNames,
+            )
         }
         val awaitScreenChange: suspend () -> Unit = {
             val before = ScreenAgentBridge.screenVersion.value

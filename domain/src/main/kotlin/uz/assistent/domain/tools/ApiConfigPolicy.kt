@@ -26,6 +26,7 @@ data class VerifiedApiPreset(
 object ApiConfigPolicy {
     const val ERROR_INVALID_KEY = "API kalit noto'g'ri."
     const val ERROR_QUOTA_OR_LIMIT = "Balans yoki limit tugagan."
+    const val ERROR_MODEL_NOT_FOUND = "Model topilmadi."
     const val ERROR_PROVIDER_SERVER = "Provayder serverida xato. Keyinroq urinib ko'ring."
     const val ERROR_TIMEOUT = "Javob kelmadi. Internetni tekshiring."
     const val ERROR_NO_INTERNET = "Internet aloqasi yo'q."
@@ -52,7 +53,7 @@ object ApiConfigPolicy {
         ),
         VerifiedApiPreset(
             name = "Google Gemini",
-            baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
+            baseUrl = "https://generativelanguage.googleapis.com/v1beta",
             recommendedModel = "gemini-2.5-flash",
             toolCallingSupported = true,
             realtimeSupported = false,
@@ -153,13 +154,22 @@ object ApiConfigPolicy {
     }
 
     /** HTTP xato kodlarini aniq o'zbekcha xabarlarga o'giradi. */
-    fun friendlyHttpError(statusCode: Int, serverDetail: String = ""): String = when {
-        statusCode == 401 -> ERROR_INVALID_KEY
-        statusCode == 402 || statusCode == 429 -> ERROR_QUOTA_OR_LIMIT
-        statusCode in 500..599 -> ERROR_PROVIDER_SERVER
-        else -> {
-            val clean = sanitizeErrorMessage(serverDetail).take(140)
-            if (clean.isNotBlank()) "Ulanish xatosi (HTTP $statusCode): $clean" else "Ulanish xatosi (HTTP $statusCode)."
+    fun friendlyHttpError(statusCode: Int, serverDetail: String = ""): String {
+        val lower = serverDetail.lowercase()
+        return when {
+            statusCode == 401 || statusCode == 403 ||
+                lower.contains("api_key_invalid") || lower.contains("api key not valid") ->
+                ERROR_INVALID_KEY
+            statusCode == 404 || lower.contains("not found") && lower.contains("model") ->
+                ERROR_MODEL_NOT_FOUND
+            statusCode == 402 || statusCode == 429 ||
+                lower.contains("resource_exhausted") || lower.contains("quota") ->
+                ERROR_QUOTA_OR_LIMIT
+            statusCode in 500..599 -> ERROR_PROVIDER_SERVER
+            else -> {
+                val clean = sanitizeErrorMessage(serverDetail).take(140)
+                if (clean.isNotBlank()) "Ulanish xatosi (HTTP $statusCode): $clean" else "Ulanish xatosi (HTTP $statusCode)."
+            }
         }
     }
 

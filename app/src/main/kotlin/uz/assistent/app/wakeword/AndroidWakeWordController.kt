@@ -22,6 +22,7 @@ class AndroidWakeWordController @Inject constructor(
 ) : WakeWordController {
 
     override val isListening: StateFlow<Boolean> = WakeWordState.isListening
+    override val isLoading: StateFlow<Boolean> = WakeWordState.isLoading
     override val lastError: StateFlow<String?> = WakeWordState.lastError
 
     override fun isKeywordAssetPresent(): Boolean = WakeWordService.hasKeywordAsset(context)
@@ -56,11 +57,12 @@ class AndroidWakeWordController @Inject constructor(
             context.stopService(intent)
         }
         WakeWordState.setError(null)
+        WakeWordState.setLoading(false)
         WakeWordState.setListening(false)
     }
 
     override fun pauseForVoiceCall() {
-        if (!WakeWordState.isListening.value) return
+        if (!WakeWordState.isListening.value && !WakeWordState.isLoading.value) return
         val intent = Intent(context, WakeWordService::class.java).apply {
             action = WakeWordService.ACTION_PAUSE
         }

@@ -109,6 +109,7 @@ class SettingsViewModelTest {
     fun wakeWord_requiresKeyBeforeStartingAndStopsWhenKeyCleared() = runTest(testDispatcher) {
         val settings = FakeSettingsRepository()
         val cfg = FakeConfigRepository()
+        cfg.saveWakeWord(WakeWordConfig(engineType = uz.assistent.domain.ai.WakeWordEngineType.PICOVOICE))
         val wakeWord = FakeWakeWordController()
         val vm = createViewModel(settings = settings, config = cfg, wakeWordController = wakeWord)
 
@@ -150,6 +151,37 @@ class SettingsViewModelTest {
         wakeWord.assetPresent = false
         vm.refreshWakeWordStatus()
         assertFalse(settings.settings.value.wakeWordEnabled)
+    }
+
+    @Test
+    fun wakeWord_missingVoskModel_refusesEnableAndStopsController() = runTest(testDispatcher) {
+        val settings = FakeSettingsRepository()
+        val cfg = FakeConfigRepository() // defaults to VOSK
+        val wakeWord = FakeWakeWordController(assetPresent = false)
+        val vm = createViewModel(settings = settings, config = cfg, wakeWordController = wakeWord)
+
+        assertEquals(uz.assistent.domain.ai.WakeWordEngineType.VOSK, cfg.wakeWord.value.engineType)
+        vm.setWakeWordEnabled(true)
+
+        assertFalse(vm.wakeWordAssetPresent.value)
+        assertFalse(settings.settings.value.wakeWordEnabled)
+        assertEquals(0, wakeWord.startCalls)
+        assertEquals(1, wakeWord.stopCalls)
+    }
+
+    @Test
+    fun wakeWord_sensitivity_isClampedAndPersisted() = runTest(testDispatcher) {
+        val cfg = FakeConfigRepository()
+        val vm = createViewModel(config = cfg)
+
+        vm.saveWakeWordSensitivity(0.85f)
+        assertEquals(0.85f, cfg.wakeWord.value.sensitivity, 0.001f)
+
+        vm.saveWakeWordSensitivity(2.5f)
+        assertEquals(WakeWordConfig.MAX_SENSITIVITY, cfg.wakeWord.value.sensitivity, 0.001f)
+
+        vm.saveWakeWordSensitivity(-0.5f)
+        assertEquals(WakeWordConfig.MIN_SENSITIVITY, cfg.wakeWord.value.sensitivity, 0.001f)
     }
 
     @Test
@@ -198,6 +230,7 @@ class SettingsViewModelTest {
     fun wakeWord_missingPpnAsset_refusesEnableAndStopsController() = runTest(testDispatcher) {
         val settings = FakeSettingsRepository()
         val cfg = FakeConfigRepository()
+        cfg.saveWakeWord(WakeWordConfig(engineType = uz.assistent.domain.ai.WakeWordEngineType.PICOVOICE))
         val wakeWord = FakeWakeWordController().apply { assetPresent = false }
         val vm = createViewModel(settings = settings, config = cfg, wakeWordController = wakeWord)
 

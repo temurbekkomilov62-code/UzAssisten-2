@@ -100,6 +100,7 @@ import uz.assistent.core.ui.CanvasArtifact
 import uz.assistent.core.ui.CanvasArtifactSheet
 import uz.assistent.core.ui.ConversationExporter
 import uz.assistent.core.ui.DangerousActionSheetCard
+import uz.assistent.core.ui.GoogleSpeechHelper
 import uz.assistent.core.ui.HybridSpeechPlayer
 import uz.assistent.core.ui.JarvisStopButton
 import uz.assistent.core.ui.VoiceAudioRecorder
@@ -111,6 +112,7 @@ import uz.assistent.domain.model.Attachment
 import uz.assistent.domain.model.Role
 import uz.assistent.domain.pipeline.PipelineEvent
 import uz.assistent.domain.tools.DangerousActionPolicy
+import uz.assistent.domain.tools.GoogleSpeechPolicy
 
 @Composable
 fun ChatScreen(
@@ -156,9 +158,7 @@ fun ChatScreen(
 
     LaunchedEffect(Unit) {
         viewModel.liveAppActionStep.collect { step ->
-            if (latestAutoRun || DangerousActionPolicy.isDangerous(step)) {
-                viewModel.requestPhoneAction(step)
-            }
+            viewModel.requestPhoneAction(step)
         }
     }
 
@@ -173,7 +173,7 @@ fun ChatScreen(
     }
     val audioRecorder = remember { VoiceAudioRecorder(context) }
     val recognizer = remember {
-        if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
+        GoogleSpeechHelper.createSpeechRecognizer(context)
     }
 
     val isMicActive = isRecordingVoice || isListeningSystemSpeech
@@ -265,16 +265,17 @@ fun ChatScreen(
         }
     }
 
-    fun startSystemSpeechRecognition() {
+    fun startSystemSpeechRecognition(
+        localeTag: String = GoogleSpeechPolicy.PRIMARY_STT_LOCALE,
+        attemptedLocales: Set<String> = emptySet(),
+    ) {
         val sr = recognizer
         if (sr == null) {
             if (isCloudSttAvailable) {
                 Toast.makeText(context, context.getString(CoreR.string.voice_stt_fallback_notice), Toast.LENGTH_SHORT).show()
                 startHttpSttRecording()
             } else {
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                }
+                val intent = GoogleSpeechHelper.buildRecognitionIntent(localeTag = localeTag)
                 runCatching { voiceLauncher.launch(intent) }.onFailure {
                     Toast.makeText(context, context.getString(CoreR.string.voice_unavailable), Toast.LENGTH_SHORT).show()
                 }
@@ -284,11 +285,11 @@ fun ChatScreen(
         runCatching { sr.cancel() }
         voicePartialText = ""
         isListeningSystemSpeech = true
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1_600L)
-        }
+        val nextAttempted = attemptedLocales + localeTag
+        val intent = GoogleSpeechHelper.buildRecognitionIntent(
+            localeTag = localeTag,
+            completeSilenceMs = 1_600L,
+        )
         sr.setRecognitionListener(
             object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) = Unit
@@ -307,6 +308,27 @@ fun ChatScreen(
                     isListeningSystemSpeech = false
                     voicePartialText = ""
                     when (error) {
+                        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+                        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> {
+                            val fallbackLocale = GoogleSpeechPolicy.nextSttLocale(
+                                currentLocale = localeTag,
+                                attemptedLocales = nextAttempted,
+                            )
+                            if (fallbackLocale != null) {
+                                startSystemSpeechRecognition(
+                                    localeTag = fallbackLocale,
+                                    attemptedLocales = nextAttempted,
+                                )
+                            } else if (isCloudSttAvailable) {
+                                Toast.makeText(context, context.getString(CoreR.string.voice_stt_fallback_notice), Toast.LENGTH_SHORT).show()
+                                scope.launch {
+                                    delay(180L)
+                                    startHttpSttRecording()
+                                }
+                            } else {
+                                Toast.makeText(context, context.getString(CoreR.string.voice_unavailable), Toast.LENGTH_SHORT).show()
+                            }
+                        }
                         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> showMicRationale = true
                         SpeechRecognizer.ERROR_NO_MATCH,
                         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {

@@ -134,7 +134,7 @@
     <string name="settings_stt">Ovozni tanish (Whisper STT)</string>
     <string name="stt_mode_auto">Avto (Groq/OpenAI)</string>
     <string name="stt_mode_cloud">Bulut / Lokal Whisper</string>
-    <string name="stt_mode_system">Tizim STT</string>
+    <string name="stt_mode_system">Google STT</string>
     <string name="field_stt_url">STT Base URL (ixtiyoriy)</string>
     <string name="field_stt_key">STT API kalit</string>
     <string name="field_stt_model">Whisper modeli</string>
@@ -217,7 +217,7 @@
     <string name="cap_badge_voice">Ovoz</string>
     <string name="cap_badge_file">Fayl</string>
     <string name="voice_preset_auto">Avto (AI kalitdan)</string>
-    <string name="voice_auto_hint">Avto rejimda AI kalitida TTS bo\'lsa neyro ovoz, bo\'lmasa telefonning tizim ovozi avtomatik ishlaydi.</string>
+    <string name="voice_auto_hint">Avto rejimda neyro ovoz bo\'lsa o\'sha, bo\'lmasa Google TTS (o\'zbek ovozi yoki eng yaqin til) ishlaydi. Ovoz yozuvi saqlanmaydi.</string>
     <string name="stt_auto_hint">Avto rejimda Groq/OpenAI yoki mos serverdan Whisper avtomatik tanlanadi, bo\'lmasa tizim STT ishlaydi.</string>
     <string name="img_auto_hint">OpenRouter, OpenAI yoki Together kalitidan rasm chizish avtomatik ishlaydi — qo\'shimcha kalit shart emas.</string>
     <string name="prompt_quick_code">Kotlin yoki Python kodi yozib ber: </string>
@@ -456,7 +456,7 @@
     <string name="settings_voice_stt_title">Tashqi TTS va Ovoz (STT)</string>
     <string name="tts_provider_label">Ovozli o\'qish rejimi (TTS)</string>
     <string name="tts_mode_auto">Avto</string>
-    <string name="tts_mode_system">Tizim ovozi</string>
+    <string name="tts_mode_system">Google TTS</string>
     <string name="tts_mode_elevenlabs">ElevenLabs</string>
     <string name="tts_mode_openai_compat">OpenAI-mos TTS</string>
     <string name="tts_url_placeholder">https://api.elevenlabs.io/v1 yoki http://127.0.0.1:8880/v1</string>
@@ -471,9 +471,16 @@
     <string name="jarvis_status_mic_ready">Tugma: tayyor</string>
     <string name="voice_stt_fallback_notice">Tizim STT ishlamadi, HTTP STT zaxira ishga tushdi</string>
     <string name="wake_word_engine_label">Uyg\'otish dvigateli</string>
-    <string name="wake_word_engine_porcupine">Porcupine (kalitli)</string>
-    <string name="wake_word_engine_vosk">Vosk (kalitsiz)</string>
+    <string name="wake_word_engine_porcupine">Picovoice (kalit kerak)</string>
+    <string name="wake_word_engine_vosk">Vosk (offline, asosiy)</string>
     <string name="wake_word_missing_vosk_model">Vosk modeli topilmadi (%1$s)</string>
+    <string name="wake_word_status_loading">Yuklanmoqda…</string>
+    <string name="wake_word_status_needs_key">Kalit kerak</string>
+    <string name="wake_word_status_model_missing">Model topilmadi</string>
+    <string name="wake_word_status_ready_short">Tayyor</string>
+    <string name="wake_word_error_vosk_load">Vosk modelini yuklashda xatolik yuz berdi.</string>
+    <string name="wake_word_sensitivity_label">Sezgirlik: %1$d%%</string>
+    <string name="wake_word_sensitivity_hint">Past qiymat noto\'g\'ri uyg\'onishlarni kamaytiradi; yuqori qiymat tezroq sezadi.</string>
     <string name="stt_mode_vosk">Vosk offline (o\'zbekcha)</string>
     <string name="stt_missing_vosk_model">Vosk o\'zbek modeli topilmadi (%1$s)</string>
     <string name="stt_chip_vosk">Vosk offline</string>

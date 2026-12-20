@@ -123,7 +123,7 @@ class ScreenAgentLoopTest {
             actionType = "APP_ACTION",
             actionPayload = """{"packageName":"org.telegram.messenger","appLabel":"Telegram","action":"message","target":"Ali","text":"salom"}""",
         )
-        assertEquals("Telegram'da Ali'ga 'salom' xabari yuborilsinmi, janob?", DangerousActionPolicy.formatConfirmationPrompt(step))
+        assertEquals("Telegram'da Ali'ga xabar yuborilsinmi?", DangerousActionPolicy.formatConfirmationPrompt(step))
         assertEquals(60_000L, DangerousActionPolicy.CONFIRM_TIMEOUT_MS)
         assertFalse(DangerousActionPolicy.isExplicitApproval("yo'q"))
         assertTrue(DangerousActionPolicy.isExplicitApproval("ha"))

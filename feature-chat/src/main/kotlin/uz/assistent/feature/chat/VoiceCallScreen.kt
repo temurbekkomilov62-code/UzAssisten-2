@@ -99,6 +99,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import uz.assistent.core.R as CoreR
 import uz.assistent.core.ui.DangerousActionSheetCard
+import uz.assistent.core.ui.GoogleSpeechHelper
 import uz.assistent.core.ui.HybridSpeechPlayer
 import uz.assistent.core.ui.JarvisOrb
 import uz.assistent.core.ui.JarvisOrbState
@@ -109,6 +110,7 @@ import uz.assistent.core.ui.RealtimePcmAudioEngine
 import uz.assistent.core.ui.VoiceAudioRecorder
 import uz.assistent.core.ui.theme.JarvisColors
 import uz.assistent.domain.tools.DangerousActionPolicy
+import uz.assistent.domain.tools.GoogleSpeechPolicy
 
 @Composable
 fun VoiceCallScreen(
@@ -179,7 +181,7 @@ fun VoiceCallScreen(
         }
     }
     val recognizer = remember {
-        if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
+        GoogleSpeechHelper.createSpeechRecognizer(context)
     }
 
     LaunchedEffect(Unit) {
@@ -258,6 +260,8 @@ fun VoiceCallScreen(
     fun startListening(
         allowLocaleFallback: Boolean = true,
         emptyRetryCount: Int = 0,
+        attemptedLocales: Set<String> = emptySet(),
+        overrideLocale: String? = null,
     ) {
         val currentState = viewModel.state.value
         if (currentState.isRealtimeMode) return
@@ -320,16 +324,13 @@ fun VoiceCallScreen(
         runCatching { sr.cancel() }
         viewModel.setError(null)
         viewModel.setPhase(VoicePhase.LISTENING)
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1_800L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1_500L)
-            if (allowLocaleFallback && currentState.speechLocaleTag.isNotBlank()) {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, currentState.speechLocaleTag)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, currentState.speechLocaleTag)
-            }
-        }
+        val activeLocale = overrideLocale ?: currentState.speechLocaleTag.ifBlank { GoogleSpeechPolicy.PRIMARY_STT_LOCALE }
+        val nextAttempted = attemptedLocales + activeLocale
+        val intent = GoogleSpeechHelper.buildRecognitionIntent(
+            localeTag = if (allowLocaleFallback) activeLocale else "",
+            completeSilenceMs = 1_800L,
+            possiblyCompleteSilenceMs = 1_500L,
+        )
         sr.setRecognitionListener(
             object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) = Unit
@@ -354,8 +355,23 @@ fun VoiceCallScreen(
                     when (error) {
                         SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
                         SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> {
-                            if (allowLocaleFallback) {
-                                startListening(allowLocaleFallback = false, emptyRetryCount = emptyRetryCount)
+                            val fallbackLocale = GoogleSpeechPolicy.nextSttLocale(
+                                currentLocale = activeLocale,
+                                attemptedLocales = nextAttempted,
+                            )
+                            if (fallbackLocale != null) {
+                                startListening(
+                                    allowLocaleFallback = true,
+                                    emptyRetryCount = emptyRetryCount,
+                                    attemptedLocales = nextAttempted,
+                                    overrideLocale = fallbackLocale,
+                                )
+                            } else if (allowLocaleFallback) {
+                                startListening(
+                                    allowLocaleFallback = false,
+                                    emptyRetryCount = emptyRetryCount,
+                                    attemptedLocales = nextAttempted,
+                                )
                             } else if (!fallbackToCloudSttIfPossible()) {
                                 viewModel.setPhase(VoicePhase.IDLE)
                                 viewModel.setError(context.getString(CoreR.string.voice_unavailable))
@@ -364,7 +380,12 @@ fun VoiceCallScreen(
                         SpeechRecognizer.ERROR_NO_MATCH,
                         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
                             if (viewModel.state.value.handsFree && emptyRetryCount < 1) {
-                                startListening(allowLocaleFallback = allowLocaleFallback, emptyRetryCount = emptyRetryCount + 1)
+                                startListening(
+                                    allowLocaleFallback = allowLocaleFallback,
+                                    emptyRetryCount = emptyRetryCount + 1,
+                                    attemptedLocales = attemptedLocales,
+                                    overrideLocale = overrideLocale,
+                                )
                             } else {
                                 viewModel.setPhase(VoicePhase.IDLE)
                                 viewModel.setError(context.getString(CoreR.string.voice_no_speech_detected))

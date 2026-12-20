@@ -56,9 +56,13 @@ class RealtimeProtocolCodecTest {
         assertTrue(json.contains("\"setup\""))
         assertTrue(json.contains("\"models/gemini-2.0-flash-live-001\""))
         assertTrue(json.contains("\"AUDIO\""))
-        assertTrue(json.contains("\"inputAudioTranscription\""))
-        assertTrue(json.contains("\"outputAudioTranscription\""))
+        assertEquals(1, Regex("\"inputAudioTranscription\"").findAll(json).count())
+        assertEquals(1, Regex("\"outputAudioTranscription\"").findAll(json).count())
         assertFalse(json.contains("AIzaTestKey1234567890"))
+
+        val prefixedJson = RealtimeProtocolCodec.encodeSessionInit(cfg.copy(model = "models/gemini-2.0-flash-live-001"))
+        assertFalse(prefixedJson.contains("models/models/"))
+        assertTrue(prefixedJson.contains("\"models/gemini-2.0-flash-live-001\""))
     }
 
     @Test

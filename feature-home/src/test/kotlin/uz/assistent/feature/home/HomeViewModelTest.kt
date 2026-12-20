@@ -58,6 +58,7 @@ class HomeViewModelTest {
     @Test
     fun jarvisWakeStatus_reflectsMissingKeyMissingModelDisabledAndActive() = runTest(testDispatcher) {
         val cfg = FakeConfigRepository()
+        cfg.saveWakeWord(WakeWordConfig(engineType = uz.assistent.domain.ai.WakeWordEngineType.PICOVOICE))
         val settings = FakeSettingsRepository()
         val wake = FakeWakeWordController(assetPresent = false)
         val vm = HomeViewModel(
@@ -74,7 +75,12 @@ class HomeViewModelTest {
         assertEquals(JarvisWakeStatus.NEEDS_KEY, vm.jarvisWakeStatus.value)
 
         // 2. Key set, .ppn missing -> MISSING_MODEL
-        cfg.saveWakeWord(WakeWordConfig(accessKey = "pv-valid-key"))
+        cfg.saveWakeWord(
+            WakeWordConfig(
+                engineType = uz.assistent.domain.ai.WakeWordEngineType.PICOVOICE,
+                accessKey = "pv-valid-key",
+            ),
+        )
         assertEquals(JarvisWakeStatus.MISSING_MODEL, vm.jarvisWakeStatus.value)
 
         // 3. Key set + .ppn present, toggle off -> DISABLED

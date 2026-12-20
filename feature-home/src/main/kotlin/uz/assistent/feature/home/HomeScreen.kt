@@ -120,12 +120,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uz.assistent.core.R as CoreR
 import uz.assistent.core.ui.AttachmentReader
+import uz.assistent.core.ui.GoogleSpeechHelper
 import uz.assistent.core.ui.JarvisOrb
 import uz.assistent.core.ui.JarvisOrbState
 import uz.assistent.core.ui.JarvisStatusPill
 import uz.assistent.core.ui.JarvisStopButton
 import uz.assistent.core.ui.theme.JarvisColors
 import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
+import uz.assistent.domain.tools.GoogleSpeechPolicy
 import uz.assistent.domain.model.Attachment
 import uz.assistent.domain.model.Focus
 import uz.assistent.domain.model.SearchMode
@@ -194,7 +196,7 @@ fun HomeScreen(
     var hudTime by remember { mutableStateOf(formatHudTime()) }
     var hudDate by remember { mutableStateOf(formatHudDate()) }
     val recognizer = remember {
-        if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
+        GoogleSpeechHelper.createSpeechRecognizer(context)
     }
 
     LaunchedEffect(homeOrbState) {
@@ -256,7 +258,10 @@ fun HomeScreen(
         }
     }
 
-    fun startHomeVoiceCapture() {
+    fun startHomeVoiceCapture(
+        localeTag: String = GoogleSpeechPolicy.PRIMARY_STT_LOCALE,
+        attemptedLocales: Set<String> = emptySet(),
+    ) {
         if (homeOrbState == JarvisOrbState.LISTENING) {
             runCatching { recognizer?.stopListening() }
             return
@@ -272,9 +277,7 @@ fun HomeScreen(
         val sr = recognizer
         if (sr == null) {
             homeOrbState = JarvisOrbState.LISTENING
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            }
+            val intent = GoogleSpeechHelper.buildRecognitionIntent(localeTag = localeTag)
             runCatching { voiceLauncher.launch(intent) }.onFailure {
                 homeOrbState = JarvisOrbState.IDLE
                 onOpenVoiceCall()
@@ -283,11 +286,11 @@ fun HomeScreen(
         }
         runCatching { sr.cancel() }
         homeOrbState = JarvisOrbState.LISTENING
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1_600L)
-        }
+        val nextAttempted = attemptedLocales + localeTag
+        val intent = GoogleSpeechHelper.buildRecognitionIntent(
+            localeTag = localeTag,
+            completeSilenceMs = 1_600L,
+        )
         sr.setRecognitionListener(
             object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) = Unit
@@ -305,6 +308,21 @@ fun HomeScreen(
                 override fun onError(error: Int) {
                     homeOrbState = JarvisOrbState.IDLE
                     when (error) {
+                        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+                        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> {
+                            val fallbackLocale = GoogleSpeechPolicy.nextSttLocale(
+                                currentLocale = localeTag,
+                                attemptedLocales = nextAttempted,
+                            )
+                            if (fallbackLocale != null) {
+                                startHomeVoiceCapture(
+                                    localeTag = fallbackLocale,
+                                    attemptedLocales = nextAttempted,
+                                )
+                            } else {
+                                onOpenVoiceCall()
+                            }
+                        }
                         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> showMicRationale = true
                         SpeechRecognizer.ERROR_NO_MATCH,
                         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {

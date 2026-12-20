@@ -240,6 +240,44 @@ class ChatViewModelTest {
         stateJob.cancel()
     }
 
+    @Test
+    fun requestPhoneAction_openAppRunsImmediatelyWhileSmsWaitsAndDismissCancels() = runTest(testDispatcher) {
+        val logs = FakeToolLogRepository()
+        val vm = createViewModel(toolLogRepository = logs)
+        val stateJob = backgroundScope.launch(testDispatcher) { vm.state.collect {} }
+        val approved = mutableListOf<ToolStep>()
+        val approveJob = backgroundScope.launch(testDispatcher) { vm.executeApprovedAction.collect { approved += it } }
+
+        val openTelegram = ToolStep(
+            toolName = "open_app",
+            inputSummary = "Telegram",
+            outputSummary = "Ochildi",
+            actionType = "OPEN_APP",
+            actionPayload = "org.telegram.messenger",
+        )
+        vm.requestPhoneAction(openTelegram)
+        assertNull(vm.state.value.pendingDangerousAction)
+        assertEquals(listOf(openTelegram), approved)
+        assertEquals("EXECUTED", logs.entries.last().status)
+
+        val smsStep = ToolStep(
+            toolName = "send_sms",
+            inputSummary = "Ali (+998901234567)",
+            outputSummary = "Tayyor",
+            actionType = "SMS",
+            actionPayload = """{"name":"Ali","number":"+998901234567","text":"Salom"}""",
+        )
+        vm.requestPhoneAction(smsStep)
+        assertEquals(smsStep, vm.state.value.pendingDangerousAction)
+        vm.dismissDangerousAction(smsStep)
+        assertNull(vm.state.value.pendingDangerousAction)
+        assertEquals(listOf(openTelegram), approved)
+        assertEquals("CANCELLED", logs.entries.last().status)
+
+        approveJob.cancel()
+        stateJob.cancel()
+    }
+
     private fun createViewModel(
         settingsRepository: FakeSettingsRepository = FakeSettingsRepository(),
         conversations: FakeConversationRepository = FakeConversationRepository(),

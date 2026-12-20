@@ -140,8 +140,9 @@ data class GitHubConfig(
 )
 
 data class WakeWordConfig(
-    val engineType: uz.assistent.domain.ai.WakeWordEngineType = uz.assistent.domain.ai.WakeWordEngineType.PICOVOICE,
+    val engineType: uz.assistent.domain.ai.WakeWordEngineType = uz.assistent.domain.ai.WakeWordEngineType.VOSK,
     val accessKey: String = "",
+    val sensitivity: Float = DEFAULT_SENSITIVITY,
 ) {
     val isConfigured: Boolean get() = when (engineType) {
         uz.assistent.domain.ai.WakeWordEngineType.PICOVOICE -> accessKey.isNotBlank()
@@ -153,6 +154,9 @@ data class WakeWordConfig(
         const val KEYWORD_LABEL = "Jarvis"
         const val VOSK_WAKE_MODEL_DIR = "vosk-model"
         const val VOSK_STT_MODEL_DIR = "vosk-model-uz"
+        const val DEFAULT_SENSITIVITY = 0.6f
+        const val MIN_SENSITIVITY = 0.1f
+        const val MAX_SENSITIVITY = 1.0f
     }
 }
 

@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import uz.assistent.domain.ai.AgentTool
 import uz.assistent.domain.ai.AiProvider
+import uz.assistent.domain.ai.NativeToolCallingProvider
 import uz.assistent.domain.ai.SearchProvider
 import uz.assistent.domain.model.Attachment
 import uz.assistent.domain.model.ChatMessage
@@ -53,7 +54,8 @@ class AskPipeline(
             RegexOption.IGNORE_CASE,
         ).matches(trimmedQ)
 
-        if (tools.isNotEmpty() && attachments.none { it.base64Data.isNotEmpty() } && !isConversational) {
+        val usesNativeTools = ai is NativeToolCallingProvider
+        if (!usesNativeTools && tools.isNotEmpty() && attachments.none { it.base64Data.isNotEmpty() } && !isConversational) {
             emit(PipelineEvent.Status(PipelineEvent.Step.USING_TOOLS))
             val toolMap = tools.associateBy { it.name }
             val scratch = StringBuilder()
@@ -176,7 +178,15 @@ class AskPipeline(
             add(ChatMessage(role = Role.USER, content = question, attachments = attachments))
         }
         val answer = StringBuilder()
-        ai.stream(messages).collect {
+        val tokenFlow = if (ai is NativeToolCallingProvider) {
+            ai.streamWithTools(messages) { step ->
+                toolSteps += step
+                emit(PipelineEvent.ToolExecuted(step))
+            }
+        } else {
+            ai.stream(messages)
+        }
+        tokenFlow.collect {
             answer.append(it)
             emit(PipelineEvent.Token(it))
         }

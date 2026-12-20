@@ -66,6 +66,7 @@ class AgentToolRegistry @Inject constructor(
             FetchUrlTool(client),
             RememberFactTool(memory),
             UserProfileTool(settingsRepository),
+            GetTimeTool(),
             DeviceStatusTool(context),
             SetAlarmTool(),
             SetTimerTool(),
@@ -187,6 +188,24 @@ private class DeviceStatusTool(private val context: Context) : AgentTool {
             output = summary,
             displayInput = "Device",
             displayOutput = if (battery >= 0) "$battery% • $now" else now,
+        )
+    }
+}
+
+private class GetTimeTool : AgentTool {
+    override val name = "get_time"
+    override val description = "Joriy soat, sana va hafta kunini olish"
+    override val parametersHint = "{}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult {
+        val nowDate = Date()
+        val timeText = SimpleDateFormat("HH:mm", Locale.getDefault()).format(nowDate)
+        val fullText = SimpleDateFormat("yyyy-MM-dd HH:mm:ss (EEEE)", Locale.getDefault()).format(nowDate)
+        val tz = TimeZone.getDefault().id
+        return ToolResult(
+            output = "Hozirgi vaqt: $fullText | Vaqt mintaqasi: $tz",
+            displayInput = "Soat",
+            displayOutput = timeText,
         )
     }
 }

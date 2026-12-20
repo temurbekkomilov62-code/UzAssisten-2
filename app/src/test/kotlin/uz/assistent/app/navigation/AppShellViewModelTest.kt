@@ -57,7 +57,12 @@ class AppShellViewModelTest {
     @Test
     fun micOwnership_pausesWakeWordWhenVoiceOrInlineMicOpensAndResumesAfterLastCloses() = runTest(testDispatcher) {
         val settings = FakeSettingsRepository(AppSettings(wakeWordEnabled = true))
-        val cfg = FakeConfigRepository(WakeWordConfig(accessKey = "pv-valid-key"))
+        val cfg = FakeConfigRepository(
+            WakeWordConfig(
+                engineType = uz.assistent.domain.ai.WakeWordEngineType.PICOVOICE,
+                accessKey = "pv-valid-key",
+            ),
+        )
         val wakeWord = FakeWakeWordController(assetPresent = true)
         val vm = AppShellViewModel(
             conversations = FakeConversationRepository(),
@@ -97,7 +102,12 @@ class AppShellViewModelTest {
     @Test
     fun syncWakeWordOnStart_missingKeyOrPpn_disablesSettingAndStopsController() = runTest(testDispatcher) {
         val settings = FakeSettingsRepository(AppSettings(wakeWordEnabled = true))
-        val cfg = FakeConfigRepository(WakeWordConfig(accessKey = ""))
+        val cfg = FakeConfigRepository(
+            WakeWordConfig(
+                engineType = uz.assistent.domain.ai.WakeWordEngineType.PICOVOICE,
+                accessKey = "",
+            ),
+        )
         val wakeWord = FakeWakeWordController(assetPresent = true)
         val vm = AppShellViewModel(
             conversations = FakeConversationRepository(),
@@ -134,6 +144,37 @@ class AppShellViewModelTest {
         advanceTimeBy(AppShellViewModel.MIC_RELEASE_HANDOFF_DELAY_MS + 50L)
         runCurrent()
         assertEquals(1, wakeWord.resumeCalls)
+    }
+
+    @Test
+    fun syncWakeWordOnStart_voskEngine_startsWhenModelPresentAndDisablesWhenMissing() = runTest(testDispatcher) {
+        val settingsOk = FakeSettingsRepository(AppSettings(wakeWordEnabled = true))
+        val cfgVosk = FakeConfigRepository(WakeWordConfig(engineType = uz.assistent.domain.ai.WakeWordEngineType.VOSK))
+        val wakePresent = FakeWakeWordController(assetPresent = true)
+        val vmOk = AppShellViewModel(
+            conversations = FakeConversationRepository(),
+            settingsRepository = settingsOk,
+            config = cfgVosk,
+            inspector = FakeProviderInspector(),
+            wakeWordController = wakePresent,
+        )
+        vmOk.syncWakeWordOnStart()
+        assertEquals(1, wakePresent.startCalls)
+
+        // When Vosk model is missing -> disable cleanly without crash
+        val settingsMissing = FakeSettingsRepository(AppSettings(wakeWordEnabled = true))
+        val wakeMissing = FakeWakeWordController(assetPresent = false)
+        val vmMissing = AppShellViewModel(
+            conversations = FakeConversationRepository(),
+            settingsRepository = settingsMissing,
+            config = cfgVosk,
+            inspector = FakeProviderInspector(),
+            wakeWordController = wakeMissing,
+        )
+        vmMissing.syncWakeWordOnStart()
+        assertFalse(settingsMissing.settings.value.wakeWordEnabled)
+        assertEquals(0, wakeMissing.startCalls)
+        assertEquals(1, wakeMissing.stopCalls)
     }
 
     private class FakeWakeWordController(

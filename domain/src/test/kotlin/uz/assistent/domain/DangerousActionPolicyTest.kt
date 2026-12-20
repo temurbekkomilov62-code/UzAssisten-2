@@ -138,4 +138,65 @@ class DangerousActionPolicyTest {
         assertFalse(redactedSummary.contains("901234567"))
         assertTrue(redactedSummary.contains("+998***4567"))
     }
+
+    @Test
+    fun `centralized dangerousToolNames classifies dangerous and safe tools correctly`() {
+        listOf(
+            "send_sms",
+            "make_call",
+            "compose_email",
+            "share_to_app",
+            "send_message",
+            "delete_file",
+            "delete_memory",
+            "clear_memory",
+            "make_payment",
+            "change_settings",
+        ).forEach { toolName ->
+            assertTrue("Expected $toolName in dangerousToolNames", toolName in DangerousActionPolicy.dangerousToolNames)
+            assertTrue(
+                "Expected tool $toolName to be dangerous",
+                DangerousActionPolicy.isDangerous(actionType = "", actionPayload = "", toolName = toolName),
+            )
+        }
+
+        listOf(
+            "open_app",
+            "screen_read",
+            "get_time",
+            "device_status",
+            "set_timer",
+            "set_alarm",
+            "schedule_reminder",
+            "media_control",
+            "calculate",
+            "web_search",
+            "weather",
+            "currency",
+        ).forEach { safeTool ->
+            assertFalse(
+                "Expected tool $safeTool to be safe",
+                DangerousActionPolicy.isDangerous(actionType = "", actionPayload = "", toolName = safeTool),
+            )
+        }
+    }
+
+    @Test
+    fun `formatConfirmationPrompt produces short uzbek confirmation messages`() {
+        val smsStep = ToolStep("send_sms", "Ali (+998901234567)", "Salom", "SMS", """{"name":"Ali","number":"+998901234567","text":"Salom"}""")
+        assertEquals("Ali'ga SMS yuborilsinmi?", DangerousActionPolicy.formatConfirmationPrompt(smsStep))
+
+        val callStep = ToolStep("make_call", "Ali (+998901234567)", "Qo'ng'iroq", "CALL", """{"name":"Ali","number":"+998901234567"}""")
+        assertEquals("Ali'ga qo'ng'iroq qilinsinmi?", DangerousActionPolicy.formatConfirmationPrompt(callStep))
+
+        val msgStep = ToolStep(
+            "run_app_action",
+            "Telegram • Ali",
+            "Xabar",
+            "APP_ACTION",
+            """{"packageName":"org.telegram.messenger","appLabel":"Telegram","action":"message","target":"Ali","text":"Salom"}""",
+        )
+        assertEquals("Telegram'da Ali'ga xabar yuborilsinmi?", DangerousActionPolicy.formatConfirmationPrompt(msgStep))
+    }
 }
+

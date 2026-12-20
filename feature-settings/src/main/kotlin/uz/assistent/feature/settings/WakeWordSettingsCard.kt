@@ -31,12 +31,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -58,18 +60,22 @@ import uz.assistent.domain.model.WakeWordConfig
 internal fun WakeWordSettingsCard(
     engineType: WakeWordEngineType,
     accessKeyStored: String,
+    sensitivity: Float,
     wakeWordEnabled: Boolean,
     isListening: Boolean,
+    isLoading: Boolean,
     isAssetPresent: Boolean,
     isBatteryOptimizationIgnored: Boolean,
     lastError: String?,
     onSelectEngine: (WakeWordEngineType) -> Unit,
     onSaveKey: (String) -> Unit,
+    onSaveSensitivity: (Float) -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
     onRefreshStatus: () -> Unit,
 ) {
     val context = LocalContext.current
     var keyDraft by remember(accessKeyStored) { mutableStateOf(accessKeyStored) }
+    var sensitivityDraft by remember(sensitivity) { mutableFloatStateOf(sensitivity) }
     var showMicRationale by remember { mutableStateOf(false) }
     var showBatteryConsent by remember { mutableStateOf(false) }
 
@@ -113,9 +119,10 @@ internal fun WakeWordSettingsCard(
         isPorcupine && !isAssetPresent -> stringResource(CoreR.string.wake_word_missing_ppn, WakeWordConfig.KEYWORD_ASSET_FILE)
         !isPorcupine && !isAssetPresent -> stringResource(CoreR.string.wake_word_missing_vosk_model, WakeWordConfig.VOSK_WAKE_MODEL_DIR)
         !lastError.isNullOrBlank() -> lastError
+        isLoading -> stringResource(CoreR.string.wake_word_status_loading)
         wakeWordEnabled && !micGrantedNow -> stringResource(CoreR.string.wake_word_mic_rationale)
         isListening -> stringResource(CoreR.string.wake_word_status_listening)
-        wakeWordEnabled -> stringResource(CoreR.string.jarvis_status_wake_ready)
+        canEnableWakeWord -> stringResource(CoreR.string.wake_word_status_ready_short)
         else -> stringResource(CoreR.string.wake_word_status_off)
     }
 
@@ -131,20 +138,20 @@ internal fun WakeWordSettingsCard(
         ) {
             val badgeColor = when {
                 (isPorcupine && !hasKey) || !isAssetPresent || !lastError.isNullOrBlank() -> MaterialTheme.colorScheme.error
-                wakeWordEnabled && !micGrantedNow -> JarvisColors.Warning
+                isLoading || (wakeWordEnabled && !micGrantedNow) -> JarvisColors.Warning
                 isListening -> MaterialTheme.colorScheme.tertiary
-                wakeWordEnabled -> JarvisColors.Success
+                canEnableWakeWord -> JarvisColors.Success
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
             }
             val badgeLabel = when {
-                isPorcupine && !hasKey -> "Kalit yo'q"
-                isPorcupine && !isAssetPresent -> "Fayl yo'q"
-                !isPorcupine && !isAssetPresent -> "Model yo'q"
+                isPorcupine && !hasKey -> stringResource(CoreR.string.wake_word_status_needs_key)
+                !isAssetPresent -> stringResource(CoreR.string.wake_word_status_model_missing)
                 !lastError.isNullOrBlank() -> "Xato"
+                isLoading -> stringResource(CoreR.string.wake_word_status_loading)
                 wakeWordEnabled && !micGrantedNow -> "Ruxsat yo'q"
                 isListening -> "Faol"
-                wakeWordEnabled -> "Tayyor"
-                else -> "O'chiq"
+                canEnableWakeWord -> stringResource(CoreR.string.wake_word_status_ready_short)
+                else -> stringResource(CoreR.string.wake_word_status_off)
             }
             Row(
                 Modifier.fillMaxWidth(),
@@ -182,11 +189,14 @@ internal fun WakeWordSettingsCard(
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            val orderedEngines = remember {
+                listOf(WakeWordEngineType.VOSK, WakeWordEngineType.PICOVOICE)
+            }
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                WakeWordEngineType.entries.forEach { type ->
+                orderedEngines.forEach { type ->
                     val isSelected = type == engineType
                     FilterChip(
                         selected = isSelected,
@@ -195,13 +205,15 @@ internal fun WakeWordSettingsCard(
                             Text(
                                 stringResource(
                                     when (type) {
-                                        WakeWordEngineType.PICOVOICE -> CoreR.string.wake_word_engine_porcupine
                                         WakeWordEngineType.VOSK -> CoreR.string.wake_word_engine_vosk
+                                        WakeWordEngineType.PICOVOICE -> CoreR.string.wake_word_engine_porcupine
                                     },
                                 ),
                             )
                         },
-                        modifier = Modifier.testTag("wake_engine_chip_${type.name.lowercase()}"),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("wake_engine_chip_${type.name.lowercase()}"),
                     )
                 }
             }
@@ -256,6 +268,7 @@ internal fun WakeWordSettingsCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = when {
                             (isPorcupine && !hasKey) || !isAssetPresent || !lastError.isNullOrBlank() -> MaterialTheme.colorScheme.error
+                            isLoading -> JarvisColors.Warning
                             isListening -> MaterialTheme.colorScheme.primary
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         },
@@ -284,6 +297,33 @@ internal fun WakeWordSettingsCard(
                         }
                     },
                     modifier = Modifier.testTag("wake_word_toggle_switch"),
+                )
+            }
+
+            // Sinov uchun sezgirlik sozlamasi (Vosk va Porcupine uchun saqlanadi)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(
+                        CoreR.string.wake_word_sensitivity_label,
+                        (sensitivityDraft * 100).toInt(),
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Slider(
+                    value = sensitivityDraft,
+                    onValueChange = { sensitivityDraft = it },
+                    onValueChangeFinished = { onSaveSensitivity(sensitivityDraft) },
+                    valueRange = WakeWordConfig.MIN_SENSITIVITY..WakeWordConfig.MAX_SENSITIVITY,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("wake_word_sensitivity_slider"),
+                )
+                Text(
+                    text = stringResource(CoreR.string.wake_word_sensitivity_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 

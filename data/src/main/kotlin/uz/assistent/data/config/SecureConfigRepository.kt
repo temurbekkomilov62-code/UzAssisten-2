@@ -120,11 +120,15 @@ class SecureConfigRepository @Inject constructor(
     }
 
     override fun saveWakeWord(config: WakeWordConfig) {
-        val clean = config.copy(accessKey = config.accessKey.trim())
+        val clean = config.copy(
+            accessKey = config.accessKey.trim(),
+            sensitivity = config.sensitivity.coerceIn(WakeWordConfig.MIN_SENSITIVITY, WakeWordConfig.MAX_SENSITIVITY),
+        )
         _wakeWord.value = clean
         prefs?.edit()
             ?.putString("wake_word_engine_type", clean.engineType.name)
             ?.putString("picovoice_access_key", clean.accessKey)
+            ?.putFloat("wake_word_sensitivity", clean.sensitivity)
             ?.apply()
     }
 
@@ -214,12 +218,16 @@ class SecureConfigRepository @Inject constructor(
 
     private fun loadWakeWord(): WakeWordConfig {
         val p = prefs ?: return WakeWordConfig()
+        val defaultEngine = uz.assistent.domain.ai.WakeWordEngineType.VOSK
         val engineType = uz.assistent.domain.ai.WakeWordEngineType.entries.firstOrNull {
-            it.name == p.getString("wake_word_engine_type", uz.assistent.domain.ai.WakeWordEngineType.PICOVOICE.name)
-        } ?: uz.assistent.domain.ai.WakeWordEngineType.PICOVOICE
+            it.name == p.getString("wake_word_engine_type", defaultEngine.name)
+        } ?: defaultEngine
+        val sensitivity = p.getFloat("wake_word_sensitivity", WakeWordConfig.DEFAULT_SENSITIVITY)
+            .coerceIn(WakeWordConfig.MIN_SENSITIVITY, WakeWordConfig.MAX_SENSITIVITY)
         return WakeWordConfig(
             engineType = engineType,
             accessKey = p.getString("picovoice_access_key", "") ?: "",
+            sensitivity = sensitivity,
         )
     }
 

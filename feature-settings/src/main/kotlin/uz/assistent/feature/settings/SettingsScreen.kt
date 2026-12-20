@@ -126,6 +126,7 @@ fun SettingsScreen(
     val isUsingFallback by viewModel.isUsingFallback.collectAsStateWithLifecycle()
     val wakeWordConfig by viewModel.wakeWordConfig.collectAsStateWithLifecycle()
     val isWakeWordListening by viewModel.isWakeWordListening.collectAsStateWithLifecycle()
+    val isWakeWordLoading by viewModel.isWakeWordLoading.collectAsStateWithLifecycle()
     val wakeWordError by viewModel.wakeWordError.collectAsStateWithLifecycle()
     val wakeWordAssetPresent by viewModel.wakeWordAssetPresent.collectAsStateWithLifecycle()
     val batteryOptimizationIgnored by viewModel.batteryOptimizationIgnored.collectAsStateWithLifecycle()
@@ -369,6 +370,26 @@ fun SettingsScreen(
                         )
                     }
 
+                    val isGeminiSelected = baseUrl.contains("generativelanguage.googleapis.com", ignoreCase = true) ||
+                        detectedByKey?.name == "Google Gemini"
+
+                    if (isGeminiSelected) {
+                        OutlinedTextField(
+                            value = model,
+                            onValueChange = {
+                                model = it
+                                savedToast = false
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_gemini_model"),
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            label = { Text(stringResource(CoreR.string.field_model)) },
+                            placeholder = { Text("gemini-2.5-flash") },
+                        )
+                    }
+
                     val canDetect = (detectedByKey != null && effectiveApiKey.isNotBlank()) ||
                         (baseUrl.isNotBlank() && (effectiveApiKey.isNotBlank() || VoiceConfig.isLocalUrl(baseUrl)))
 
@@ -516,14 +537,16 @@ fun SettingsScreen(
                                 shape = RoundedCornerShape(14.dp),
                                 label = { Text(stringResource(CoreR.string.field_base_url)) },
                             )
-                            OutlinedTextField(
-                                value = model,
-                                onValueChange = { model = it; savedToast = false },
-                                modifier = Modifier.fillMaxWidth().testTag("settings_model"),
-                                singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
-                                label = { Text(stringResource(CoreR.string.field_model)) },
-                            )
+                            if (!isGeminiSelected) {
+                                OutlinedTextField(
+                                    value = model,
+                                    onValueChange = { model = it; savedToast = false },
+                                    modifier = Modifier.fillMaxWidth().testTag("settings_model"),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    label = { Text(stringResource(CoreR.string.field_model)) },
+                                )
+                            }
 
                             Row(
                                 Modifier
@@ -784,13 +807,16 @@ fun SettingsScreen(
             WakeWordSettingsCard(
                 engineType = wakeWordConfig.engineType,
                 accessKeyStored = wakeWordConfig.accessKey,
+                sensitivity = wakeWordConfig.sensitivity,
                 wakeWordEnabled = s.wakeWordEnabled,
                 isListening = isWakeWordListening,
+                isLoading = isWakeWordLoading,
                 isAssetPresent = wakeWordAssetPresent,
                 isBatteryOptimizationIgnored = batteryOptimizationIgnored,
                 lastError = wakeWordError,
                 onSelectEngine = viewModel::saveWakeWordEngine,
                 onSaveKey = viewModel::saveWakeWordKey,
+                onSaveSensitivity = viewModel::saveWakeWordSensitivity,
                 onToggleEnabled = viewModel::setWakeWordEnabled,
                 onRefreshStatus = viewModel::refreshWakeWordStatus,
             )

@@ -66,10 +66,11 @@ class HttpProviderInspector @Inject constructor(
 
         val inspected = withContext(Dispatchers.IO) {
             val lowerUrl = baseUrl.lowercase()
-            val modelsUrl = if (lowerUrl.contains("openrouter.ai")) {
-                "$baseUrl/models?output_modalities=all"
-            } else {
-                "$baseUrl/models"
+            val isGemini = GeminiCodec.isGeminiUrl(baseUrl)
+            val modelsUrl = when {
+                isGemini -> "${GeminiCodec.normalizeBaseUrl(baseUrl)}/models"
+                lowerUrl.contains("openrouter.ai") -> "$baseUrl/models?output_modalities=all"
+                else -> "$baseUrl/models"
             }
 
             runCatching {
@@ -77,7 +78,11 @@ class HttpProviderInspector @Inject constructor(
                     .url(modelsUrl)
                     .apply {
                         if (config.apiKey.isNotBlank()) {
-                            header("Authorization", "Bearer ${config.apiKey.trim()}")
+                            if (isGemini) {
+                                header("x-goog-api-key", config.apiKey.trim())
+                            } else {
+                                header("Authorization", "Bearer ${config.apiKey.trim()}")
+                            }
                         }
                         if (lowerUrl.contains("openrouter.ai")) {
                             header("X-Title", "UzAssistent")
@@ -150,7 +155,7 @@ class HttpProviderInspector @Inject constructor(
                 k.startsWith("sk-atr-") -> DetectedProvider("Atria", "https://api.atria.ai/v1", "deepseek-v3")
                 k.startsWith("sk-dal-") -> DetectedProvider("DAL", "https://api.dal.ai/v1", "deepseek-v3")
                 k.startsWith("sk-or-") -> DetectedProvider("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini")
-                k.startsWith("AIza") -> DetectedProvider("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash")
+                k.startsWith("AIza") -> DetectedProvider("Google Gemini", "https://generativelanguage.googleapis.com/v1beta", "gemini-2.5-flash")
                 k.startsWith("gsk_") -> DetectedProvider("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile")
                 k.startsWith("pplx-") -> DetectedProvider("Perplexity", "https://api.perplexity.ai", "sonar")
                 k.startsWith("xai-") -> DetectedProvider("xAI Grok", "https://api.x.ai/v1", "grok-3-mini")
@@ -272,14 +277,30 @@ class HttpProviderInspector @Inject constructor(
         }
 
         private fun parseModelItem(obj: JsonObject, lowerBaseUrl: String): DiscoveredModel? {
+            val isGemini = lowerBaseUrl.contains("generativelanguage.googleapis.com")
+            if (isGemini) {
+                val methods = obj["supportedGenerationMethods"]?.let { el ->
+                    runCatching { el.jsonArray.mapNotNull { it.jsonPrimitive.contentOrNull } }.getOrNull()
+                }
+                if (!methods.isNullOrEmpty() && methods.none {
+                        it.equals("generateContent", ignoreCase = true) ||
+                            it.equals("bidiGenerateContent", ignoreCase = true)
+                    }
+                ) {
+                    return null
+                }
+            }
             val rawId = obj["id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                .ifBlank { obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty() }
             if (rawId.isEmpty()) return null
-            val cleanId = if (lowerBaseUrl.contains("generativelanguage.googleapis.com")) {
+            val cleanId = if (isGemini) {
                 rawId.removePrefix("models/")
             } else {
                 rawId
             }
-            val displayName = obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { cleanId }
+            val displayName = obj["displayName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                .ifBlank { obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty() }
+                .ifBlank { cleanId }
 
             val arch = runCatching { obj["architecture"]?.jsonObject }.getOrNull()
             val topInputModalities = obj["input_modalities"]?.let { el ->

@@ -71,12 +71,8 @@ object RealtimeProtocolCodec {
 
         RealtimeProtocol.GEMINI_LIVE -> buildJsonObject {
             putJsonObject("setup") {
-                val modelName = if (config.model.startsWith("models/")) {
-                    config.model
-                } else {
-                    "models/${config.model}"
-                }
-                put("model", modelName)
+                val cleanModel = config.model.trim().removePrefix("models/")
+                put("model", "models/$cleanModel")
                 putJsonObject("generationConfig") {
                     putJsonArray("responseModalities") {
                         add(kotlinx.serialization.json.JsonPrimitive("AUDIO"))
@@ -89,8 +85,6 @@ object RealtimeProtocolCodec {
                         }
                     }
                 }
-                putJsonObject("inputAudioTranscription") {}
-                putJsonObject("outputAudioTranscription") {}
                 putJsonObject("inputAudioTranscription") {}
                 putJsonObject("outputAudioTranscription") {}
                 if (config.tools.isNotEmpty()) {

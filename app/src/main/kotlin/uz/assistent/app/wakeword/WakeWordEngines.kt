@@ -66,11 +66,13 @@ class PorcupineWakeWordEngine @Inject constructor(
             return false
         }
         val key = configRepository.wakeWord.value.accessKey.trim()
+        val sensitivity = configRepository.wakeWord.value.sensitivity
+            .coerceIn(WakeWordConfig.MIN_SENSITIVITY, WakeWordConfig.MAX_SENSITIVITY)
         return try {
             val manager = PorcupineManager.Builder()
                 .setAccessKey(key)
                 .setKeywordPath(WakeWordConfig.KEYWORD_ASSET_FILE)
-                .setSensitivity(PORCUPINE_SENSITIVITY)
+                .setSensitivity(sensitivity)
                 .setErrorCallback { err ->
                     Log.w(TAG, "Porcupine runtime error: ${err.javaClass.simpleName}")
                     mainHandler.post {

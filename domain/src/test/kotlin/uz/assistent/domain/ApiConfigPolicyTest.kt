@@ -32,8 +32,12 @@ class ApiConfigPolicyTest {
     @Test
     fun `friendlyHttpError returns exact uzbek messages`() {
         assertEquals("API kalit noto'g'ri.", ApiConfigPolicy.friendlyHttpError(401))
+        assertEquals("API kalit noto'g'ri.", ApiConfigPolicy.friendlyHttpError(403))
+        assertEquals("API kalit noto'g'ri.", ApiConfigPolicy.friendlyHttpError(400, "API_KEY_INVALID: bad key"))
+        assertEquals("Model topilmadi.", ApiConfigPolicy.friendlyHttpError(404))
         assertEquals("Balans yoki limit tugagan.", ApiConfigPolicy.friendlyHttpError(402))
         assertEquals("Balans yoki limit tugagan.", ApiConfigPolicy.friendlyHttpError(429))
+        assertEquals("Balans yoki limit tugagan.", ApiConfigPolicy.friendlyHttpError(429, "RESOURCE_EXHAUSTED: quota exceeded"))
         assertEquals("Provayder serverida xato. Keyinroq urinib ko'ring.", ApiConfigPolicy.friendlyHttpError(500))
         assertEquals("Provayder serverida xato. Keyinroq urinib ko'ring.", ApiConfigPolicy.friendlyHttpError(503))
     }

@@ -52,6 +52,14 @@ interface AiProvider {
     suspend fun complete(messages: List<ChatMessage>): String
 }
 
+/** Native function calling (masalan Gemini API) qo'llab-quvvatlaydigan provayderlar uchun. */
+interface NativeToolCallingProvider : AiProvider {
+    fun streamWithTools(
+        messages: List<ChatMessage>,
+        onToolStep: suspend (uz.assistent.domain.model.ToolStep) -> Unit,
+    ): Flow<String>
+}
+
 interface SearchProvider {
     suspend fun search(query: String, limit: Int = 6): List<Source>
 }

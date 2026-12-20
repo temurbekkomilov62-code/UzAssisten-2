@@ -441,6 +441,41 @@ class VoiceCallViewModel @Inject constructor(
 
     private fun handleRealtimeToolCall(req: RealtimeEvent.ToolCallRequest) {
         viewModelScope.launch {
+            val lowerTool = req.toolName.trim().lowercase()
+            val mutatingDangerousTools = setOf("delete_file", "delete_memory", "clear_memory", "make_payment", "change_settings")
+            if (lowerTool in mutatingDangerousTools) {
+                val pendingActionType = when (lowerTool) {
+                    "delete_file", "delete_memory", "clear_memory" -> "DELETE"
+                    "make_payment" -> "PAYMENT"
+                    "change_settings" -> "SETTINGS"
+                    else -> "APP_ACTION"
+                }
+                val summaryName = Regex(""""(?:name|target|to|recipient|number)"\s*:\s*"([^"]+)"""")
+                    .find(req.argumentsJson)
+                    ?.groupValues
+                    ?.getOrNull(1)
+                    ?.trim()
+                    .orEmpty()
+                    .ifBlank { req.toolName }
+                val pendingStep = ToolStep(
+                    toolName = req.toolName,
+                    inputSummary = summaryName,
+                    outputSummary = "Tasdiq kutilmoqda",
+                    actionType = pendingActionType,
+                    actionPayload = req.argumentsJson,
+                )
+                _state.update { cur ->
+                    cur.copy(lastTools = (cur.lastTools + pendingStep).takeLast(12))
+                }
+                requestPhoneAction(pendingStep)
+                val prompt = DangerousActionPolicy.formatConfirmationPrompt(pendingStep)
+                realtimeProvider.sendToolResult(
+                    req.callId,
+                    req.toolName,
+                    "Tasdiq kutilmoqda: $prompt Foydalanuvchi aniq 'ha' desa bajariladi.",
+                )
+                return@launch
+            }
             val execution = runCatching {
                 realtimeToolExecutor.executeTool(req.toolName, req.argumentsJson)
             }.getOrNull()

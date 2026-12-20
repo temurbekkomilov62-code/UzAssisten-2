@@ -106,7 +106,7 @@ class WebSocketRealtimeProvider @Inject constructor(
                         pendingGeminiSetup = true
                         geminiSetupTimeoutJob?.cancel()
                         geminiSetupTimeoutJob = scope.launch {
-                            delay(1_500L)
+                            delay(GEMINI_SETUP_TIMEOUT_MS)
                             completeHandshakeIfPending(webSocket, sessionConfig, isReconnect, latencyMs)
                         }
                     } else {
@@ -149,7 +149,18 @@ class WebSocketRealtimeProvider @Inject constructor(
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    handleConnectionLost(if (userDisconnected) null else "Realtime aloqa yopildi.")
+                    val safeReason = ApiConfigPolicy.sanitizeErrorMessage(reason)
+                    val nonRecoverable = code == WS_POLICY_VIOLATION ||
+                        safeReason.contains("api key", ignoreCase = true) ||
+                        safeReason.contains("not found", ignoreCase = true)
+                    val displayReason = when {
+                        userDisconnected -> null
+                        code == WS_POLICY_VIOLATION && safeReason.isNotBlank() ->
+                            ApiConfigPolicy.friendlyHttpError(404, safeReason)
+                        safeReason.isNotBlank() -> safeReason
+                        else -> "Realtime aloqa yopildi."
+                    }
+                    handleConnectionLost(displayReason, failFast = nonRecoverable)
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -159,8 +170,9 @@ class WebSocketRealtimeProvider @Inject constructor(
                     } else {
                         ApiConfigPolicy.friendlyNetworkError(ApiConfigPolicy.classifyThrowable(t))
                     }
+                    val nonRecoverable = code == 401 || code == 403 || code == 404
                     Log.w(TAG, "Realtime socket failure (code=${code ?: "network"})")
-                    handleConnectionLost(msg)
+                    handleConnectionLost(msg, failFast = nonRecoverable)
                 }
             },
         )
@@ -186,7 +198,10 @@ class WebSocketRealtimeProvider @Inject constructor(
         return builder.build()
     }
 
-    private fun handleConnectionLost(reason: String?) {
+    private fun handleConnectionLost(reason: String?, failFast: Boolean = false) {
+        pendingGeminiSetup = false
+        geminiSetupTimeoutJob?.cancel()
+        geminiSetupTimeoutJob = null
         _isConnected.value = false
         webSocket = null
         if (userDisconnected) {
@@ -199,7 +214,7 @@ class WebSocketRealtimeProvider @Inject constructor(
             return
         }
         val schedule = RealtimeAudioFormat.RECONNECT_BACKOFF_MS
-        if (reconnectAttempt >= schedule.size) {
+        if (failFast || reconnectAttempt >= schedule.size) {
             _activeProtocol.value = null
             _events.tryEmit(
                 RealtimeEvent.FallbackToHttp(
@@ -326,5 +341,7 @@ class WebSocketRealtimeProvider @Inject constructor(
 
     companion object {
         private const val TAG = "WebSocketRealtime"
+        private const val GEMINI_SETUP_TIMEOUT_MS = 4_000L
+        private const val WS_POLICY_VIOLATION = 1008
     }
 }

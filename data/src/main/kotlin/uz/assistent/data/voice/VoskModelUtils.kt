@@ -53,17 +53,20 @@ object VoskModelUtils {
             }
         }
 
-        // Check if assets contain it, then unpack/sync
-        val inAssets = runCatching {
+        // Check if assets root or assets/models contain it, then unpack/sync to filesDir
+        val assetSourcePath = runCatching {
             val rootAssets = context.assets.list("") ?: emptyArray()
-            rootAssets.contains(modelDirName)
-        }.getOrDefault(false)
+            if (rootAssets.contains(modelDirName)) return@runCatching modelDirName
+            val modelsAssets = context.assets.list("models") ?: emptyArray()
+            if (modelsAssets.contains(modelDirName)) return@runCatching "models/$modelDirName"
+            null
+        }.getOrNull()
 
-        if (inAssets) {
+        if (assetSourcePath != null) {
             return runCatching {
-                StorageService.sync(context, modelDirName, modelDirName)
+                StorageService.sync(context, assetSourcePath, modelDirName)
             }.onFailure {
-                Log.w(TAG, "Failed to unpack asset model $modelDirName: ${it.message}")
+                Log.w(TAG, "Failed to unpack asset model $assetSourcePath: ${it.message}")
             }.getOrNull()
         }
 

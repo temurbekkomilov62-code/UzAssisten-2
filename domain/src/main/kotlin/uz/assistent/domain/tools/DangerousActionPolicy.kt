@@ -14,7 +14,24 @@ object DangerousActionPolicy {
     const val CONFIRM_CALL_PROMPT_UZ = "Qo'ng'iroq qilaymi, janob?"
     const val CONFIRM_TIMEOUT_MS = 60_000L
 
-    private val dangerousActionTypes = setOf(
+    /**
+     * Xavfli toollarning yagona ro'yxati.
+     * Yangi xavfli tool qo'shish uchun shu ro'yxatga nomini qo'shish kifoya.
+     */
+    val dangerousToolNames: Set<String> = setOf(
+        "send_sms",
+        "make_call",
+        "compose_email",
+        "share_to_app",
+        "send_message",
+        "delete_file",
+        "delete_memory",
+        "clear_memory",
+        "make_payment",
+        "change_settings",
+    )
+
+    val dangerousActionTypes: Set<String> = setOf(
         "SMS",
         "CALL",
         "COMPOSE_EMAIL",
@@ -24,7 +41,7 @@ object DangerousActionPolicy {
         "PAYMENT",
     )
 
-    private val dangerousAppActions = setOf(
+    val dangerousAppActions: Set<PhoneAppActionKind> = setOf(
         PhoneAppActionKind.SMS,
         PhoneAppActionKind.CALL,
         PhoneAppActionKind.MESSAGE,
@@ -76,9 +93,7 @@ object DangerousActionPolicy {
         if (type in dangerousActionTypes) return true
 
         val tool = toolName.trim().lowercase()
-        if (tool in setOf("compose_email", "share_to_app", "send_sms", "make_call", "delete_memory", "clear_memory", "change_settings")) {
-            return true
-        }
+        if (tool in dangerousToolNames) return true
 
         if (type == "APP_ACTION") {
             val extracted = extractAppAction(actionPayload)
@@ -132,40 +147,58 @@ object DangerousActionPolicy {
         if (isCallAction(step)) CONFIRM_CALL_PROMPT_UZ else CONFIRM_PROMPT_UZ
 
     /**
-     * Masalan: "Telegram'da Ali'ga 'salom' xabari yuborilsinmi, janob?"
+     * Qisqa va aniq tasdiq matni. Masalan: "Ali'ga SMS yuborilsinmi?"
      */
     fun formatConfirmationPrompt(step: ToolStep): String {
-        if (isCallAction(step)) {
-            return if (step.inputSummary.isNotBlank()) {
-                "${step.inputSummary} — $CONFIRM_CALL_PROMPT_UZ"
-            } else {
-                CONFIRM_CALL_PROMPT_UZ
-            }
-        }
         val payload = step.actionPayload
-        if (step.actionType == "APP_ACTION" && payload.isNotBlank()) {
+        val type = step.actionType.trim().uppercase()
+        val tool = step.toolName.trim().lowercase()
+
+        if (isCallAction(step)) {
+            val name = jsonStringField(payload, "name")
+                .ifBlank { jsonStringField(payload, "target") }
+                .ifBlank { step.inputSummary.substringBefore("(").trim() }
+            return if (name.isNotBlank()) "${name}'ga qo'ng'iroq qilinsinmi?" else "Qo'ng'iroq qilinsinmi?"
+        }
+
+        if (type == "SMS" || tool == "send_sms") {
+            val name = jsonStringField(payload, "name")
+                .ifBlank { jsonStringField(payload, "target") }
+                .ifBlank { step.inputSummary.substringBefore("(").trim() }
+                .ifBlank { redactPhoneNumber(jsonStringField(payload, "number")) }
+            return if (name.isNotBlank()) "${name}'ga SMS yuborilsinmi?" else "SMS yuborilsinmi?"
+        }
+
+        if (type == "APP_ACTION" && payload.isNotBlank()) {
             val action = extractAppAction(payload)?.lowercase().orEmpty()
             val appLabel = jsonStringField(payload, "appLabel").ifBlank { step.inputSummary.substringBefore("•").trim() }
             val target = jsonStringField(payload, "target")
-            val text = jsonStringField(payload, "text")
-            if (action in setOf("message", "msg", "chat", "sms", "send") && appLabel.isNotBlank() && target.isNotBlank() && text.isNotBlank()) {
-                return "${appLabel}'da ${target}'ga '${text.take(80)}' xabari yuborilsinmi, janob?"
+            if (action in setOf("message", "msg", "chat", "send") && target.isNotBlank()) {
+                return if (appLabel.isNotBlank()) "${appLabel}'da ${target}'ga xabar yuborilsinmi?" else "${target}'ga xabar yuborilsinmi?"
             }
+            if (action == "sms" && target.isNotBlank()) {
+                return "${target}'ga SMS yuborilsinmi?"
+            }
+            if (action == "email") {
+                return if (target.isNotBlank()) "${target}'ga email yuborilsinmi?" else "Email yuborilsinmi?"
+            }
+            if (action == "share") return "Ulashilsinmi?"
+            if (action.contains("delete")) return "O'chirilsinmi?"
+            if (action.contains("pay")) return "To'lov bajarilsinmi?"
+            if (action == "settings") return "Sozlama o'zgartirilsinmi?"
         }
-        if (step.actionType == "SMS" && payload.isNotBlank()) {
-            val name = jsonStringField(payload, "name").ifBlank {
-                redactPhoneNumber(jsonStringField(payload, "number"))
-            }
-            val text = jsonStringField(payload, "text")
-            if (name.isNotBlank() && text.isNotBlank()) {
-                return "SMS orqali ${name}'ga '${text.take(80)}' xabari yuborilsinmi, janob?"
-            }
+
+        if (type == "COMPOSE_EMAIL" || tool == "compose_email") {
+            val to = jsonStringField(payload, "to").ifBlank { step.inputSummary.substringBefore("•").trim() }
+            return if (to.isNotBlank()) "${to}'ga email yuborilsinmi?" else "Email yuborilsinmi?"
         }
-        val details = listOf(step.inputSummary, step.outputSummary)
-            .filter { it.isNotBlank() }
-            .joinToString(" — ")
-            .ifBlank { step.toolName }
-        return "$details — $CONFIRM_PROMPT_UZ"
+        if (type == "SHARE_TEXT" || tool == "share_to_app") return "Ulashilsinmi?"
+        if (type == "DELETE" || tool.startsWith("delete") || tool.startsWith("clear")) return "O'chirilsinmi?"
+        if (type == "PAYMENT" || tool.contains("payment")) return "To'lov bajarilsinmi?"
+        if (type == "SETTINGS" || tool == "change_settings") return "Sozlama o'zgartirilsinmi?"
+
+        val details = step.inputSummary.ifBlank { step.toolName }.ifBlank { "Amal" }
+        return "$details — bajarilsinmi?"
     }
 
     private fun jsonStringField(payload: String, key: String): String =

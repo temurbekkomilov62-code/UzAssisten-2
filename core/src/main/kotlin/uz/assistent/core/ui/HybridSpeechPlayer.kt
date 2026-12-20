@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
@@ -15,11 +16,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uz.assistent.domain.ai.VoiceSynthesisEngine
+import uz.assistent.domain.tools.GoogleSpeechPolicy
 
 /**
  * Gibrid ovoz o'qituvchi:
  * 1) Neyro/Klon TTS (ElevenLabs o'zbekcha yoki OpenAI-mos / XTTS-v2) sozlangan bo'lsa, o'sha ovozda o'qiydi.
- * 2) Aks holda qurilmadagi tizim TextToSpeech orqali o'qiydi.
+ * 2) Aks holda Google TextToSpeech dvigatelidan foydalanadi: o'zbek ovozi (`uz-UZ`/`uz`) bo'lsa o'shani,
+ *    bo'lmasa eng yaqin tilni (`ru-RU`, `tr-TR`, `en-US`, tizim standarti) tanlaydi.
+ * Ovoz ma'lumotlari saqlanmaydi — vaqtinchalik bufer fayli darhol o'chiriladi.
  */
 class HybridSpeechPlayer(
     private val context: Context,
@@ -28,20 +32,39 @@ class HybridSpeechPlayer(
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var mediaPlayer: MediaPlayer? = null
+    private var activeTempFile: File? = null
     private var systemTts: TextToSpeech? = null
     private var systemReady = false
     private var systemInitFailed = false
+    private var triedDefaultFallback = false
     private var speakJob: Job? = null
     private var activeUtteranceId: String? = null
     private var pendingSystemText: String? = null
     private var pendingSystemOnComplete: (() -> Unit)? = null
 
+    var activeTtsEnginePackage: String = ""
+        private set
+
+    var activeTtsLocaleTag: String = ""
+        private set
+
     init {
-        systemTts = TextToSpeech(context.applicationContext) { status ->
+        val preferGoogle = GoogleSpeechHelper.isGoogleTtsInstalled(context)
+        if (preferGoogle) {
+            initTts(enginePackage = GoogleSpeechPolicy.GOOGLE_TTS_ENGINE_PACKAGE)
+        } else {
+            triedDefaultFallback = true
+            initTts(enginePackage = null)
+        }
+    }
+
+    private fun initTts(enginePackage: String?) {
+        val listener = TextToSpeech.OnInitListener { status ->
             mainHandler.post {
                 if (status == TextToSpeech.SUCCESS) {
                     systemReady = true
                     systemInitFailed = false
+                    activeTtsEnginePackage = enginePackage ?: systemTts?.defaultEngine.orEmpty()
                     runCatching {
                         systemTts?.setAudioAttributes(
                             AudioAttributes.Builder()
@@ -50,14 +73,7 @@ class HybridSpeechPlayer(
                                 .build(),
                         )
                     }
-                    val uz = Locale("uz", "UZ")
-                    val res = systemTts?.setLanguage(uz)
-                    if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                        val defRes = systemTts?.setLanguage(Locale.getDefault())
-                        if (defRes == TextToSpeech.LANG_MISSING_DATA || defRes == TextToSpeech.LANG_NOT_SUPPORTED) {
-                            systemTts?.language = Locale.US
-                        }
-                    }
+                    activeTtsLocaleTag = configureBestLocaleAndVoice(systemTts)
                     val queuedText = pendingSystemText
                     val queuedComplete = pendingSystemOnComplete
                     pendingSystemText = null
@@ -65,6 +81,11 @@ class HybridSpeechPlayer(
                     if (!queuedText.isNullOrBlank() && queuedComplete != null) {
                         speakSystem(queuedText, queuedComplete)
                     }
+                } else if (!triedDefaultFallback && enginePackage != null) {
+                    triedDefaultFallback = true
+                    runCatching { systemTts?.shutdown() }
+                    systemTts = null
+                    initTts(enginePackage = null)
                 } else {
                     systemInitFailed = true
                     val queuedComplete = pendingSystemOnComplete
@@ -74,6 +95,68 @@ class HybridSpeechPlayer(
                 }
             }
         }
+        systemTts = runCatching {
+            if (enginePackage != null) {
+                TextToSpeech(context.applicationContext, listener, enginePackage)
+            } else {
+                TextToSpeech(context.applicationContext, listener)
+            }
+        }.getOrElse {
+            if (!triedDefaultFallback && enginePackage != null) {
+                triedDefaultFallback = true
+                runCatching { TextToSpeech(context.applicationContext, listener) }.getOrNull()
+            } else {
+                systemInitFailed = true
+                null
+            }
+        }
+    }
+
+    private fun configureBestLocaleAndVoice(tts: TextToSpeech?): String {
+        if (tts == null) return ""
+        val installedVoices: Set<Voice> = runCatching { tts.voices }.getOrNull().orEmpty()
+        val voiceTags = installedVoices
+            .filter { !it.isNetworkConnectionRequired || it.locale != null }
+            .mapNotNull { it.locale?.toLanguageTag() }
+
+        val supportedPriorityTags = GoogleSpeechPolicy.TTS_LOCALE_PRIORITY.filter { tag ->
+            val locale = Locale.forLanguageTag(tag)
+            val availability = runCatching { tts.isLanguageAvailable(locale) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+            availability >= TextToSpeech.LANG_AVAILABLE
+        }
+
+        val chosenTag = GoogleSpeechPolicy.selectBestTtsLocale(voiceTags)
+            ?: GoogleSpeechPolicy.selectBestTtsLocale(supportedPriorityTags)
+            ?: Locale.getDefault().toLanguageTag()
+
+        val chosenLocale = Locale.forLanguageTag(chosenTag)
+        val matchedVoice = installedVoices
+            .filter {
+                val vTag = GoogleSpeechPolicy.normalizeLocaleTag(it.locale?.toLanguageTag().orEmpty())
+                vTag.equals(chosenTag, ignoreCase = true) ||
+                    vTag.substringBefore('-').equals(chosenLocale.language, ignoreCase = true)
+            }
+            .sortedWith(
+                compareByDescending<Voice> { !it.isNetworkConnectionRequired }
+                    .thenByDescending { it.quality },
+            )
+            .firstOrNull()
+
+        if (matchedVoice != null) {
+            runCatching { tts.voice = matchedVoice }
+        }
+        val langResult = runCatching { tts.setLanguage(chosenLocale) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+        if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+            val fallbackLocale = Locale.getDefault()
+            val defRes = runCatching { tts.setLanguage(fallbackLocale) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+            return if (defRes == TextToSpeech.LANG_MISSING_DATA || defRes == TextToSpeech.LANG_NOT_SUPPORTED) {
+                runCatching { tts.language = Locale.US }
+                Locale.US.toLanguageTag()
+            } else {
+                fallbackLocale.toLanguageTag()
+            }
+        }
+        return chosenLocale.toLanguageTag()
     }
 
     fun speak(
@@ -116,6 +199,7 @@ class HybridSpeechPlayer(
             }
         }
         withContext(Dispatchers.Main) {
+            activeTempFile = file
             runCatching {
                 mediaPlayer?.release()
                 mediaPlayer = MediaPlayer().apply {
@@ -127,11 +211,11 @@ class HybridSpeechPlayer(
                     )
                     setDataSource(file.absolutePath)
                     setOnCompletionListener {
-                        file.delete()
+                        deleteActiveTempFile()
                         mainHandler.post { onComplete() }
                     }
                     setOnErrorListener { _, _, _ ->
-                        file.delete()
+                        deleteActiveTempFile()
                         speakSystem(fallbackText, onComplete)
                         true
                     }
@@ -139,9 +223,17 @@ class HybridSpeechPlayer(
                     start()
                 }
             }.onFailure {
-                file.delete()
+                deleteActiveTempFile()
                 speakSystem(fallbackText, onComplete)
             }
+        }
+    }
+
+    private fun deleteActiveTempFile() {
+        val file = activeTempFile
+        activeTempFile = null
+        if (file != null) {
+            runCatching { file.delete() }
         }
     }
 
@@ -200,6 +292,7 @@ class HybridSpeechPlayer(
             mediaPlayer?.release()
         }
         mediaPlayer = null
+        deleteActiveTempFile()
         runCatching { systemTts?.stop() }
     }
 
@@ -209,3 +302,4 @@ class HybridSpeechPlayer(
         systemTts = null
     }
 }
+

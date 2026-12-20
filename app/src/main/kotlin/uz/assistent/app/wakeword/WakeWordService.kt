@@ -45,7 +45,7 @@ class WakeWordService : Service() {
     @Inject lateinit var configRepository: ConfigRepository
     @Inject lateinit var settingsRepository: SettingsRepository
     @Inject lateinit var porcupineEngine: PorcupineWakeWordEngine
-    @Inject lateinit var voskEngine: VoskGrammarWakeWordEngine
+    @Inject lateinit var voskEngine: VoskWakeWordEngine
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -105,7 +105,12 @@ class WakeWordService : Service() {
             return START_NOT_STICKY
         }
 
-        val ongoingNotification = buildOngoingNotification(getString(CoreR.string.wake_word_notif_listening))
+        val initialNotifText = if (engine is VoskWakeWordEngine) {
+            getString(CoreR.string.wake_word_status_loading)
+        } else {
+            getString(CoreR.string.wake_word_notif_listening)
+        }
+        val ongoingNotification = buildOngoingNotification(initialNotifText)
         val startedForeground = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(
@@ -124,22 +129,54 @@ class WakeWordService : Service() {
 
         if (!startedForeground) return START_NOT_STICKY
 
-        val started = engine.start(
-            onDetected = { mainHandler.post { onWakeWordDetected() } },
-            onError = { err ->
-                mainHandler.post {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        return if (engine is VoskWakeWordEngine) {
+            val started = engine.startAsync(
+                onLoading = {
+                    WakeWordState.setLoading(true)
+                    WakeWordState.setListening(false)
+                    WakeWordState.setError(null)
+                    nm?.notify(NOTIFICATION_ID, buildOngoingNotification(getString(CoreR.string.wake_word_status_loading)))
+                },
+                onStarted = {
+                    if (!isPausedForCall) {
+                        WakeWordState.setLoading(false)
+                        WakeWordState.setListening(true)
+                        WakeWordState.setError(null)
+                        nm?.notify(NOTIFICATION_ID, buildOngoingNotification(getString(CoreR.string.wake_word_notif_listening)))
+                    } else {
+                        engine.stop()
+                    }
+                },
+                onDetected = { onWakeWordDetected() },
+                onError = { err ->
                     reportError(err)
                     stopAndRelease()
-                }
-            },
-        )
-        return if (started) {
-            WakeWordState.setListening(true)
-            WakeWordState.setError(null)
-            START_STICKY
+                },
+            )
+            if (started) START_STICKY else {
+                stopAndRelease()
+                START_NOT_STICKY
+            }
         } else {
-            stopAndRelease()
-            START_NOT_STICKY
+            val started = engine.start(
+                onDetected = { mainHandler.post { onWakeWordDetected() } },
+                onError = { err ->
+                    mainHandler.post {
+                        reportError(err)
+                        stopAndRelease()
+                    }
+                },
+            )
+            if (started) {
+                WakeWordState.setLoading(false)
+                WakeWordState.setListening(true)
+                WakeWordState.setError(null)
+                START_STICKY
+            } else {
+                stopAndRelease()
+                START_NOT_STICKY
+            }
         }
     }
 
@@ -158,6 +195,7 @@ class WakeWordService : Service() {
         isPausedForCall = true
         porcupineEngine.stop()
         voskEngine.stop()
+        WakeWordState.setLoading(false)
         WakeWordState.setListening(false)
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         nm?.notify(NOTIFICATION_ID, buildOngoingNotification(getString(CoreR.string.wake_word_notif_paused)))
@@ -185,6 +223,7 @@ class WakeWordService : Service() {
         isPausedForCall = false
         porcupineEngine.stop()
         voskEngine.stop()
+        WakeWordState.setLoading(false)
         WakeWordState.setListening(false)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -193,6 +232,7 @@ class WakeWordService : Service() {
     override fun onDestroy() {
         porcupineEngine.stop()
         voskEngine.stop()
+        WakeWordState.setLoading(false)
         WakeWordState.setListening(false)
         mainHandler.removeCallbacksAndMessages(null)
         serviceScope.cancel()
@@ -203,6 +243,7 @@ class WakeWordService : Service() {
         ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     private fun reportError(message: String) {
+        WakeWordState.setLoading(false)
         WakeWordState.setError(message)
         WakeWordState.setListening(false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

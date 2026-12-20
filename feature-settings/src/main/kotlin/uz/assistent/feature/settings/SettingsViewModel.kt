@@ -70,6 +70,7 @@ class SettingsViewModel @Inject constructor(
     val isUsingFallback: StateFlow<Boolean> = ActiveProviderTracker.usingFallback
     val wakeWordConfig: StateFlow<WakeWordConfig> = config.wakeWord
     val isWakeWordListening: StateFlow<Boolean> = wakeWordController.isListening
+    val isWakeWordLoading: StateFlow<Boolean> = wakeWordController.isLoading
     val wakeWordError: StateFlow<String?> = wakeWordController.lastError
     val capabilities: StateFlow<ProviderCapabilities> = inspector.capabilities
     val modelProfiles: StateFlow<List<ModelProfile>> = config.modelProfiles
@@ -296,6 +297,12 @@ class SettingsViewModel @Inject constructor(
         val current = config.wakeWord.value
         config.saveWakeWord(current.copy(engineType = type))
         refreshWakeWordStatus()
+    }
+
+    fun saveWakeWordSensitivity(sensitivity: Float) {
+        val clamped = sensitivity.coerceIn(WakeWordConfig.MIN_SENSITIVITY, WakeWordConfig.MAX_SENSITIVITY)
+        val current = config.wakeWord.value
+        config.saveWakeWord(current.copy(sensitivity = clamped))
     }
 
     fun setWakeWordEnabled(enabled: Boolean) {

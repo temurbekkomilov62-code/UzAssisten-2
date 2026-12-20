@@ -49,11 +49,18 @@ class AppShellViewModel @Inject constructor(
     fun syncWakeWordOnStart() {
         viewModelScope.launch {
             val enabled = settingsRepository.settings.first().wakeWordEnabled
-            val ready = config.wakeWord.value.isConfigured && wakeWordController.isKeywordAssetPresent()
+            val cfg = config.wakeWord.value
+            val modelPresent = wakeWordController.isModelPresent(cfg.engineType)
+            val ready = when (cfg.engineType) {
+                uz.assistent.domain.ai.WakeWordEngineType.PICOVOICE -> cfg.isConfigured && modelPresent
+                uz.assistent.domain.ai.WakeWordEngineType.VOSK -> modelPresent
+            }
             if (enabled && !ready) {
                 settingsRepository.setWakeWordEnabled(false)
                 wakeWordController.stop()
-            } else if (enabled && !isVoiceCallOpen && !isInlineMicActive && !wakeWordController.isListening.value) {
+            } else if (enabled && !isVoiceCallOpen && !isInlineMicActive &&
+                !wakeWordController.isListening.value && !wakeWordController.isLoading.value
+            ) {
                 wakeWordController.start()
             }
         }
