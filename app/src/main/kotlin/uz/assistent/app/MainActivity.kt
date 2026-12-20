@@ -70,7 +70,11 @@ class MainActivity : AppCompatActivity() {
 
         if (intent.getBooleanExtra(WakeWordService.EXTRA_WAKE_WORD_TRIGGER, false)) {
             intent.removeExtra(WakeWordService.EXTRA_WAKE_WORD_TRIGGER)
-            sharedRequest.value = SharedLaunchRequest(id = UUID.randomUUID().toString(), openVoice = true)
+            sharedRequest.value = SharedLaunchRequest(
+                id = UUID.randomUUID().toString(),
+                openVoice = true,
+                autoStartListening = true,
+            )
             return
         }
 

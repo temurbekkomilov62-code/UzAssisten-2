@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -40,20 +42,58 @@ class AppShellViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
 
-    private var wasVoiceCallOpen = false
+    private var isVoiceCallOpen = false
+    private var isInlineMicActive = false
+    private var resumeJob: Job? = null
+
+    fun syncWakeWordOnStart() {
+        viewModelScope.launch {
+            val enabled = settingsRepository.settings.first().wakeWordEnabled
+            val ready = config.wakeWord.value.isConfigured && wakeWordController.isKeywordAssetPresent()
+            if (enabled && !ready) {
+                settingsRepository.setWakeWordEnabled(false)
+                wakeWordController.stop()
+            } else if (enabled && !isVoiceCallOpen && !isInlineMicActive && !wakeWordController.isListening.value) {
+                wakeWordController.start()
+            }
+        }
+    }
 
     fun onVoiceCallVisibilityChanged(isOpen: Boolean) {
-        if (isOpen == wasVoiceCallOpen) return
-        wasVoiceCallOpen = isOpen
-        if (isOpen) {
+        if (isOpen == isVoiceCallOpen) return
+        isVoiceCallOpen = isOpen
+        syncWakeWordMicOwnership()
+    }
+
+    fun onInlineMicActiveChanged(isActive: Boolean) {
+        if (isActive == isInlineMicActive) return
+        isInlineMicActive = isActive
+        syncWakeWordMicOwnership()
+    }
+
+    private fun syncWakeWordMicOwnership() {
+        resumeJob?.cancel()
+        if (isVoiceCallOpen || isInlineMicActive) {
             wakeWordController.pauseForVoiceCall()
         } else {
-            viewModelScope.launch {
+            resumeJob = viewModelScope.launch {
+                delay(MIC_RELEASE_HANDOFF_DELAY_MS)
+                if (isVoiceCallOpen || isInlineMicActive) return@launch
                 val enabled = settingsRepository.settings.first().wakeWordEnabled
-                if (enabled && config.wakeWord.value.isConfigured && wakeWordController.isKeywordAssetPresent()) {
+                val cfg = config.wakeWord.value
+                val modelPresent = wakeWordController.isModelPresent(cfg.engineType)
+                val canRun = when (cfg.engineType) {
+                    uz.assistent.domain.ai.WakeWordEngineType.PICOVOICE -> cfg.isConfigured && modelPresent
+                    uz.assistent.domain.ai.WakeWordEngineType.VOSK -> modelPresent
+                }
+                if (enabled && canRun) {
                     wakeWordController.resumeAfterVoiceCall()
                 }
             }
         }
+    }
+
+    companion object {
+        const val MIC_RELEASE_HANDOFF_DELAY_MS = 250L
     }
 }

@@ -69,7 +69,8 @@ abstract class DataModule {
     @Binds abstract fun deviceControl(impl: AndroidDeviceControlGateway): DeviceControlGateway
     @Binds abstract fun screenAgent(impl: AndroidScreenAgentController): ScreenAgentController
     @Binds abstract fun voiceEngine(impl: HttpVoiceSynthesisEngine): VoiceSynthesisEngine
-    @Binds abstract fun speechEngine(impl: HttpSpeechTranscriptionEngine): SpeechTranscriptionEngine
+    @Binds abstract fun speechEngine(impl: uz.assistent.data.voice.CompositeSpeechToTextEngine): SpeechTranscriptionEngine
+    @Binds abstract fun speechToTextEngine(impl: uz.assistent.data.voice.CompositeSpeechToTextEngine): uz.assistent.domain.ai.SpeechToTextEngine
     @Binds abstract fun realtimeProvider(impl: WebSocketRealtimeProvider): RealtimeProvider
     @Binds abstract fun realtimeToolExecutor(impl: RealtimeToolExecutorImpl): RealtimeToolExecutor
     @Binds abstract fun pipelineFactory(impl: PipelineFactoryImpl): PipelineFactory

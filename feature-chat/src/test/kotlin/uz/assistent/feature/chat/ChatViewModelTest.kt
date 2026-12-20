@@ -199,6 +199,47 @@ class ChatViewModelTest {
         stateJob.cancel()
     }
 
+    @Test
+    fun submitVoiceCommand_handlesDangerousConfirmationIdenticallyToVoiceMode() = runTest(testDispatcher) {
+        val logs = FakeToolLogRepository()
+        val vm = createViewModel(toolLogRepository = logs)
+        val stateJob = backgroundScope.launch(testDispatcher) { vm.state.collect {} }
+        val approved = mutableListOf<ToolStep>()
+        val approveJob = backgroundScope.launch(testDispatcher) { vm.executeApprovedAction.collect { approved += it } }
+
+        val smsStep = ToolStep(
+            toolName = "send_sms",
+            inputSummary = "Ali (+998901234567)",
+            outputSummary = "Tayyor",
+            actionType = "SMS",
+            actionPayload = """{"number":"+998901234567","text":"Salom"}""",
+        )
+
+        // "yo'q" cancels via inline mic transcript
+        vm.requestPhoneAction(smsStep)
+        vm.submitVoiceCommand("yo'q", SearchMode.QUICK)
+        assertNull(vm.state.value.pendingDangerousAction)
+        assertTrue(approved.isEmpty())
+        assertEquals("CANCELLED", logs.entries.last().status)
+
+        // Unclear phrase also cancels
+        vm.requestPhoneAction(smsStep)
+        vm.submitVoiceCommand("bilmadim", SearchMode.QUICK)
+        assertNull(vm.state.value.pendingDangerousAction)
+        assertTrue(approved.isEmpty())
+        assertEquals("CANCELLED", logs.entries.last().status)
+
+        // Explicit "ha" executes
+        vm.requestPhoneAction(smsStep)
+        vm.submitVoiceCommand("ha", SearchMode.QUICK)
+        assertNull(vm.state.value.pendingDangerousAction)
+        assertEquals(listOf(smsStep), approved)
+        assertEquals("EXECUTED", logs.entries.last().status)
+
+        approveJob.cancel()
+        stateJob.cancel()
+    }
+
     private fun createViewModel(
         settingsRepository: FakeSettingsRepository = FakeSettingsRepository(),
         conversations: FakeConversationRepository = FakeConversationRepository(),

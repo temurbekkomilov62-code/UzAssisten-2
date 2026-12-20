@@ -92,7 +92,9 @@ import uz.assistent.core.ui.theme.JarvisColors
 import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
 import uz.assistent.domain.model.AppLanguage
 import uz.assistent.domain.model.ModelProfile
+import uz.assistent.domain.model.SttMode
 import uz.assistent.domain.model.TokenUsageStats
+import uz.assistent.domain.model.TtsProviderType
 import uz.assistent.domain.model.VoiceConfig
 import uz.assistent.domain.tools.ApiConfigPolicy
 
@@ -118,6 +120,8 @@ fun SettingsScreen(
     val account by viewModel.accountProfile.collectAsStateWithLifecycle()
     val isScreenAgentEnabled by viewModel.isScreenAgentEnabled.collectAsStateWithLifecycle()
     val ai by viewModel.ai.collectAsStateWithLifecycle()
+    val voiceConfig by viewModel.voice.collectAsStateWithLifecycle()
+    val sttConfig by viewModel.stt.collectAsStateWithLifecycle()
     val activeProviderName by viewModel.activeProviderName.collectAsStateWithLifecycle()
     val isUsingFallback by viewModel.isUsingFallback.collectAsStateWithLifecycle()
     val wakeWordConfig by viewModel.wakeWordConfig.collectAsStateWithLifecycle()
@@ -442,6 +446,10 @@ fun SettingsScreen(
                                             Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                             verticalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
+                                            val isLiveVerifiedPreset = capabilities.tested &&
+                                                capabilities.reachable &&
+                                                capabilities.baseUrl.trimEnd('/').equals(p.baseUrl.trimEnd('/'), ignoreCase = true)
+                                            val isVerifiedPreset = p.verified || isLiveVerifiedPreset
                                             Row(
                                                 Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -454,13 +462,13 @@ fun SettingsScreen(
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
-                                                if (!p.verified) {
-                                                    Text(
-                                                        stringResource(CoreR.string.api_badge_unverified),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = JarvisColors.Warning,
-                                                    )
-                                                }
+                                                Text(
+                                                    stringResource(
+                                                        if (isVerifiedPreset) CoreR.string.api_badge_verified else CoreR.string.api_badge_unverified,
+                                                    ),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (isVerifiedPreset) JarvisColors.Success else JarvisColors.Warning,
+                                                )
                                             }
                                             Text(
                                                 p.baseUrl,
@@ -774,15 +782,28 @@ fun SettingsScreen(
             }
 
             WakeWordSettingsCard(
+                engineType = wakeWordConfig.engineType,
                 accessKeyStored = wakeWordConfig.accessKey,
                 wakeWordEnabled = s.wakeWordEnabled,
                 isListening = isWakeWordListening,
                 isAssetPresent = wakeWordAssetPresent,
                 isBatteryOptimizationIgnored = batteryOptimizationIgnored,
                 lastError = wakeWordError,
+                onSelectEngine = viewModel::saveWakeWordEngine,
                 onSaveKey = viewModel::saveWakeWordKey,
                 onToggleEnabled = viewModel::setWakeWordEnabled,
                 onRefreshStatus = viewModel::refreshWakeWordStatus,
+            )
+
+            VoiceAndSttSettingsCard(
+                voiceConfig = voiceConfig,
+                sttConfig = sttConfig,
+                discoveredTtsModel = capabilities.ttsModel,
+                discoveredSttModel = capabilities.sttModel,
+                onSaveVoice = viewModel::saveVoiceConfig,
+                onClearVoiceKey = viewModel::clearVoiceApiKey,
+                onSaveStt = viewModel::saveSttConfig,
+                onClearSttKey = viewModel::clearSttApiKey,
             )
 
             PhonePermissionsCard()
@@ -1509,3 +1530,244 @@ private fun AppLanguage.label() = stringResource(
         AppLanguage.EN -> CoreR.string.lang_en
     },
 )
+
+@Composable
+private fun VoiceAndSttSettingsCard(
+    voiceConfig: VoiceConfig,
+    sttConfig: uz.assistent.domain.model.SttConfig,
+    discoveredTtsModel: String?,
+    discoveredSttModel: String?,
+    onSaveVoice: (TtsProviderType, String, String, String, String) -> Unit,
+    onClearVoiceKey: () -> Unit,
+    onSaveStt: (SttMode, String, String, String) -> Unit,
+    onClearSttKey: () -> Unit,
+) {
+    val context = LocalContext.current
+    var selectedTts by remember(voiceConfig.provider) { mutableStateOf(voiceConfig.provider) }
+    var ttsUrl by remember(voiceConfig.baseUrl) { mutableStateOf(voiceConfig.baseUrl) }
+    var ttsApiKeyInput by remember { mutableStateOf("") }
+    var ttsVoiceId by remember(voiceConfig.voiceId) { mutableStateOf(voiceConfig.voiceId) }
+    var ttsModelId by remember(voiceConfig.modelId) { mutableStateOf(voiceConfig.modelId) }
+
+    var selectedStt by remember(sttConfig.mode) { mutableStateOf(sttConfig.mode) }
+    var sttUrl by remember(sttConfig.baseUrl) { mutableStateOf(sttConfig.baseUrl) }
+    var sttApiKeyInput by remember { mutableStateOf("") }
+    var sttModel by remember(sttConfig.model) { mutableStateOf(sttConfig.model) }
+
+    val activeStatusLabel = when (selectedTts) {
+        TtsProviderType.AUTO -> discoveredTtsModel ?: stringResource(CoreR.string.tts_mode_auto)
+        TtsProviderType.SYSTEM -> stringResource(CoreR.string.tts_mode_system)
+        TtsProviderType.ELEVENLABS -> stringResource(CoreR.string.tts_mode_elevenlabs)
+        TtsProviderType.OPENAI_COMPAT -> stringResource(CoreR.string.tts_mode_openai_compat)
+    }
+
+    SectionCard(
+        title = stringResource(CoreR.string.settings_voice_stt_title),
+        statusColor = if (selectedTts == TtsProviderType.SYSTEM) JarvisColors.Warning else JarvisColors.Success,
+        statusLabel = activeStatusLabel,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                stringResource(CoreR.string.tts_provider_label),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            ChipRow(
+                items = TtsProviderType.entries,
+                selected = selectedTts,
+                label = { mode ->
+                    stringResource(
+                        when (mode) {
+                            TtsProviderType.AUTO -> CoreR.string.tts_mode_auto
+                            TtsProviderType.SYSTEM -> CoreR.string.tts_mode_system
+                            TtsProviderType.ELEVENLABS -> CoreR.string.tts_mode_elevenlabs
+                            TtsProviderType.OPENAI_COMPAT -> CoreR.string.tts_mode_openai_compat
+                        },
+                    )
+                },
+                onSelect = { mode ->
+                    selectedTts = mode
+                    if (mode == TtsProviderType.ELEVENLABS && ttsUrl.isBlank()) {
+                        ttsUrl = "https://api.elevenlabs.io/v1"
+                        if (ttsVoiceId == "alloy" || ttsVoiceId.isBlank()) ttsVoiceId = "JBFqnCBsd6RMkjVDRZzb"
+                        if (ttsModelId == "tts-1" || ttsModelId.isBlank()) ttsModelId = "eleven_multilingual_v2"
+                    } else if (mode == TtsProviderType.OPENAI_COMPAT) {
+                        if (ttsVoiceId.isBlank() || ttsVoiceId == "JBFqnCBsd6RMkjVDRZzb") ttsVoiceId = "alloy"
+                        if (ttsModelId.isBlank() || ttsModelId == "eleven_multilingual_v2") ttsModelId = "tts-1"
+                    }
+                },
+            )
+
+            Text(
+                stringResource(CoreR.string.voice_auto_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            if (selectedTts != TtsProviderType.SYSTEM) {
+                OutlinedTextField(
+                    value = ttsUrl,
+                    onValueChange = { ttsUrl = it },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    label = { Text(stringResource(CoreR.string.field_voice_url)) },
+                    placeholder = { Text(stringResource(CoreR.string.tts_url_placeholder)) },
+                    modifier = Modifier.fillMaxWidth().testTag("settings_tts_url"),
+                )
+                OutlinedTextField(
+                    value = ttsApiKeyInput,
+                    onValueChange = { ttsApiKeyInput = it },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    label = { Text(stringResource(CoreR.string.field_voice_key)) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth().testTag("settings_tts_key"),
+                )
+                if (voiceConfig.apiKey.isNotBlank()) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            stringResource(CoreR.string.tts_key_masked_summary, ApiConfigPolicy.maskApiKey(voiceConfig.apiKey)),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = onClearVoiceKey, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(stringResource(CoreR.string.delete), color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = ttsVoiceId,
+                        onValueChange = { ttsVoiceId = it },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        label = { Text(stringResource(CoreR.string.field_voice_id)) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = ttsModelId,
+                        onValueChange = { ttsModelId = it },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        label = { Text(stringResource(CoreR.string.field_voice_model)) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Text(
+                stringResource(CoreR.string.settings_stt),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            ChipRow(
+                items = SttMode.entries,
+                selected = selectedStt,
+                label = { mode ->
+                    stringResource(
+                        when (mode) {
+                            SttMode.AUTO -> CoreR.string.stt_mode_auto
+                            SttMode.CLOUD_WHISPER -> CoreR.string.stt_mode_cloud
+                            SttMode.SYSTEM -> CoreR.string.stt_mode_system
+                            SttMode.VOSK -> CoreR.string.stt_mode_vosk
+                        },
+                    )
+                },
+                onSelect = { selectedStt = it },
+            )
+            if (discoveredSttModel != null) {
+                Text(
+                    "${stringResource(CoreR.string.cap_stt_label)}: $discoveredSttModel",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = JarvisColors.Success,
+                )
+            }
+            if (selectedStt == SttMode.VOSK) {
+                val hasVoskSttModel = remember(context) {
+                    java.io.File(context.filesDir, "vosk-model-uz").exists() ||
+                        java.io.File(context.filesDir, "vosk-model").exists() ||
+                        (runCatching { context.assets.list("")?.contains("vosk-model-uz") == true }.getOrDefault(false)) ||
+                        (runCatching { context.assets.list("")?.contains("vosk-model") == true }.getOrDefault(false))
+                }
+                Text(
+                    text = if (hasVoskSttModel) {
+                        "Vosk offline modeli yuklangan (vosk-model-uz)"
+                    } else {
+                        stringResource(CoreR.string.stt_missing_vosk_model, "vosk-model-uz")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (hasVoskSttModel) JarvisColors.Success else MaterialTheme.colorScheme.error,
+                )
+            }
+            if (selectedStt != SttMode.SYSTEM && selectedStt != SttMode.VOSK) {
+                OutlinedTextField(
+                    value = sttUrl,
+                    onValueChange = { sttUrl = it },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    label = { Text(stringResource(CoreR.string.field_stt_url)) },
+                    modifier = Modifier.fillMaxWidth().testTag("settings_stt_url"),
+                )
+                OutlinedTextField(
+                    value = sttApiKeyInput,
+                    onValueChange = { sttApiKeyInput = it },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    label = { Text(stringResource(CoreR.string.field_stt_key)) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth().testTag("settings_stt_key"),
+                )
+                if (sttConfig.apiKey.isNotBlank()) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            stringResource(CoreR.string.stt_key_masked_summary, ApiConfigPolicy.maskApiKey(sttConfig.apiKey)),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = onClearSttKey, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(stringResource(CoreR.string.delete), color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = sttModel,
+                    onValueChange = { sttModel = it },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    label = { Text(stringResource(CoreR.string.field_stt_model)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            Button(
+                onClick = {
+                    onSaveVoice(selectedTts, ttsUrl, ttsApiKeyInput, ttsVoiceId, ttsModelId)
+                    onSaveStt(selectedStt, sttUrl, sttApiKeyInput, sttModel)
+                    ttsApiKeyInput = ""
+                    sttApiKeyInput = ""
+                    Toast.makeText(
+                        context,
+                        context.getString(CoreR.string.tts_stt_saved_toast),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                },
+                shape = CircleShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("settings_save_voice_stt_button"),
+            ) {
+                Text(stringResource(CoreR.string.tts_stt_save_button))
+            }
+        }
+    }
+}

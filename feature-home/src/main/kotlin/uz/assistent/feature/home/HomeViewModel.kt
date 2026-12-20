@@ -23,6 +23,13 @@ import uz.assistent.domain.model.TokenUsageStats
 import uz.assistent.domain.repository.SettingsRepository
 import uz.assistent.domain.tools.ApiConfigPolicy
 
+enum class JarvisWakeStatus {
+    ACTIVE,
+    NEEDS_KEY,
+    MISSING_MODEL,
+    DISABLED,
+}
+
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val config: ConfigRepository,
@@ -53,16 +60,46 @@ class HomeViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TokenUsageStats())
 
     private val screenAgentPoll = MutableStateFlow(screenAgentController.isEnabled())
+    private val keywordAssetPoll = MutableStateFlow(wakeWordController.isKeywordAssetPresent())
+
     val isScreenAgentEnabled: StateFlow<Boolean> = combine(
         screenAgentController.isActive,
         screenAgentPoll,
     ) { active, enabled -> active || enabled }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), screenAgentController.isEnabled())
 
-    val isWakeWordEnabled: StateFlow<Boolean> = combine(
+    val jarvisWakeStatus: StateFlow<JarvisWakeStatus> = combine(
+        config.wakeWord,
         settingsRepository.settings.map { it.wakeWordEnabled },
         wakeWordController.isListening,
-    ) { settingOn, listening -> listening || (settingOn && config.wakeWord.value.isConfigured) }
+        keywordAssetPoll,
+    ) { wakeCfg, settingOn, listening, _ ->
+        val modelPresent = wakeWordController.isModelPresent(wakeCfg.engineType)
+        when {
+            wakeCfg.engineType == uz.assistent.domain.ai.WakeWordEngineType.PICOVOICE && !wakeCfg.isConfigured ->
+                JarvisWakeStatus.NEEDS_KEY
+            !modelPresent -> JarvisWakeStatus.MISSING_MODEL
+            listening || settingOn -> JarvisWakeStatus.ACTIVE
+            else -> JarvisWakeStatus.DISABLED
+        }
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        run {
+            val initialCfg = config.wakeWord.value
+            val initialModelPresent = wakeWordController.isModelPresent(initialCfg.engineType)
+            when {
+                initialCfg.engineType == uz.assistent.domain.ai.WakeWordEngineType.PICOVOICE && !initialCfg.isConfigured ->
+                    JarvisWakeStatus.NEEDS_KEY
+                !initialModelPresent -> JarvisWakeStatus.MISSING_MODEL
+                wakeWordController.isListening.value -> JarvisWakeStatus.ACTIVE
+                else -> JarvisWakeStatus.DISABLED
+            }
+        },
+    )
+
+    val isWakeWordEnabled: StateFlow<Boolean> = jarvisWakeStatus
+        .map { it == JarvisWakeStatus.ACTIVE }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     val isRealtimeVoice: StateFlow<Boolean> = config.ai
@@ -77,6 +114,7 @@ class HomeViewModel @Inject constructor(
 
     fun refreshSystemStatus() {
         screenAgentPoll.value = screenAgentController.isEnabled()
+        keywordAssetPoll.value = wakeWordController.isKeywordAssetPresent()
     }
 
     fun selectModel(modelId: String) {

@@ -56,7 +56,10 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -126,6 +129,7 @@ data class SharedLaunchRequest(
     val id: String,
     val query: String? = null,
     val openVoice: Boolean = false,
+    val autoStartListening: Boolean = false,
 )
 
 @Composable
@@ -145,6 +149,11 @@ fun UzAssistentApp(
     val recentChats by shellViewModel.recentConversations.collectAsStateWithLifecycle()
     val tokenUsage by shellViewModel.tokenUsage.collectAsStateWithLifecycle()
     val providerLabel by shellViewModel.activeProviderLabel.collectAsStateWithLifecycle()
+    var autoStartVoiceFromWakeWord by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        shellViewModel.syncWakeWordOnStart()
+    }
 
     LaunchedEffect(currentRoute) {
         shellViewModel.onVoiceCallVisibilityChanged(currentRoute == Routes.VOICE_CALL)
@@ -153,6 +162,9 @@ fun UzAssistentApp(
     LaunchedEffect(sharedRequest?.id) {
         val req = sharedRequest ?: return@LaunchedEffect
         if (req.openVoice) {
+            if (req.autoStartListening) {
+                autoStartVoiceFromWakeWord = true
+            }
             if (currentRoute != Routes.VOICE_CALL) {
                 navController.navigate(Routes.VOICE_CALL) {
                     launchSingleTop = true
@@ -222,6 +234,7 @@ fun UzAssistentApp(
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                         onOpenVoiceCall = { navController.navigate(Routes.VOICE_CALL) },
                         onSubmit = { q, m -> navController.navigate(Routes.chat(query = q, mode = m)) },
+                        onMicActiveChanged = shellViewModel::onInlineMicActiveChanged,
                     )
                 }
                 composable(TopDestination.DISCOVER.route) {
@@ -252,12 +265,15 @@ fun UzAssistentApp(
                         onBack = { navController.popBackStack() },
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                         onOpenVoiceCall = { navController.navigate(Routes.VOICE_CALL) },
+                        onMicActiveChanged = shellViewModel::onInlineMicActiveChanged,
                     )
                 }
                 composable(Routes.VOICE_CALL) {
                     VoiceCallScreen(
                         onBack = { navController.popBackStack() },
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                        autoStartListening = autoStartVoiceFromWakeWord,
+                        onAutoStartConsumed = { autoStartVoiceFromWakeWord = false },
                     )
                 }
                 composable(TopDestination.SPACES.route) {

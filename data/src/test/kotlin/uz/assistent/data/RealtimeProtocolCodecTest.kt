@@ -56,6 +56,8 @@ class RealtimeProtocolCodecTest {
         assertTrue(json.contains("\"setup\""))
         assertTrue(json.contains("\"models/gemini-2.0-flash-live-001\""))
         assertTrue(json.contains("\"AUDIO\""))
+        assertTrue(json.contains("\"inputAudioTranscription\""))
+        assertTrue(json.contains("\"outputAudioTranscription\""))
         assertFalse(json.contains("AIzaTestKey1234567890"))
     }
 
@@ -224,13 +226,15 @@ class RealtimeProtocolCodecTest {
                   ]
                 },
                 "turnComplete": true,
-                "inputTranscription": {"text": "Hozir soat necha?"}
+                "inputTranscription": {"text": "Hozir soat necha?"},
+                "outputTranscription": {"text": "Soat 10:00."}
               }
             }
         """.trimIndent()
         val events = RealtimeProtocolCodec.parseServerEvent(RealtimeProtocol.GEMINI_LIVE, raw, decodeB64)
         assertTrue(events.contains(RealtimeEvent.SpeechStarted))
         assertTrue(events.contains(RealtimeEvent.ResponseText("Salom!", isFinal = false)))
+        assertTrue(events.contains(RealtimeEvent.ResponseText("Soat 10:00.", isFinal = false)))
         assertTrue(events.contains(RealtimeEvent.ResponseText("", isFinal = true)))
         assertTrue(events.contains(RealtimeEvent.FinalTranscript("Hozir soat necha?")))
         val audio = events.filterIsInstance<RealtimeEvent.ResponseAudioChunk>().single()

@@ -17,24 +17,37 @@ class VoiceAudioRecorder(private val context: Context) {
     fun start(fileName: String = "stt_recording.m4a"): Result<Unit> = runCatching {
         stopAndDelete()
         val file = File(context.cacheDir, fileName)
+        val mr = runCatching {
+            configureRecorder(file, MediaRecorder.AudioSource.VOICE_RECOGNITION)
+        }.getOrElse {
+            configureRecorder(file, MediaRecorder.AudioSource.MIC)
+        }
+        recorder = mr
+        outputFile = file
+    }.onFailure {
+        stopAndDelete()
+    }
+
+    private fun configureRecorder(file: File, audioSource: Int): MediaRecorder {
         val mr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             MediaRecorder(context)
         } else {
             @Suppress("DEPRECATION")
             MediaRecorder()
         }
-        mr.setAudioSource(MediaRecorder.AudioSource.MIC)
-        mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-        mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-        mr.setAudioSamplingRate(16_000)
-        mr.setAudioEncodingBitRate(64_000)
-        mr.setOutputFile(file.absolutePath)
-        mr.prepare()
-        mr.start()
-        recorder = mr
-        outputFile = file
-    }.onFailure {
-        stopAndDelete()
+        return runCatching {
+            mr.setAudioSource(audioSource)
+            mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            mr.setAudioSamplingRate(16_000)
+            mr.setAudioEncodingBitRate(64_000)
+            mr.setOutputFile(file.absolutePath)
+            mr.prepare()
+            mr.start()
+            mr
+        }.onFailure {
+            runCatching { mr.release() }
+        }.getOrThrow()
     }
 
     fun stopAndReadBytes(): ByteArray? {

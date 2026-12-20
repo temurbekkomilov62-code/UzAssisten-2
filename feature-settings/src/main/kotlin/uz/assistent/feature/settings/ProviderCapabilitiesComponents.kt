@@ -96,7 +96,14 @@ internal fun ProviderCapabilitiesCard(
     }
     val effectiveRealtime = matchedDiscovered?.supportsRealtime
         ?: ApiConfigPolicy.supportsRealtimeVoice(activeModel, activeBaseUrl)
-    val isVerifiedPreset = activeBaseUrl.isBlank() || ApiConfigPolicy.isVerifiedUrl(activeBaseUrl)
+    val normalizedActive = activeBaseUrl.trim().trimEnd('/').lowercase()
+    val normalizedCaps = capabilities.baseUrl.trim().trimEnd('/').lowercase()
+    val isLiveVerified = capabilities.tested &&
+        capabilities.reachable &&
+        (normalizedActive.isBlank() || normalizedActive == normalizedCaps)
+    val isVerifiedPreset = normalizedActive.isBlank() ||
+        ApiConfigPolicy.isVerifiedUrl(activeBaseUrl) ||
+        isLiveVerified
 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
@@ -301,6 +308,11 @@ internal fun ProviderCapabilitiesCard(
                             StatusBadge(
                                 text = stringResource(CoreR.string.api_badge_unverified),
                                 tint = JarvisColors.Warning,
+                            )
+                        } else if (normalizedActive.isNotBlank()) {
+                            StatusBadge(
+                                text = stringResource(CoreR.string.api_badge_verified),
+                                tint = JarvisColors.Success,
                             )
                         }
                     }

@@ -15,7 +15,10 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import uz.assistent.domain.ai.ConfigRepository
 import uz.assistent.domain.ai.ProviderInspector
+import uz.assistent.domain.ai.SpeechToTextEngine
 import uz.assistent.domain.ai.SpeechTranscriptionEngine
+import uz.assistent.domain.ai.SttEngineStatus
+import uz.assistent.domain.ai.SttEngineType
 import uz.assistent.domain.model.SttMode
 
 /**
@@ -27,7 +30,15 @@ class HttpSpeechTranscriptionEngine @Inject constructor(
     private val config: ConfigRepository,
     private val client: OkHttpClient,
     private val inspector: ProviderInspector? = null,
-) : SpeechTranscriptionEngine {
+) : SpeechTranscriptionEngine, SpeechToTextEngine {
+
+    override val type: SttEngineType = SttEngineType.CLOUD_WHISPER
+    override val displayName: String = "Cloud Whisper (OpenAI / Groq)"
+
+    override fun checkStatus(): SttEngineStatus = SttEngineStatus(
+        isAvailable = isCloudAvailable(),
+        missingReason = if (isCloudAvailable()) null else "Whisper STT sozlanmagan (Sozlamalarda Groq/OpenAI kalit kiriting)",
+    )
 
     constructor(config: ConfigRepository, client: OkHttpClient) : this(config, client, null)
 

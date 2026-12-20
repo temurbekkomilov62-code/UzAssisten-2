@@ -123,6 +123,7 @@ class SecureConfigRepository @Inject constructor(
         val clean = config.copy(accessKey = config.accessKey.trim())
         _wakeWord.value = clean
         prefs?.edit()
+            ?.putString("wake_word_engine_type", clean.engineType.name)
             ?.putString("picovoice_access_key", clean.accessKey)
             ?.apply()
     }
@@ -211,8 +212,16 @@ class SecureConfigRepository @Inject constructor(
         )
     }
 
-    private fun loadWakeWord(): WakeWordConfig =
-        WakeWordConfig(accessKey = prefs?.getString("picovoice_access_key", "") ?: "")
+    private fun loadWakeWord(): WakeWordConfig {
+        val p = prefs ?: return WakeWordConfig()
+        val engineType = uz.assistent.domain.ai.WakeWordEngineType.entries.firstOrNull {
+            it.name == p.getString("wake_word_engine_type", uz.assistent.domain.ai.WakeWordEngineType.PICOVOICE.name)
+        } ?: uz.assistent.domain.ai.WakeWordEngineType.PICOVOICE
+        return WakeWordConfig(
+            engineType = engineType,
+            accessKey = p.getString("picovoice_access_key", "") ?: "",
+        )
+    }
 
     private fun loadProfiles(): List<ModelProfile> {
         val raw = prefs?.getString("model_profiles_json", null) ?: return emptyList()

@@ -20,6 +20,8 @@ room = "2.6.1"
 securityCrypto = "1.1.0-alpha06"
 camerax = "1.4.1"
 porcupine = "4.0.2"
+vosk = "0.3.75"
+jna = "5.13.0"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }

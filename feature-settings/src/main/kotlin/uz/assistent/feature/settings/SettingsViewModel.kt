@@ -64,6 +64,8 @@ class SettingsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), screenAgentController.isEnabled())
 
     val ai: StateFlow<AiConfig> = config.ai
+    val voice: StateFlow<VoiceConfig> = config.voice
+    val stt: StateFlow<SttConfig> = config.stt
     val activeProviderName: StateFlow<String> = ActiveProviderTracker.activeProviderName
     val isUsingFallback: StateFlow<Boolean> = ActiveProviderTracker.usingFallback
     val wakeWordConfig: StateFlow<WakeWordConfig> = config.wakeWord
@@ -114,9 +116,21 @@ class SettingsViewModel @Inject constructor(
 
         val initialConfig = AiConfig(baseUrl = resolvedUrl, apiKey = cleanKey, model = resolvedModel)
         config.saveAi(initialConfig)
-        // Unify voice, STT, and image generation in full Auto mode so 1 key powers everything
-        config.saveVoice(VoiceConfig(provider = TtsProviderType.AUTO))
-        config.saveStt(SttConfig(mode = SttMode.AUTO))
+        // Preserve explicitly configured external TTS/STT endpoints; default clean configs to Auto mode
+        val currentVoice = config.voice.value
+        if (currentVoice.provider == TtsProviderType.AUTO &&
+            currentVoice.baseUrl.isBlank() &&
+            currentVoice.apiKey.isBlank()
+        ) {
+            config.saveVoice(VoiceConfig(provider = TtsProviderType.AUTO))
+        }
+        val currentStt = config.stt.value
+        if (currentStt.mode == SttMode.AUTO &&
+            currentStt.baseUrl.isBlank() &&
+            currentStt.apiKey.isBlank()
+        ) {
+            config.saveStt(SttConfig(mode = SttMode.AUTO))
+        }
         config.saveImageGen(ImageGenConfig())
 
         inspectJob?.cancel()
@@ -270,15 +284,29 @@ class SettingsViewModel @Inject constructor(
 
     fun saveWakeWordKey(accessKey: String) {
         val clean = accessKey.trim()
-        config.saveWakeWord(WakeWordConfig(accessKey = clean))
-        if (clean.isEmpty()) {
+        val current = config.wakeWord.value
+        config.saveWakeWord(current.copy(accessKey = clean))
+        if (clean.isEmpty() && current.engineType == uz.assistent.domain.ai.WakeWordEngineType.PICOVOICE) {
             viewModelScope.launch { repository.setWakeWordEnabled(false) }
             wakeWordController.stop()
         }
     }
 
+    fun saveWakeWordEngine(type: uz.assistent.domain.ai.WakeWordEngineType) {
+        val current = config.wakeWord.value
+        config.saveWakeWord(current.copy(engineType = type))
+        refreshWakeWordStatus()
+    }
+
     fun setWakeWordEnabled(enabled: Boolean) {
-        if (enabled && !config.wakeWord.value.isConfigured) {
+        val cfg = config.wakeWord.value
+        val modelPresent = wakeWordController.isModelPresent(cfg.engineType)
+        _wakeWordAssetPresent.value = modelPresent
+        val canEnable = when (cfg.engineType) {
+            uz.assistent.domain.ai.WakeWordEngineType.PICOVOICE -> cfg.isConfigured && modelPresent
+            uz.assistent.domain.ai.WakeWordEngineType.VOSK -> modelPresent
+        }
+        if (enabled && !canEnable) {
             viewModelScope.launch { repository.setWakeWordEnabled(false) }
             wakeWordController.stop()
             return
@@ -292,8 +320,18 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun refreshWakeWordStatus() {
-        _wakeWordAssetPresent.value = wakeWordController.isKeywordAssetPresent()
+        val cfg = config.wakeWord.value
+        val modelPresent = wakeWordController.isModelPresent(cfg.engineType)
+        _wakeWordAssetPresent.value = modelPresent
         _batteryOptimizationIgnored.value = wakeWordController.isBatteryOptimizationIgnored()
+        val canRun = when (cfg.engineType) {
+            uz.assistent.domain.ai.WakeWordEngineType.PICOVOICE -> cfg.isConfigured && modelPresent
+            uz.assistent.domain.ai.WakeWordEngineType.VOSK -> modelPresent
+        }
+        if (!canRun) {
+            viewModelScope.launch { repository.setWakeWordEnabled(false) }
+            wakeWordController.stop()
+        }
     }
 
     fun setBlockedApp(packageName: String, blocked: Boolean) {
@@ -302,5 +340,61 @@ class SettingsViewModel @Inject constructor(
 
     fun resetBlockedApps() {
         viewModelScope.launch { repository.resetBlockedApps() }
+    }
+
+    fun saveVoiceConfig(
+        provider: TtsProviderType,
+        baseUrl: String,
+        apiKey: String,
+        voiceId: String,
+        modelId: String,
+    ) {
+        val current = config.voice.value
+        val cleanKey = apiKey.trim().ifBlank { current.apiKey }
+        val defaultUrl = when (provider) {
+            TtsProviderType.ELEVENLABS -> "https://api.elevenlabs.io/v1"
+            TtsProviderType.OPENAI_COMPAT -> config.ai.value.baseUrl.ifBlank { "https://api.openai.com/v1" }
+            else -> ""
+        }
+        val cleanUrl = if (provider == TtsProviderType.SYSTEM) "" else baseUrl.trim().ifBlank { defaultUrl }
+        config.saveVoice(
+            current.copy(
+                provider = provider,
+                baseUrl = cleanUrl,
+                apiKey = cleanKey,
+                voiceId = voiceId.trim().ifBlank {
+                    if (provider == TtsProviderType.ELEVENLABS) "JBFqnCBsd6RMkjVDRZzb" else "alloy"
+                },
+                modelId = modelId.trim().ifBlank {
+                    if (provider == TtsProviderType.ELEVENLABS) "eleven_multilingual_v2" else "tts-1"
+                },
+            ),
+        )
+    }
+
+    fun clearVoiceApiKey() {
+        config.saveVoice(config.voice.value.copy(apiKey = ""))
+    }
+
+    fun saveSttConfig(
+        mode: SttMode,
+        baseUrl: String,
+        apiKey: String,
+        model: String,
+    ) {
+        val current = config.stt.value
+        val cleanKey = apiKey.trim().ifBlank { current.apiKey }
+        config.saveStt(
+            current.copy(
+                mode = mode,
+                baseUrl = if (mode == SttMode.SYSTEM) "" else baseUrl.trim(),
+                apiKey = cleanKey,
+                model = model.trim().ifBlank { "whisper-large-v3-turbo" },
+            ),
+        )
+    }
+
+    fun clearSttApiKey() {
+        config.saveStt(config.stt.value.copy(apiKey = ""))
     }
 }

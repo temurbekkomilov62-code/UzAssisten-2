@@ -8,6 +8,7 @@ import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -122,6 +123,7 @@ class VoiceCallViewModel @Inject constructor(
     private var realtimeReplyBuffer = StringBuilder()
     private var speechStoppedAtMs: Long = 0L
     private var awaitingFirstChunk: Boolean = false
+    private var hadRealtimeAudioInTurn: Boolean = false
     private var hasConnectedRealtimeOnce: Boolean = false
     private var isRealtimeRequested: Boolean = false
 
@@ -208,7 +210,7 @@ class VoiceCallViewModel @Inject constructor(
 
     fun sendRealtimeAudio(pcmBytes: ByteArray) {
         if (!_state.value.isRealtimeMode || pcmBytes.isEmpty()) return
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             realtimeProvider.sendAudio(pcmBytes)
         }
     }
@@ -223,10 +225,21 @@ class VoiceCallViewModel @Inject constructor(
         }
     }
 
+    fun onRealtimePlaybackIdle() {
+        _state.update { cur ->
+            if (cur.isRealtimeMode && cur.phase == VoicePhase.SPEAKING) {
+                cur.copy(phase = VoicePhase.LISTENING)
+            } else {
+                cur
+            }
+        }
+    }
+
     fun stopRealtime() {
         isRealtimeRequested = false
         hasConnectedRealtimeOnce = false
         awaitingFirstChunk = false
+        hadRealtimeAudioInTurn = false
         speechStoppedAtMs = 0L
         realtimeReplyBuffer.clear()
         realtimeProvider.disconnect()
@@ -261,6 +274,7 @@ class VoiceCallViewModel @Inject constructor(
             is RealtimeEvent.Connected -> {
                 val isReconnect = hasConnectedRealtimeOnce
                 hasConnectedRealtimeOnce = true
+                hadRealtimeAudioInTurn = false
                 _state.update {
                     it.copy(
                         isRealtimeMode = true,
@@ -283,6 +297,7 @@ class VoiceCallViewModel @Inject constructor(
             }
             RealtimeEvent.SpeechStarted -> {
                 awaitingFirstChunk = false
+                hadRealtimeAudioInTurn = false
                 speechStoppedAtMs = 0L
                 realtimeReplyBuffer.clear()
                 _bargeInEvent.tryEmit(Unit)
@@ -292,6 +307,7 @@ class VoiceCallViewModel @Inject constructor(
             RealtimeEvent.SpeechStopped -> {
                 speechStoppedAtMs = System.currentTimeMillis()
                 awaitingFirstChunk = true
+                hadRealtimeAudioInTurn = false
                 _state.update { it.copy(phase = VoicePhase.THINKING) }
             }
             is RealtimeEvent.PartialTranscript -> {
@@ -341,6 +357,7 @@ class VoiceCallViewModel @Inject constructor(
             }
             is RealtimeEvent.ResponseAudioChunk -> {
                 recordFirstChunkLatencyIfNeeded()
+                hadRealtimeAudioInTurn = true
                 _realtimeAudioChunk.tryEmit(event)
                 _state.update { it.copy(phase = VoicePhase.SPEAKING) }
             }
@@ -349,8 +366,20 @@ class VoiceCallViewModel @Inject constructor(
                 if (event.isFinal) {
                     val finalReply = event.text.ifBlank { realtimeReplyBuffer.toString() }.trim()
                     realtimeReplyBuffer.clear()
+                    val wasAudioTurn = hadRealtimeAudioInTurn
+                    hadRealtimeAudioInTurn = false
+                    _state.update { cur ->
+                        val nextPhase = if (!wasAudioTurn && cur.isRealtimeMode && cur.phase != VoicePhase.IDLE) {
+                            VoicePhase.LISTENING
+                        } else {
+                            cur.phase
+                        }
+                        cur.copy(
+                            assistantReply = finalReply.ifBlank { cur.assistantReply },
+                            phase = nextPhase,
+                        )
+                    }
                     if (finalReply.isNotEmpty()) {
-                        _state.update { it.copy(assistantReply = finalReply) }
                         viewModelScope.launch {
                             runCatching {
                                 if (conversationId >= 0) {
@@ -647,7 +676,17 @@ class VoiceCallViewModel @Inject constructor(
                     conversationId,
                     ChatMessage(role = Role.ASSISTANT, content = finalAnswer, toolSteps = tools),
                 )
-                if (finalAnswer.isNotEmpty()) {
+                val dangerousStep = _state.value.pendingDangerousAction
+                    ?: tools.lastOrNull { DangerousActionPolicy.isDangerous(it) }
+                if (dangerousStep != null) {
+                    val prompt = DangerousActionPolicy.formatConfirmationPrompt(dangerousStep)
+                    _state.update {
+                        it.copy(
+                            assistantReply = prompt.ifBlank { finalAnswer },
+                            phase = VoicePhase.SPEAKING,
+                        )
+                    }
+                } else if (finalAnswer.isNotEmpty()) {
                     _state.update { it.copy(phase = VoicePhase.SPEAKING) }
                     onSpeakReply(finalAnswer)
                 } else {

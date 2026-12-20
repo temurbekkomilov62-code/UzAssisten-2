@@ -146,7 +146,7 @@ class HttpProviderInspector @Inject constructor(
             if (k.isEmpty()) return null
             return when {
                 k.startsWith("sk-apx-") -> DetectedProvider("APInex", "https://api.apinex.bond/v1", "free/deepseek-v4-flash")
-                k.startsWith("sk-inc-") -> DetectedProvider("Inception Labs", "https://api.inceptionlabs.ai/v1", "deepseek-v3")
+                k.startsWith("sk-inc-") -> DetectedProvider("Inception Labs", "https://api.inceptionlabs.ai/v1", "mercury-2")
                 k.startsWith("sk-atr-") -> DetectedProvider("Atria", "https://api.atria.ai/v1", "deepseek-v3")
                 k.startsWith("sk-dal-") -> DetectedProvider("DAL", "https://api.dal.ai/v1", "deepseek-v3")
                 k.startsWith("sk-or-") -> DetectedProvider("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini")
@@ -255,6 +255,7 @@ class HttpProviderInspector @Inject constructor(
             val preferred = listOf(
                 "free/deepseek-v4-flash",
                 "deepseek-v4-flash",
+                "mercury-2",
                 "openai/gpt-4o-mini",
                 "gpt-4o-mini",
                 "gemini-2.5-flash",
@@ -281,12 +282,21 @@ class HttpProviderInspector @Inject constructor(
             val displayName = obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { cleanId }
 
             val arch = runCatching { obj["architecture"]?.jsonObject }.getOrNull()
-            val inputModalities = arch?.get("input_modalities")?.let { el ->
+            val topInputModalities = obj["input_modalities"]?.let { el ->
                 runCatching { el.jsonArray.mapNotNull { it.jsonPrimitive.contentOrNull?.lowercase() } }.getOrNull()
             }.orEmpty()
-            val outputModalities = arch?.get("output_modalities")?.let { el ->
+            val archInputModalities = arch?.get("input_modalities")?.let { el ->
                 runCatching { el.jsonArray.mapNotNull { it.jsonPrimitive.contentOrNull?.lowercase() } }.getOrNull()
             }.orEmpty()
+            val inputModalities = archInputModalities.ifEmpty { topInputModalities }
+
+            val topOutputModalities = obj["output_modalities"]?.let { el ->
+                runCatching { el.jsonArray.mapNotNull { it.jsonPrimitive.contentOrNull?.lowercase() } }.getOrNull()
+            }.orEmpty()
+            val archOutputModalities = arch?.get("output_modalities")?.let { el ->
+                runCatching { el.jsonArray.mapNotNull { it.jsonPrimitive.contentOrNull?.lowercase() } }.getOrNull()
+            }.orEmpty()
+            val outputModalities = archOutputModalities.ifEmpty { topOutputModalities }
             val modalityStr = arch?.get("modality")?.jsonPrimitive?.contentOrNull?.lowercase().orEmpty()
 
             val lowerId = cleanId.lowercase()
@@ -304,9 +314,13 @@ class HttpProviderInspector @Inject constructor(
             val supportsFileInput = "file" in inputModalities
             val supportedParams = obj["supported_parameters"]?.let { el ->
                 runCatching { el.jsonArray.mapNotNull { it.jsonPrimitive.contentOrNull?.lowercase() } }.getOrNull()
-            }
-            val apiReportedTools = if (supportedParams != null && supportedParams.isNotEmpty()) {
-                "tools" in supportedParams || "function_calling" in supportedParams
+            }.orEmpty()
+            val supportedFeatures = obj["supported_features"]?.let { el ->
+                runCatching { el.jsonArray.mapNotNull { it.jsonPrimitive.contentOrNull?.lowercase() } }.getOrNull()
+            }.orEmpty()
+            val combinedParams = supportedParams + supportedFeatures
+            val apiReportedTools = if (combinedParams.isNotEmpty()) {
+                "tools" in combinedParams || "function_calling" in combinedParams
             } else {
                 null
             }

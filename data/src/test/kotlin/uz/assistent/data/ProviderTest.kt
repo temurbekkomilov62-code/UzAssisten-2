@@ -161,6 +161,27 @@ class ProviderTest {
         assertEquals(null, groqCaps.imageGenModel)
         assertEquals(false, groqCaps.visionSupported)
         assertTrue(groqCaps.models.first { it.id.contains("llama-4") }.supportsVision)
+
+        val inceptionJson = """
+            {
+              "data": [
+                {
+                  "id": "mercury-2",
+                  "name": "Inception: Mercury 2",
+                  "input_modalities": ["text"],
+                  "output_modalities": ["text"],
+                  "supported_features": ["tools", "json_mode"]
+                }
+              ]
+            }
+        """.trimIndent()
+        val inceptionCaps = uz.assistent.data.ai.HttpProviderInspector.parseModelsResponse(
+            inceptionJson,
+            AiConfig(baseUrl = "https://api.inceptionlabs.ai/v1", apiKey = "sk-inc-test", model = "mercury-2"),
+        )
+        assertTrue(inceptionCaps.reachable)
+        assertTrue(inceptionCaps.toolCallingSupported)
+        assertEquals("mercury-2", inceptionCaps.recommendedChatModel)
     }
 
     @Test

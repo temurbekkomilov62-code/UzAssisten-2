@@ -382,7 +382,7 @@
     <string name="wake_word_key_saved">Ключ Picovoice надёжно сохранён</string>
     <string name="wake_word_toggle_label">Слово пробуждения</string>
     <string name="wake_word_missing_key">Ключ Picovoice не указан — функция отключена.</string>
-    <string name="wake_word_missing_ppn">Файл %1$s не найден в папке assets/.</string>
+    <string name="wake_word_missing_ppn">Jarvis modeli topilmadi (%1$s).</string>
     <string name="wake_word_status_listening">Активно • Слушает \"Jarvis\"</string>
     <string name="wake_word_status_ready">Готово — можно включить</string>
     <string name="wake_word_status_off">Выключено</string>
@@ -430,7 +430,7 @@
     <string name="jarvis_status_agent_on">Агент: вкл</string>
     <string name="jarvis_status_agent_off">Агент: выкл</string>
     <string name="jarvis_status_wake_on">Wake: вкл</string>
-    <string name="jarvis_status_wake_off">Wake: выкл</string>
+    <string name="jarvis_status_wake_off">Jarvis: o\'chiq</string>
     <string name="jarvis_voice_mode_standard">Oddiy</string>
     <string name="jarvis_voice_mode_http_fallback">Oddiy (HTTP zaxira)</string>
     <string name="jarvis_voice_mode_realtime">Realtime</string>
@@ -451,4 +451,18 @@
     <string name="api_active_provider_fallback">Активен (резерв): %1$s</string>
     <string name="api_voice_mode_label">Голосовой режим: %1$s</string>
     <string name="api_key_empty_message">API kalit kiritilmagan.</string>
+    <string name="voice_mic_rationale">Ovoz buyrug\'i uchun mikrofon kerak</string>
+    <string name="jarvis_status_wake_active">Jarvis: yoqilgan</string>
+    <string name="jarvis_status_wake_needs_key">Jarvis: kalit kerak</string>
+    <string name="jarvis_status_wake_missing_model">Jarvis: model yo\'q</string>
+    <string name="jarvis_status_mic_ready">Tugma: tayyor</string>
+    <string name="voice_stt_fallback_notice">Системный STT не сработал, переключено на HTTP STT</string>
+    <string name="wake_word_engine_label">Движок распознавания слова</string>
+    <string name="wake_word_engine_porcupine">Porcupine (с ключом)</string>
+    <string name="wake_word_engine_vosk">Vosk (без ключа)</string>
+    <string name="wake_word_missing_vosk_model">Модель Vosk не найдена (%1$s)</string>
+    <string name="stt_mode_vosk">Vosk offline (узбекский)</string>
+    <string name="stt_missing_vosk_model">Модель Vosk не найдена (%1$s)</string>
+    <string name="stt_chip_vosk">Vosk offline</string>
+    <string name="jarvis_status_wake_ready">Jarvis: готов</string>
 </resources>

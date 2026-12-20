@@ -4,7 +4,10 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Bundle
+import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -88,6 +91,7 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uz.assistent.core.R as CoreR
@@ -114,6 +118,7 @@ fun ChatScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenVoiceCall: () -> Unit = {},
+    onMicActiveChanged: (Boolean) -> Unit = {},
     viewModel: ChatViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
@@ -140,6 +145,10 @@ fun ChatScreen(
     var showAttachMenu by remember { mutableStateOf(false) }
     var editingMessage by remember { mutableStateOf<Pair<Long, String>?>(null) }
     var isRecordingVoice by remember { mutableStateOf(false) }
+    var isListeningSystemSpeech by remember { mutableStateOf(false) }
+    var voicePartialText by remember { mutableStateOf("") }
+    var showMicRationale by remember { mutableStateOf(false) }
+    var startVoiceAfterPerm by remember { mutableStateOf(false) }
     val copiedToast = stringResource(CoreR.string.copied_toast)
     val listState = rememberLazyListState()
 
@@ -163,19 +172,30 @@ fun ChatScreen(
         HybridSpeechPlayer(context, scope, viewModel.voiceEngine)
     }
     val audioRecorder = remember { VoiceAudioRecorder(context) }
+    val recognizer = remember {
+        if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
+    }
+
+    val isMicActive = isRecordingVoice || isListeningSystemSpeech
+    LaunchedEffect(isMicActive) {
+        onMicActiveChanged(isMicActive)
+    }
 
     DisposableEffect(Unit) {
         onDispose {
+            onMicActiveChanged(false)
+            runCatching { recognizer?.destroy() }
             speechPlayer.release()
             audioRecorder.stopAndDelete()
         }
     }
 
     val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted && isCloudSttAvailable && !isRecordingVoice) {
-            if (audioRecorder.start("chat_voice.m4a").isSuccess) {
-                isRecordingVoice = true
-            }
+        if (granted) {
+            startVoiceAfterPerm = true
+        } else {
+            startVoiceAfterPerm = false
+            Toast.makeText(context, context.getString(CoreR.string.voice_mic_rationale), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -197,12 +217,164 @@ fun ChatScreen(
         }
     }
 
+    fun submitSpokenTranscript(spoken: String) {
+        val clean = spoken.trim()
+        if (clean.isEmpty()) return
+        val combined = if (input.isBlank()) clean else "$input $clean"
+        viewModel.submitVoiceCommand(combined, mode, attachments.toList())
+        input = ""
+        attachments.clear()
+    }
+
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode == Activity.RESULT_OK) {
             val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
             if (!spoken.isNullOrBlank()) {
-                input = if (input.isBlank()) spoken else "$input $spoken"
+                submitSpokenTranscript(spoken)
             }
+        }
+    }
+
+    fun startHttpSttRecording() {
+        isListeningSystemSpeech = false
+        voicePartialText = ""
+        runCatching { recognizer?.cancel() }
+        if (audioRecorder.start("chat_voice.m4a").isSuccess) {
+            isRecordingVoice = true
+        } else {
+            scope.launch {
+                delay(260L)
+                if (audioRecorder.start("chat_voice.m4a").isSuccess) {
+                    isRecordingVoice = true
+                } else {
+                    Toast.makeText(context, context.getString(CoreR.string.voice_mic_error), Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    fun stopHttpSttAndSubmit() {
+        isRecordingVoice = false
+        val bytes = audioRecorder.stopAndReadBytes()
+        if (bytes != null) {
+            viewModel.transcribeAudio(
+                audioBytes = bytes,
+                onResult = { text -> submitSpokenTranscript(text) },
+                onError = { err -> Toast.makeText(context, err, Toast.LENGTH_SHORT).show() },
+            )
+        }
+    }
+
+    fun startSystemSpeechRecognition() {
+        val sr = recognizer
+        if (sr == null) {
+            if (isCloudSttAvailable) {
+                Toast.makeText(context, context.getString(CoreR.string.voice_stt_fallback_notice), Toast.LENGTH_SHORT).show()
+                startHttpSttRecording()
+            } else {
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                }
+                runCatching { voiceLauncher.launch(intent) }.onFailure {
+                    Toast.makeText(context, context.getString(CoreR.string.voice_unavailable), Toast.LENGTH_SHORT).show()
+                }
+            }
+            return
+        }
+        runCatching { sr.cancel() }
+        voicePartialText = ""
+        isListeningSystemSpeech = true
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1_600L)
+        }
+        sr.setRecognitionListener(
+            object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) = Unit
+                override fun onBeginningOfSpeech() = Unit
+                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                override fun onEndOfSpeech() = Unit
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    if (!text.isNullOrBlank()) voicePartialText = text
+                }
+
+                override fun onError(error: Int) {
+                    isListeningSystemSpeech = false
+                    voicePartialText = ""
+                    when (error) {
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> showMicRationale = true
+                        SpeechRecognizer.ERROR_NO_MATCH,
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                            Toast.makeText(context, context.getString(CoreR.string.voice_no_speech_detected), Toast.LENGTH_SHORT).show()
+                        }
+                        else -> {
+                            if (isCloudSttAvailable) {
+                                Toast.makeText(context, context.getString(CoreR.string.voice_stt_fallback_notice), Toast.LENGTH_SHORT).show()
+                                scope.launch {
+                                    delay(180L)
+                                    startHttpSttRecording()
+                                }
+                            } else {
+                                Toast.makeText(context, context.getString(CoreR.string.voice_unavailable), Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                }
+
+                override fun onResults(results: Bundle?) {
+                    isListeningSystemSpeech = false
+                    voicePartialText = ""
+                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
+                    if (spoken.isBlank()) {
+                        Toast.makeText(context, context.getString(CoreR.string.voice_no_speech_detected), Toast.LENGTH_SHORT).show()
+                    } else {
+                        submitSpokenTranscript(spoken)
+                    }
+                }
+            },
+        )
+        runCatching { sr.startListening(intent) }.onFailure {
+            isListeningSystemSpeech = false
+            voicePartialText = ""
+            if (isCloudSttAvailable) {
+                Toast.makeText(context, context.getString(CoreR.string.voice_stt_fallback_notice), Toast.LENGTH_SHORT).show()
+                startHttpSttRecording()
+            } else {
+                Toast.makeText(context, context.getString(CoreR.string.voice_unavailable), Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun launchChatMicCapture() {
+        if (isRecordingVoice) {
+            stopHttpSttAndSubmit()
+            return
+        }
+        if (isListeningSystemSpeech) {
+            runCatching { recognizer?.stopListening() }
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            showMicRationale = true
+            return
+        }
+        startSystemSpeechRecognition()
+    }
+
+    LaunchedEffect(startVoiceAfterPerm) {
+        if (startVoiceAfterPerm) {
+            startVoiceAfterPerm = false
+            delay(220L)
+            startSystemSpeechRecognition()
         }
     }
 
@@ -530,13 +702,14 @@ fun ChatScreen(
             }
         }
 
-        if (isRecordingVoice || isTranscribing) {
+        if (isMicActive || isTranscribing) {
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 4.dp),
+                    .padding(horizontal = 14.dp, vertical = 4.dp)
+                    .testTag("chat_voice_status_banner"),
             ) {
                 Row(
                     Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -546,9 +719,26 @@ fun ChatScreen(
                     if (isTranscribing) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         Text(stringResource(CoreR.string.stt_transcribing), style = MaterialTheme.typography.labelMedium)
+                    } else if (isRecordingVoice) {
+                        Icon(Icons.Default.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(
+                            "${stringResource(CoreR.string.voice_state_listening)} (${stringResource(CoreR.string.stt_tap_finish)})",
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.weight(1f),
+                        )
                     } else {
                         Icon(Icons.Default.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                        Text(stringResource(CoreR.string.stt_recording), style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                        Text(
+                            if (voicePartialText.isBlank()) {
+                                stringResource(CoreR.string.voice_state_listening)
+                            } else {
+                                "${stringResource(CoreR.string.voice_state_listening)} $voicePartialText"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
             }
@@ -687,49 +877,14 @@ fun ChatScreen(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
-                            onClick = {
-                                if (isCloudSttAvailable) {
-                                    if (isRecordingVoice) {
-                                        isRecordingVoice = false
-                                        val bytes = audioRecorder.stopAndReadBytes()
-                                        if (bytes != null) {
-                                            viewModel.transcribeAudio(
-                                                audioBytes = bytes,
-                                                onResult = { text ->
-                                                    input = if (input.isBlank()) text else "$input $text"
-                                                },
-                                                onError = { err ->
-                                                    Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
-                                                },
-                                            )
-                                        }
-                                    } else {
-                                        val granted = ContextCompat.checkSelfPermission(
-                                            context,
-                                            Manifest.permission.RECORD_AUDIO,
-                                        ) == PackageManager.PERMISSION_GRANTED
-                                        if (!granted) {
-                                            micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                        } else if (audioRecorder.start("chat_voice.m4a").isSuccess) {
-                                            isRecordingVoice = true
-                                        }
-                                    }
-                                } else {
-                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                    }
-                                    runCatching { voiceLauncher.launch(intent) }.onFailure {
-                                        Toast.makeText(context, context.getString(CoreR.string.voice_unavailable), Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            },
+                            onClick = { launchChatMicCapture() },
                             enabled = !isTranscribing,
                             modifier = Modifier.testTag("chat_voice_button"),
                         ) {
                             Icon(
-                                if (isRecordingVoice) Icons.Default.Stop else Icons.Default.Mic,
+                                if (isMicActive) Icons.Default.Stop else Icons.Default.Mic,
                                 contentDescription = stringResource(CoreR.string.action_voice_input),
-                                tint = if (isRecordingVoice) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = if (isMicActive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -871,6 +1026,36 @@ fun ChatScreen(
                 },
             )
         }
+    }
+
+    if (showMicRationale) {
+        AlertDialog(
+            containerColor = MaterialTheme.colorScheme.surface,
+            onDismissRequest = { showMicRationale = false },
+            title = { Text(stringResource(CoreR.string.action_voice_input)) },
+            text = { Text(stringResource(CoreR.string.voice_mic_rationale)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showMicRationale = false
+                        micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("chat_mic_rationale_allow"),
+                ) {
+                    Text(stringResource(CoreR.string.voice_perm_grant))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showMicRationale = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(CoreR.string.cancel))
+                }
+            },
+        )
     }
 }
 

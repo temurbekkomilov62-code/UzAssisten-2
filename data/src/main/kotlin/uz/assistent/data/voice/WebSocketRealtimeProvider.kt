@@ -62,7 +62,9 @@ class WebSocketRealtimeProvider @Inject constructor(
     @Volatile private var connectStartedAtMs: Long = 0L
     @Volatile private var lastSpeechStoppedAtMs: Long = 0L
     @Volatile private var awaitingFirstChunk: Boolean = false
+    @Volatile private var pendingGeminiSetup: Boolean = false
     private var reconnectJob: Job? = null
+    private var geminiSetupTimeoutJob: Job? = null
     private var cachedHistory: List<ChatMessage> = emptyList()
 
     override fun resolveConfig(
@@ -98,20 +100,26 @@ class WebSocketRealtimeProvider @Inject constructor(
                     val latencyMs = (System.currentTimeMillis() - connectStartedAtMs).coerceAtLeast(0L)
                     Log.d(TAG, "Realtime connected in ${latencyMs}ms (reconnect=$isReconnect)")
                     reconnectAttempt = 0
-                    _isConnected.value = true
                     _activeProtocol.value = sessionConfig.protocol
                     webSocket.send(RealtimeProtocolCodec.encodeSessionInit(sessionConfig))
-                    if (isReconnect && cachedHistory.isNotEmpty()) {
-                        RealtimeProtocolCodec.encodeContextMessages(sessionConfig.protocol, cachedHistory)
-                            .forEach { webSocket.send(it) }
-                    } else if (sessionConfig.initialHistory.isNotEmpty()) {
-                        RealtimeProtocolCodec.encodeContextMessages(sessionConfig.protocol, sessionConfig.initialHistory)
-                            .forEach { webSocket.send(it) }
+                    if (sessionConfig.protocol == RealtimeProtocol.GEMINI_LIVE) {
+                        pendingGeminiSetup = true
+                        geminiSetupTimeoutJob?.cancel()
+                        geminiSetupTimeoutJob = scope.launch {
+                            delay(1_500L)
+                            completeHandshakeIfPending(webSocket, sessionConfig, isReconnect, latencyMs)
+                        }
+                    } else {
+                        pendingGeminiSetup = false
+                        completeHandshake(webSocket, sessionConfig, isReconnect, latencyMs)
                     }
-                    _events.tryEmit(RealtimeEvent.Connected(latencyMs))
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
+                    if (pendingGeminiSetup && sessionConfig.protocol == RealtimeProtocol.GEMINI_LIVE && text.contains("setupComplete")) {
+                        val latencyMs = (System.currentTimeMillis() - connectStartedAtMs).coerceAtLeast(0L)
+                        completeHandshakeIfPending(webSocket, sessionConfig, isReconnect, latencyMs)
+                    }
                     val parsed = RealtimeProtocolCodec.parseServerEvent(
                         protocol = sessionConfig.protocol,
                         rawJson = text,
@@ -265,8 +273,43 @@ class WebSocketRealtimeProvider @Inject constructor(
         disconnectInternal(userRequested = true)
     }
 
+    private fun completeHandshakeIfPending(
+        ws: WebSocket,
+        sessionConfig: RealtimeSessionConfig,
+        isReconnect: Boolean,
+        latencyMs: Long,
+    ) {
+        if (!pendingGeminiSetup) return
+        pendingGeminiSetup = false
+        geminiSetupTimeoutJob?.cancel()
+        geminiSetupTimeoutJob = null
+        if (webSocket === ws && !userDisconnected) {
+            completeHandshake(ws, sessionConfig, isReconnect, latencyMs)
+        }
+    }
+
+    private fun completeHandshake(
+        ws: WebSocket,
+        sessionConfig: RealtimeSessionConfig,
+        isReconnect: Boolean,
+        latencyMs: Long,
+    ) {
+        _isConnected.value = true
+        if (isReconnect && cachedHistory.isNotEmpty()) {
+            RealtimeProtocolCodec.encodeContextMessages(sessionConfig.protocol, cachedHistory)
+                .forEach { ws.send(it) }
+        } else if (sessionConfig.initialHistory.isNotEmpty()) {
+            RealtimeProtocolCodec.encodeContextMessages(sessionConfig.protocol, sessionConfig.initialHistory)
+                .forEach { ws.send(it) }
+        }
+        _events.tryEmit(RealtimeEvent.Connected(latencyMs))
+    }
+
     private fun disconnectInternal(userRequested: Boolean) {
         userDisconnected = userRequested
+        pendingGeminiSetup = false
+        geminiSetupTimeoutJob?.cancel()
+        geminiSetupTimeoutJob = null
         reconnectJob?.cancel()
         reconnectJob = null
         val ws = webSocket

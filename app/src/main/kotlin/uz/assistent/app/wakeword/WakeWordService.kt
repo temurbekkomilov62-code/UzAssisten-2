@@ -19,8 +19,7 @@ import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import ai.picovoice.porcupine.PorcupineException
-import ai.picovoice.porcupine.PorcupineManager
+
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -45,12 +44,20 @@ class WakeWordService : Service() {
 
     @Inject lateinit var configRepository: ConfigRepository
     @Inject lateinit var settingsRepository: SettingsRepository
+    @Inject lateinit var porcupineEngine: PorcupineWakeWordEngine
+    @Inject lateinit var voskEngine: VoskGrammarWakeWordEngine
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var porcupineManager: PorcupineManager? = null
     private var isPausedForCall = false
     private var lastTriggerMs = 0L
+
+    private fun currentEngine(): uz.assistent.domain.ai.WakeWordEngine =
+        if (configRepository.wakeWord.value.engineType == uz.assistent.domain.ai.WakeWordEngineType.VOSK) {
+            voskEngine
+        } else {
+            porcupineEngine
+        }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -60,6 +67,7 @@ class WakeWordService : Service() {
                 if (intent.getBooleanExtra(EXTRA_DISABLE_SETTING, false)) {
                     serviceScope.launch { settingsRepository.setWakeWordEnabled(false) }
                 }
+                WakeWordState.setError(null)
                 stopAndRelease()
                 START_NOT_STICKY
             }
@@ -88,15 +96,11 @@ class WakeWordService : Service() {
             return START_NOT_STICKY
         }
 
-        val accessKey = configRepository.wakeWord.value.accessKey.trim()
-        if (accessKey.isEmpty()) {
-            reportError(getString(CoreR.string.wake_word_missing_key))
-            stopAndRelease()
-            return START_NOT_STICKY
-        }
-
-        if (!hasKeywordAsset(this)) {
-            reportError(getString(CoreR.string.wake_word_missing_ppn, WakeWordConfig.KEYWORD_ASSET_FILE))
+        val engine = currentEngine()
+        val status = engine.checkStatus()
+        if (!status.isAvailable) {
+            serviceScope.launch { settingsRepository.setWakeWordEnabled(false) }
+            reportError(status.missingReason ?: getString(CoreR.string.wake_word_error_start))
             stopAndRelease()
             return START_NOT_STICKY
         }
@@ -120,45 +124,20 @@ class WakeWordService : Service() {
 
         if (!startedForeground) return START_NOT_STICKY
 
-        if (porcupineManager != null) {
-            WakeWordState.setListening(true)
-            WakeWordState.setError(null)
-            return START_STICKY
-        }
-
-        return try {
-            val manager = PorcupineManager.Builder()
-                .setAccessKey(accessKey)
-                .setKeywordPath(WakeWordConfig.KEYWORD_ASSET_FILE)
-                .setSensitivity(SENSITIVITY)
-                .setErrorCallback { err ->
-                    Log.w(TAG, "Porcupine runtime error: ${err.javaClass.simpleName}")
-                    mainHandler.post {
-                        reportError(getString(CoreR.string.wake_word_error_runtime))
-                        stopAndRelease()
-                    }
+        val started = engine.start(
+            onDetected = { mainHandler.post { onWakeWordDetected() } },
+            onError = { err ->
+                mainHandler.post {
+                    reportError(err)
+                    stopAndRelease()
                 }
-                .build(applicationContext) { _ ->
-                    mainHandler.post { onWakeWordDetected() }
-                }
-            manager.start()
-            porcupineManager = manager
+            },
+        )
+        return if (started) {
             WakeWordState.setListening(true)
             WakeWordState.setError(null)
             START_STICKY
-        } catch (e: PorcupineException) {
-            Log.w(TAG, "Porcupine init failed: ${e.javaClass.simpleName}")
-            reportError(getString(CoreR.string.wake_word_error_init))
-            stopAndRelease()
-            START_NOT_STICKY
-        } catch (e: SecurityException) {
-            Log.w(TAG, "Microphone access denied: ${e.javaClass.simpleName}")
-            reportError(getString(CoreR.string.wake_word_mic_rationale))
-            stopAndRelease()
-            START_NOT_STICKY
-        } catch (e: Exception) {
-            Log.w(TAG, "Unexpected wake word error: ${e.javaClass.simpleName}")
-            reportError(getString(CoreR.string.wake_word_error_start))
+        } else {
             stopAndRelease()
             START_NOT_STICKY
         }
@@ -177,7 +156,8 @@ class WakeWordService : Service() {
 
     private fun pauseListening() {
         isPausedForCall = true
-        releasePorcupine()
+        porcupineEngine.stop()
+        voskEngine.stop()
         WakeWordState.setListening(false)
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         nm?.notify(NOTIFICATION_ID, buildOngoingNotification(getString(CoreR.string.wake_word_notif_paused)))
@@ -201,23 +181,18 @@ class WakeWordService : Service() {
         runCatching { startActivity(launchIntent) }
     }
 
-    private fun releasePorcupine() {
-        val manager = porcupineManager ?: return
-        porcupineManager = null
-        runCatching { manager.stop() }
-        runCatching { manager.delete() }
-    }
-
     private fun stopAndRelease() {
         isPausedForCall = false
-        releasePorcupine()
+        porcupineEngine.stop()
+        voskEngine.stop()
         WakeWordState.setListening(false)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
-        releasePorcupine()
+        porcupineEngine.stop()
+        voskEngine.stop()
         WakeWordState.setListening(false)
         mainHandler.removeCallbacksAndMessages(null)
         serviceScope.cancel()
@@ -340,5 +315,9 @@ class WakeWordService : Service() {
         fun hasKeywordAsset(context: Context): Boolean = runCatching {
             context.assets.list("")?.contains(WakeWordConfig.KEYWORD_ASSET_FILE) == true
         }.getOrDefault(false)
+
+        fun hasVoskModel(context: Context): Boolean =
+            uz.assistent.data.voice.VoskModelUtils.isModelPresent(context, WakeWordConfig.VOSK_WAKE_MODEL_DIR) ||
+                uz.assistent.data.voice.VoskModelUtils.isModelPresent(context, WakeWordConfig.VOSK_STT_MODEL_DIR)
     }
 }

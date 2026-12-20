@@ -131,6 +131,28 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun wakeWord_voskEngine_startsWhenModelPresentWithoutPicovoiceKey() = runTest(testDispatcher) {
+        val settings = FakeSettingsRepository()
+        val cfg = FakeConfigRepository()
+        val wakeWord = FakeWakeWordController(assetPresent = true)
+        val vm = createViewModel(settings = settings, config = cfg, wakeWordController = wakeWord)
+
+        // Select Vosk engine
+        vm.saveWakeWordEngine(uz.assistent.domain.ai.WakeWordEngineType.VOSK)
+        assertEquals(uz.assistent.domain.ai.WakeWordEngineType.VOSK, cfg.wakeWord.value.engineType)
+
+        // Enables even without key because model is present
+        vm.setWakeWordEnabled(true)
+        assertTrue(settings.settings.value.wakeWordEnabled)
+        assertEquals(1, wakeWord.startCalls)
+
+        // When model missing, cannot enable
+        wakeWord.assetPresent = false
+        vm.refreshWakeWordStatus()
+        assertFalse(settings.settings.value.wakeWordEnabled)
+    }
+
+    @Test
     fun blockedApps_addRemoveAndResetDelegatesToSettingsRepository() = runTest(testDispatcher) {
         val settings = FakeSettingsRepository()
         val vm = createViewModel(settings = settings)
@@ -145,6 +167,47 @@ class SettingsViewModelTest {
         vm.resetBlockedApps()
         assertEquals(BlockedAppsPolicy.DEFAULT_BLOCKED_PACKAGES, vm.settings.value.blockedApps)
         job.cancel()
+    }
+
+    @Test
+    fun externalTts_savedAndPreservedAcrossAiAutoConnect() = runTest(testDispatcher) {
+        val cfg = FakeConfigRepository()
+        val vm = createViewModel(config = cfg)
+
+        vm.saveVoiceConfig(
+            provider = TtsProviderType.ELEVENLABS,
+            baseUrl = "",
+            apiKey = "el-secret-1234",
+            voiceId = "",
+            modelId = "",
+        )
+        assertEquals(TtsProviderType.ELEVENLABS, cfg.voice.value.provider)
+        assertEquals("https://api.elevenlabs.io/v1", cfg.voice.value.baseUrl)
+        assertEquals("el-secret-1234", cfg.voice.value.apiKey)
+
+        // Updating chat AI key must preserve user's configured external TTS
+        vm.autoConnectKey("sk-or-v1-test-key-9999")
+        assertEquals(TtsProviderType.ELEVENLABS, cfg.voice.value.provider)
+        assertEquals("el-secret-1234", cfg.voice.value.apiKey)
+
+        vm.clearVoiceApiKey()
+        assertEquals("", cfg.voice.value.apiKey)
+    }
+
+    @Test
+    fun wakeWord_missingPpnAsset_refusesEnableAndStopsController() = runTest(testDispatcher) {
+        val settings = FakeSettingsRepository()
+        val cfg = FakeConfigRepository()
+        val wakeWord = FakeWakeWordController().apply { assetPresent = false }
+        val vm = createViewModel(settings = settings, config = cfg, wakeWordController = wakeWord)
+
+        vm.saveWakeWordKey("pv-access-key-valid")
+        vm.setWakeWordEnabled(true)
+
+        assertFalse(vm.wakeWordAssetPresent.value)
+        assertFalse(settings.settings.value.wakeWordEnabled)
+        assertEquals(0, wakeWord.startCalls)
+        assertEquals(1, wakeWord.stopCalls)
     }
 
     private fun createViewModel(
@@ -170,12 +233,14 @@ class SettingsViewModelTest {
         wakeWordController = wakeWordController,
     )
 
-    private class FakeWakeWordController : WakeWordController {
+    private class FakeWakeWordController(
+        var assetPresent: Boolean = true,
+    ) : WakeWordController {
         override val isListening = MutableStateFlow(false)
         override val lastError = MutableStateFlow<String?>(null)
         var startCalls = 0
         var stopCalls = 0
-        override fun isKeywordAssetPresent(): Boolean = true
+        override fun isKeywordAssetPresent(): Boolean = assetPresent
         override fun isBatteryOptimizationIgnored(): Boolean = true
         override fun start() {
             startCalls++

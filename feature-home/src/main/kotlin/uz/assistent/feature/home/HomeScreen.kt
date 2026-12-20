@@ -1,13 +1,19 @@
 package uz.assistent.feature.home
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -57,7 +63,10 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -70,6 +79,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -128,6 +138,7 @@ fun HomeScreen(
     onOpenMenu: () -> Unit = {},
     onOpenVoiceCall: () -> Unit = {},
     onSubmit: (query: String, mode: SearchMode) -> Unit = { _, _ -> },
+    onMicActiveChanged: (Boolean) -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
@@ -137,7 +148,7 @@ fun HomeScreen(
     val capabilities by viewModel.capabilities.collectAsStateWithLifecycle()
     val tokenUsage by viewModel.tokenUsage.collectAsStateWithLifecycle()
     val isScreenAgentEnabled by viewModel.isScreenAgentEnabled.collectAsStateWithLifecycle()
-    val isWakeWordEnabled by viewModel.isWakeWordEnabled.collectAsStateWithLifecycle()
+    val jarvisWakeStatus by viewModel.jarvisWakeStatus.collectAsStateWithLifecycle()
     val isRealtimeVoice by viewModel.isRealtimeVoice.collectAsStateWithLifecycle()
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -158,6 +169,8 @@ fun HomeScreen(
     var showModeSheet by remember { mutableStateOf(false) }
     var showModelSheet by remember { mutableStateOf(false) }
     var showAttachMenu by remember { mutableStateOf(false) }
+    var showMicRationale by remember { mutableStateOf(false) }
+    var startVoiceAfterPerm by remember { mutableStateOf(false) }
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -180,6 +193,20 @@ fun HomeScreen(
     var homeOrbState by remember { mutableStateOf(JarvisOrbState.IDLE) }
     var hudTime by remember { mutableStateOf(formatHudTime()) }
     var hudDate by remember { mutableStateOf(formatHudDate()) }
+    val recognizer = remember {
+        if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
+    }
+
+    LaunchedEffect(homeOrbState) {
+        onMicActiveChanged(homeOrbState == JarvisOrbState.LISTENING)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            onMicActiveChanged(false)
+            runCatching { recognizer?.destroy() }
+        }
+    }
 
     LaunchedEffect(lifecycleOwner) {
         while (true) {
@@ -188,16 +215,6 @@ fun HomeScreen(
                 hudDate = formatHudDate()
             }
             delay(30_000L)
-        }
-    }
-
-    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-        homeOrbState = JarvisOrbState.IDLE
-        if (res.resultCode == Activity.RESULT_OK) {
-            val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-            if (!spoken.isNullOrBlank()) {
-                query = if (query.isBlank()) spoken else "$query $spoken"
-            }
         }
     }
 
@@ -214,6 +231,114 @@ fun HomeScreen(
             val finalPrompt = text.ifEmpty { fallbackAttachmentPrompt }
             viewModel.prepareLaunch(attachments.toList(), focus)
             onSubmit(finalPrompt, mode)
+        }
+    }
+
+    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        homeOrbState = JarvisOrbState.IDLE
+        if (res.resultCode == Activity.RESULT_OK) {
+            val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
+            if (!spoken.isNullOrBlank()) {
+                val combined = if (query.isBlank()) spoken else "$query $spoken"
+                query = combined
+                viewModel.prepareLaunch(attachments.toList(), focus)
+                onSubmit(combined, mode)
+            }
+        }
+    }
+
+    val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            startVoiceAfterPerm = true
+        } else {
+            startVoiceAfterPerm = false
+            Toast.makeText(context, context.getString(CoreR.string.voice_mic_rationale), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun startHomeVoiceCapture() {
+        if (homeOrbState == JarvisOrbState.LISTENING) {
+            runCatching { recognizer?.stopListening() }
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            showMicRationale = true
+            return
+        }
+        val sr = recognizer
+        if (sr == null) {
+            homeOrbState = JarvisOrbState.LISTENING
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            }
+            runCatching { voiceLauncher.launch(intent) }.onFailure {
+                homeOrbState = JarvisOrbState.IDLE
+                onOpenVoiceCall()
+            }
+            return
+        }
+        runCatching { sr.cancel() }
+        homeOrbState = JarvisOrbState.LISTENING
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1_600L)
+        }
+        sr.setRecognitionListener(
+            object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) = Unit
+                override fun onBeginningOfSpeech() = Unit
+                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                override fun onEndOfSpeech() = Unit
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    if (!partial.isNullOrBlank()) query = partial
+                }
+
+                override fun onError(error: Int) {
+                    homeOrbState = JarvisOrbState.IDLE
+                    when (error) {
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> showMicRationale = true
+                        SpeechRecognizer.ERROR_NO_MATCH,
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                            Toast.makeText(context, context.getString(CoreR.string.voice_no_speech_detected), Toast.LENGTH_SHORT).show()
+                        }
+                        else -> onOpenVoiceCall()
+                    }
+                }
+
+                override fun onResults(results: Bundle?) {
+                    homeOrbState = JarvisOrbState.IDLE
+                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
+                    if (spoken.isBlank()) {
+                        Toast.makeText(context, context.getString(CoreR.string.voice_no_speech_detected), Toast.LENGTH_SHORT).show()
+                    } else {
+                        val combined = if (query.isBlank() || query == spoken) spoken else "$query $spoken"
+                        query = combined
+                        viewModel.prepareLaunch(attachments.toList(), focus)
+                        onSubmit(combined, mode)
+                    }
+                }
+            },
+        )
+        runCatching { sr.startListening(intent) }.onFailure {
+            homeOrbState = JarvisOrbState.IDLE
+            onOpenVoiceCall()
+        }
+    }
+
+    LaunchedEffect(startVoiceAfterPerm) {
+        if (startVoiceAfterPerm) {
+            startVoiceAfterPerm = false
+            delay(220L)
+            startHomeVoiceCapture()
         }
     }
 
@@ -373,7 +498,7 @@ fun HomeScreen(
                 }
             }
 
-            // Top JARVIS status indicators (Screen agent, Wake word, Voice mode)
+            // Top JARVIS status indicators (Wake word, Mic button, Screen agent, Voice mode)
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -382,6 +507,24 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val (wakeLabel, wakeColor) = when (jarvisWakeStatus) {
+                    JarvisWakeStatus.ACTIVE -> stringResource(CoreR.string.jarvis_status_wake_active) to JarvisColors.Success
+                    JarvisWakeStatus.NEEDS_KEY -> stringResource(CoreR.string.jarvis_status_wake_needs_key) to JarvisColors.Warning
+                    JarvisWakeStatus.MISSING_MODEL -> stringResource(CoreR.string.jarvis_status_wake_missing_model) to JarvisColors.Warning
+                    JarvisWakeStatus.DISABLED -> stringResource(CoreR.string.jarvis_status_wake_off) to JarvisColors.Warning
+                }
+                JarvisStatusPill(
+                    label = wakeLabel,
+                    dotColor = wakeColor,
+                    onClick = onOpenSettings,
+                    modifier = Modifier.testTag("home_wake_status_pill"),
+                )
+                JarvisStatusPill(
+                    label = stringResource(CoreR.string.jarvis_status_mic_ready),
+                    dotColor = JarvisColors.Success,
+                    onClick = { startHomeVoiceCapture() },
+                    modifier = Modifier.testTag("home_mic_status_pill"),
+                )
                 JarvisStatusPill(
                     label = stringResource(
                         if (isScreenAgentEnabled) CoreR.string.jarvis_status_agent_on else CoreR.string.jarvis_status_agent_off,
@@ -389,14 +532,6 @@ fun HomeScreen(
                     dotColor = if (isScreenAgentEnabled) JarvisColors.Success else JarvisColors.Error,
                     onClick = onOpenSettings,
                     modifier = Modifier.testTag("home_agent_status_pill"),
-                )
-                JarvisStatusPill(
-                    label = stringResource(
-                        if (isWakeWordEnabled) CoreR.string.jarvis_status_wake_on else CoreR.string.jarvis_status_wake_off,
-                    ),
-                    dotColor = if (isWakeWordEnabled) JarvisColors.Success else MaterialTheme.colorScheme.onSurfaceVariant,
-                    onClick = onOpenSettings,
-                    modifier = Modifier.testTag("home_wake_status_pill"),
                 )
                 JarvisStatusPill(
                     label = "Rejim: " + stringResource(
@@ -566,7 +701,10 @@ fun HomeScreen(
                 if (homeOrbState != JarvisOrbState.IDLE) {
                     JarvisStopButton(
                         label = stringResource(CoreR.string.jarvis_stop_label),
-                        onClick = { homeOrbState = JarvisOrbState.IDLE },
+                        onClick = {
+                            runCatching { recognizer?.cancel() }
+                            homeOrbState = JarvisOrbState.IDLE
+                        },
                         testTag = "home_stop_button",
                         modifier = Modifier.padding(bottom = 10.dp),
                     )
@@ -728,22 +866,14 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 IconButton(
-                                    onClick = {
-                                        homeOrbState = JarvisOrbState.LISTENING
-                                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                        }
-                                        runCatching { voiceLauncher.launch(intent) }.onFailure {
-                                            homeOrbState = JarvisOrbState.IDLE
-                                            Toast.makeText(context, context.getString(CoreR.string.voice_unavailable), Toast.LENGTH_SHORT).show()
-                                        }
-                                    },
+                                    onClick = { startHomeVoiceCapture() },
                                     modifier = Modifier.testTag("home_voice_input"),
                                 ) {
+                                    val micListening = homeOrbState == JarvisOrbState.LISTENING
                                     Icon(
-                                        Icons.Default.Mic,
+                                        if (micListening) Icons.Default.Stop else Icons.Default.Mic,
                                         contentDescription = stringResource(CoreR.string.action_voice_input),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tint = if (micListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }
@@ -906,6 +1036,36 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    if (showMicRationale) {
+        AlertDialog(
+            containerColor = MaterialTheme.colorScheme.surface,
+            onDismissRequest = { showMicRationale = false },
+            title = { Text(stringResource(CoreR.string.action_voice_input)) },
+            text = { Text(stringResource(CoreR.string.voice_mic_rationale)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showMicRationale = false
+                        micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("home_mic_rationale_allow"),
+                ) {
+                    Text(stringResource(CoreR.string.voice_perm_grant))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showMicRationale = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(CoreR.string.cancel))
+                }
+            },
+        )
     }
 }
 

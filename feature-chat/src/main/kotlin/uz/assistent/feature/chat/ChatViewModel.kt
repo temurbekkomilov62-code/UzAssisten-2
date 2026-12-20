@@ -239,6 +239,25 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    fun submitVoiceCommand(
+        transcript: String,
+        mode: SearchMode,
+        attachments: List<Attachment> = emptyList(),
+    ) {
+        val clean = transcript.trim()
+        if (clean.isEmpty() && attachments.isEmpty()) return
+        val pending = pendingDangerousAction.value
+        if (pending != null && clean.isNotEmpty() && attachments.isEmpty()) {
+            if (DangerousActionPolicy.isExplicitApproval(clean)) {
+                confirmDangerousAction(pending)
+            } else {
+                dismissDangerousAction(pending)
+            }
+            return
+        }
+        send(clean, mode, attachments)
+    }
+
     fun send(
         text: String,
         mode: SearchMode,

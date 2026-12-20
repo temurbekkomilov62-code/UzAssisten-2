@@ -7,6 +7,7 @@ interface WakeWordController {
     val isListening: StateFlow<Boolean>
     val lastError: StateFlow<String?>
     fun isKeywordAssetPresent(): Boolean
+    fun isModelPresent(type: WakeWordEngineType): Boolean = isKeywordAssetPresent()
     fun isBatteryOptimizationIgnored(): Boolean
     fun start()
     fun stop()

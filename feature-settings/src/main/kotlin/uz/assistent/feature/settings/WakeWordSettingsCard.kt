@@ -24,12 +24,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -49,27 +47,29 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import uz.assistent.core.R as CoreR
+import uz.assistent.core.ui.theme.JarvisColors
+import uz.assistent.domain.ai.WakeWordEngineType
 import uz.assistent.domain.model.WakeWordConfig
 
 @Composable
 internal fun WakeWordSettingsCard(
+    engineType: WakeWordEngineType,
     accessKeyStored: String,
     wakeWordEnabled: Boolean,
     isListening: Boolean,
     isAssetPresent: Boolean,
     isBatteryOptimizationIgnored: Boolean,
     lastError: String?,
+    onSelectEngine: (WakeWordEngineType) -> Unit,
     onSaveKey: (String) -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
     onRefreshStatus: () -> Unit,
 ) {
     val context = LocalContext.current
     var keyDraft by remember(accessKeyStored) { mutableStateOf(accessKeyStored) }
-    var revealKey by remember { mutableStateOf(false) }
     var showMicRationale by remember { mutableStateOf(false) }
     var showBatteryConsent by remember { mutableStateOf(false) }
 
@@ -100,14 +100,22 @@ internal fun WakeWordSettingsCard(
         }
     }
 
+    val isPorcupine = engineType == WakeWordEngineType.PICOVOICE
     val hasKey = accessKeyStored.isNotBlank()
+    val canEnableWakeWord = if (isPorcupine) hasKey && isAssetPresent else isAssetPresent
+    val micGrantedNow = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.RECORD_AUDIO,
+    ) == PackageManager.PERMISSION_GRANTED
 
     val statusText = when {
-        !hasKey -> stringResource(CoreR.string.wake_word_missing_key)
-        !isAssetPresent -> stringResource(CoreR.string.wake_word_missing_ppn, WakeWordConfig.KEYWORD_ASSET_FILE)
+        isPorcupine && !hasKey -> stringResource(CoreR.string.wake_word_missing_key)
+        isPorcupine && !isAssetPresent -> stringResource(CoreR.string.wake_word_missing_ppn, WakeWordConfig.KEYWORD_ASSET_FILE)
+        !isPorcupine && !isAssetPresent -> stringResource(CoreR.string.wake_word_missing_vosk_model, WakeWordConfig.VOSK_WAKE_MODEL_DIR)
         !lastError.isNullOrBlank() -> lastError
+        wakeWordEnabled && !micGrantedNow -> stringResource(CoreR.string.wake_word_mic_rationale)
         isListening -> stringResource(CoreR.string.wake_word_status_listening)
-        wakeWordEnabled -> stringResource(CoreR.string.wake_word_status_ready)
+        wakeWordEnabled -> stringResource(CoreR.string.jarvis_status_wake_ready)
         else -> stringResource(CoreR.string.wake_word_status_off)
     }
 
@@ -122,15 +130,18 @@ internal fun WakeWordSettingsCard(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             val badgeColor = when {
-                !hasKey || !isAssetPresent || !lastError.isNullOrBlank() -> MaterialTheme.colorScheme.error
+                (isPorcupine && !hasKey) || !isAssetPresent || !lastError.isNullOrBlank() -> MaterialTheme.colorScheme.error
+                wakeWordEnabled && !micGrantedNow -> JarvisColors.Warning
                 isListening -> MaterialTheme.colorScheme.tertiary
-                wakeWordEnabled -> uz.assistent.core.ui.theme.JarvisColors.Warning
+                wakeWordEnabled -> JarvisColors.Success
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
             }
             val badgeLabel = when {
-                !hasKey -> "Kalit yo'q"
-                !isAssetPresent -> "Fayl yo'q"
+                isPorcupine && !hasKey -> "Kalit yo'q"
+                isPorcupine && !isAssetPresent -> "Fayl yo'q"
+                !isPorcupine && !isAssetPresent -> "Model yo'q"
                 !lastError.isNullOrBlank() -> "Xato"
+                wakeWordEnabled && !micGrantedNow -> "Ruxsat yo'q"
                 isListening -> "Faol"
                 wakeWordEnabled -> "Tayyor"
                 else -> "O'chiq"
@@ -165,35 +176,67 @@ internal fun WakeWordSettingsCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            OutlinedTextField(
-                value = keyDraft,
-                onValueChange = { keyDraft = it },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                label = { Text(stringResource(CoreR.string.wake_word_key_label)) },
-                leadingIcon = { Icon(Icons.Default.Key, contentDescription = null) },
-                visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("picovoice_key_input"),
+            // Dvigatel tanlash (Picovoice / Vosk)
+            Text(
+                stringResource(CoreR.string.wake_word_engine_label),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-
-            Button(
-                onClick = {
-                    onSaveKey(keyDraft)
-                    Toast.makeText(
-                        context,
-                        context.getString(CoreR.string.wake_word_key_saved),
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                },
-                shape = CircleShape,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("picovoice_key_save_button"),
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(stringResource(CoreR.string.wake_word_key_save))
+                WakeWordEngineType.entries.forEach { type ->
+                    val isSelected = type == engineType
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { onSelectEngine(type) },
+                        label = {
+                            Text(
+                                stringResource(
+                                    when (type) {
+                                        WakeWordEngineType.PICOVOICE -> CoreR.string.wake_word_engine_porcupine
+                                        WakeWordEngineType.VOSK -> CoreR.string.wake_word_engine_vosk
+                                    },
+                                ),
+                            )
+                        },
+                        modifier = Modifier.testTag("wake_engine_chip_${type.name.lowercase()}"),
+                    )
+                }
+            }
+
+            if (isPorcupine) {
+                OutlinedTextField(
+                    value = keyDraft,
+                    onValueChange = { keyDraft = it },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    label = { Text(stringResource(CoreR.string.wake_word_key_label)) },
+                    leadingIcon = { Icon(Icons.Default.Key, contentDescription = null) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("picovoice_key_input"),
+                )
+
+                Button(
+                    onClick = {
+                        onSaveKey(keyDraft)
+                        Toast.makeText(
+                            context,
+                            context.getString(CoreR.string.wake_word_key_saved),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    },
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("picovoice_key_save_button"),
+                ) {
+                    Text(stringResource(CoreR.string.wake_word_key_save))
+                }
             }
 
             Row(
@@ -205,26 +248,24 @@ internal fun WakeWordSettingsCard(
                     Text(
                         stringResource(CoreR.string.wake_word_toggle_label),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (hasKey) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (canEnableWakeWord) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
                         statusText,
                         style = MaterialTheme.typography.bodySmall,
                         color = when {
-                            !hasKey || !isAssetPresent || !lastError.isNullOrBlank() -> MaterialTheme.colorScheme.error
+                            (isPorcupine && !hasKey) || !isAssetPresent || !lastError.isNullOrBlank() -> MaterialTheme.colorScheme.error
                             isListening -> MaterialTheme.colorScheme.primary
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         },
                     )
                 }
                 Switch(
-                    checked = wakeWordEnabled && hasKey,
-                    enabled = hasKey,
+                    checked = wakeWordEnabled && canEnableWakeWord,
+                    enabled = canEnableWakeWord,
                     onCheckedChange = { enable ->
-                        if (!enable) {
-                            onToggleEnabled(false)
-                        } else if (!hasKey) {
+                        if (!enable || !canEnableWakeWord) {
                             onToggleEnabled(false)
                         } else {
                             val micGranted = ContextCompat.checkSelfPermission(

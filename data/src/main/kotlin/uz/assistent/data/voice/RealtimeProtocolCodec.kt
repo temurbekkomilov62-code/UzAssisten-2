@@ -89,6 +89,10 @@ object RealtimeProtocolCodec {
                         }
                     }
                 }
+                putJsonObject("inputAudioTranscription") {}
+                putJsonObject("outputAudioTranscription") {}
+                putJsonObject("inputAudioTranscription") {}
+                putJsonObject("outputAudioTranscription") {}
                 if (config.tools.isNotEmpty()) {
                     putJsonArray("tools") {
                         addJsonObject {
@@ -383,6 +387,11 @@ object RealtimeProtocolCodec {
                 }
             }
             val turnComplete = serverContent["turnComplete"]?.jsonPrimitive?.contentOrNull == "true"
+            val outputTranscription = runCatching { serverContent["outputTranscription"]?.jsonObject }.getOrNull()
+            val outputText = outputTranscription?.get("text")?.jsonPrimitive?.contentOrNull.orEmpty()
+            if (outputText.isNotEmpty()) {
+                out += RealtimeEvent.ResponseText(outputText, isFinal = false)
+            }
             if (turnComplete) {
                 out += RealtimeEvent.ResponseText("", isFinal = true)
             }

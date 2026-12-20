@@ -79,6 +79,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -113,6 +115,8 @@ fun VoiceCallScreen(
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    autoStartListening: Boolean = false,
+    onAutoStartConsumed: () -> Unit = {},
     viewModel: VoiceCallViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
@@ -120,6 +124,8 @@ fun VoiceCallScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     var showLangMenu by remember { mutableStateOf(false) }
     var liveAmplitude by remember { mutableFloatStateOf(0f) }
+    var showMicRationale by remember { mutableStateOf(false) }
+    var pendingListenAfterPermission by remember { mutableStateOf(false) }
 
     val cancelledToast = stringResource(CoreR.string.action_cancelled_toast)
     val confirmTitle = stringResource(CoreR.string.confirm_dangerous_title)
@@ -150,6 +156,10 @@ fun VoiceCallScreen(
 
     val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasMicPermission = granted
+        if (!granted) {
+            pendingListenAfterPermission = false
+            viewModel.setError(context.getString(CoreR.string.voice_mic_rationale))
+        }
     }
     val cameraPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasCameraPermission = granted
@@ -163,7 +173,11 @@ fun VoiceCallScreen(
     val frameHolder = remember { LiveFrameHolder() }
     val speechPlayer = remember { HybridSpeechPlayer(context, scope, viewModel.voiceEngine) }
     val audioRecorder = remember { VoiceAudioRecorder(context) }
-    val pcmEngine = remember(context) { RealtimePcmAudioEngine(context.applicationContext) }
+    val pcmEngine = remember(context) {
+        RealtimePcmAudioEngine(context.applicationContext) {
+            viewModel.onRealtimePlaybackIdle()
+        }
+    }
     val recognizer = remember {
         if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
     }
@@ -200,6 +214,7 @@ fun VoiceCallScreen(
 
     LaunchedEffect(state.isRealtimeMode, state.realtimeInputSampleRateHz, hasMicPermission, state.isBudgetExceeded) {
         if (state.isRealtimeMode && hasMicPermission && !state.isBudgetExceeded) {
+            delay(180L)
             val started = pcmEngine.startRecording(
                 sampleRateHz = state.realtimeInputSampleRateHz,
                 onChunk = { bytes, amp ->
@@ -240,44 +255,92 @@ fun VoiceCallScreen(
         null
     }
 
-    fun startListening() {
+    fun startListening(
+        allowLocaleFallback: Boolean = true,
+        emptyRetryCount: Int = 0,
+    ) {
         val currentState = viewModel.state.value
+        if (currentState.isRealtimeMode) return
         if (currentState.isBudgetExceeded) {
             viewModel.setError(context.getString(CoreR.string.token_budget_exceeded))
             return
         }
-        if (!hasMicPermission) {
-            micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        val grantedNow = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+        hasMicPermission = grantedNow
+        if (!grantedNow) {
+            pendingListenAfterPermission = true
+            showMicRationale = true
             return
         }
         speechPlayer.stop()
+        fun fallbackToCloudSttIfPossible(): Boolean {
+            if (!viewModel.state.value.isCloudSttAvailable) return false
+            runCatching { recognizer?.cancel() }
+            viewModel.setUseCloudStt(true)
+            viewModel.setPhase(VoicePhase.IDLE)
+            Toast.makeText(
+                context,
+                context.getString(CoreR.string.voice_stt_fallback_notice),
+                Toast.LENGTH_SHORT,
+            ).show()
+            scope.launch {
+                delay(180L)
+                startListening()
+            }
+            return true
+        }
         if (currentState.useCloudStt && currentState.isCloudSttAvailable) {
+            runCatching { recognizer?.cancel() }
             if (audioRecorder.start("call_voice.m4a").isSuccess) {
                 viewModel.setError(null)
                 viewModel.setPhase(VoicePhase.LISTENING)
             } else {
-                viewModel.setError(context.getString(CoreR.string.voice_mic_error))
+                scope.launch {
+                    delay(260L)
+                    if (audioRecorder.start("call_voice.m4a").isSuccess) {
+                        viewModel.setError(null)
+                        viewModel.setPhase(VoicePhase.LISTENING)
+                    } else {
+                        viewModel.setError(context.getString(CoreR.string.voice_mic_error))
+                    }
+                }
             }
             return
         }
         val sr = recognizer
         if (sr == null) {
-            viewModel.setError(context.getString(CoreR.string.voice_unavailable))
+            if (!fallbackToCloudSttIfPossible()) {
+                viewModel.setError(context.getString(CoreR.string.voice_unavailable))
+            }
             return
         }
+        runCatching { sr.cancel() }
+        viewModel.setError(null)
         viewModel.setPhase(VoicePhase.LISTENING)
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, currentState.speechLocaleTag)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1_800L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1_500L)
+            if (allowLocaleFallback && currentState.speechLocaleTag.isNotBlank()) {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, currentState.speechLocaleTag)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, currentState.speechLocaleTag)
+            }
         }
         sr.setRecognitionListener(
             object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) = Unit
                 override fun onBeginningOfSpeech() = Unit
-                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onRmsChanged(rmsdB: Float) {
+                    liveAmplitude = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+                }
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
-                override fun onEndOfSpeech() = Unit
+                override fun onEndOfSpeech() {
+                    liveAmplitude = 0f
+                }
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
                 override fun onPartialResults(partialResults: Bundle?) {
@@ -286,15 +349,67 @@ fun VoiceCallScreen(
                 }
 
                 override fun onError(error: Int) {
-                    if (viewModel.state.value.phase == VoicePhase.LISTENING) {
-                        viewModel.setPhase(VoicePhase.IDLE)
+                    liveAmplitude = 0f
+                    if (viewModel.state.value.phase != VoicePhase.LISTENING) return
+                    when (error) {
+                        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+                        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> {
+                            if (allowLocaleFallback) {
+                                startListening(allowLocaleFallback = false, emptyRetryCount = emptyRetryCount)
+                            } else if (!fallbackToCloudSttIfPossible()) {
+                                viewModel.setPhase(VoicePhase.IDLE)
+                                viewModel.setError(context.getString(CoreR.string.voice_unavailable))
+                            }
+                        }
+                        SpeechRecognizer.ERROR_NO_MATCH,
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                            if (viewModel.state.value.handsFree && emptyRetryCount < 1) {
+                                startListening(allowLocaleFallback = allowLocaleFallback, emptyRetryCount = emptyRetryCount + 1)
+                            } else {
+                                viewModel.setPhase(VoicePhase.IDLE)
+                                viewModel.setError(context.getString(CoreR.string.voice_no_speech_detected))
+                            }
+                        }
+                        SpeechRecognizer.ERROR_AUDIO,
+                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
+                            runCatching { sr.cancel() }
+                            if (!fallbackToCloudSttIfPossible()) {
+                                viewModel.setPhase(VoicePhase.IDLE)
+                                viewModel.setError(context.getString(CoreR.string.voice_mic_error))
+                            }
+                        }
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                            viewModel.setPhase(VoicePhase.IDLE)
+                            hasMicPermission = false
+                            showMicRationale = true
+                            viewModel.setError(context.getString(CoreR.string.voice_mic_rationale))
+                        }
+                        SpeechRecognizer.ERROR_NETWORK,
+                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> {
+                            if (!fallbackToCloudSttIfPossible()) {
+                                viewModel.setPhase(VoicePhase.IDLE)
+                                viewModel.setError(context.getString(CoreR.string.err_network))
+                            }
+                        }
+                        else -> {
+                            if (!fallbackToCloudSttIfPossible()) {
+                                viewModel.setPhase(VoicePhase.IDLE)
+                                viewModel.setError(context.getString(CoreR.string.voice_unavailable))
+                            }
+                        }
                     }
                 }
 
                 override fun onResults(results: Bundle?) {
-                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                    liveAmplitude = 0f
+                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
                     if (spoken.isBlank()) {
-                        viewModel.setPhase(VoicePhase.IDLE)
+                        if (viewModel.state.value.handsFree && emptyRetryCount < 1) {
+                            startListening(allowLocaleFallback = allowLocaleFallback, emptyRetryCount = emptyRetryCount + 1)
+                        } else {
+                            viewModel.setPhase(VoicePhase.IDLE)
+                            viewModel.setError(context.getString(CoreR.string.voice_no_speech_detected))
+                        }
                         return
                     }
                     val frame = snapshotIfCameraActive()
@@ -315,15 +430,53 @@ fun VoiceCallScreen(
             },
         )
         runCatching { sr.startListening(intent) }.onFailure {
-            viewModel.setPhase(VoicePhase.IDLE)
-            viewModel.setError(it.message)
+            liveAmplitude = 0f
+            if (!fallbackToCloudSttIfPossible()) {
+                viewModel.setPhase(VoicePhase.IDLE)
+                viewModel.setError(it.message)
+            }
+        }
+    }
+
+    LaunchedEffect(hasMicPermission, pendingListenAfterPermission) {
+        if (hasMicPermission && pendingListenAfterPermission) {
+            pendingListenAfterPermission = false
+            if (!viewModel.state.value.isRealtimeMode && viewModel.state.value.phase == VoicePhase.IDLE) {
+                startListening()
+            }
+        }
+    }
+
+    LaunchedEffect(
+        autoStartListening,
+        state.isRealtimeConnecting,
+        state.isRealtimeMode,
+        state.realtimeStatus,
+        state.phase,
+        hasMicPermission,
+        state.isBudgetExceeded,
+    ) {
+        if (!autoStartListening || state.isRealtimeConnecting) return@LaunchedEffect
+        if (state.isRealtimeMode) {
+            onAutoStartConsumed()
+            return@LaunchedEffect
+        }
+        if (!state.realtimeStatus.isNullOrBlank() && state.phase == VoicePhase.IDLE && !state.isBudgetExceeded) {
+            onAutoStartConsumed()
+            delay(260L)
+            if (!hasMicPermission) {
+                pendingListenAfterPermission = true
+                showMicRationale = true
+            } else {
+                startListening()
+            }
         }
     }
 
     fun handleOrbOrMicTap() {
         if (state.isRealtimeMode) {
             if (!hasMicPermission) {
-                micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                showMicRationale = true
                 return
             }
             when (state.phase) {
@@ -377,25 +530,33 @@ fun VoiceCallScreen(
     }
 
     // Automatic Voice Activity Detection (silence auto-submit) for hands-free Cloud Whisper STT
-    LaunchedEffect(state.phase, state.useCloudStt, state.handsFree) {
-        if (state.phase != VoicePhase.LISTENING || !state.useCloudStt || !state.handsFree) {
-            liveAmplitude = 0f
+    LaunchedEffect(state.phase, state.useCloudStt, state.handsFree, state.isRealtimeMode) {
+        if (state.isRealtimeMode || state.phase != VoicePhase.LISTENING || !state.useCloudStt || !state.handsFree) {
+            if (!state.isRealtimeMode) liveAmplitude = 0f
             return@LaunchedEffect
         }
-        delay(280L)
+        delay(180L)
+        var noisePeak = 0
+        repeat(2) {
+            noisePeak = maxOf(noisePeak, audioRecorder.currentAmplitude())
+            delay(100L)
+        }
+        val speechThreshold = maxOf(420, (noisePeak * 2.1).toInt().coerceAtMost(1_800))
+        val silenceThreshold = maxOf(250, (speechThreshold * 0.65).toInt())
+
         var speechStarted = false
         var silentMs = 0L
         var elapsedMs = 0L
         while (isActive && viewModel.state.value.phase == VoicePhase.LISTENING && audioRecorder.isRecording) {
             val amp = audioRecorder.currentAmplitude()
-            liveAmplitude = (amp / 10_000f).coerceIn(0f, 1f)
-            if (amp > 1400) {
+            liveAmplitude = (amp / 4_500f).coerceIn(0f, 1f)
+            if (amp > speechThreshold) {
                 speechStarted = true
                 silentMs = 0L
-            } else if (speechStarted && amp < 850) {
+            } else if (speechStarted && amp < silenceThreshold) {
                 silentMs += 120L
             }
-            if ((speechStarted && silentMs >= 1350L) || (speechStarted && elapsedMs >= 25_000L)) {
+            if ((speechStarted && silentMs >= 1_350L) || (speechStarted && elapsedMs >= 25_000L)) {
                 liveAmplitude = 0f
                 val bytes = audioRecorder.stopAndReadBytes()
                 if (bytes != null) {
@@ -418,16 +579,32 @@ fun VoiceCallScreen(
                 }
                 break
             }
-            if (!speechStarted && elapsedMs >= 16_000L) {
+            if (!speechStarted && elapsedMs >= 20_000L) {
                 liveAmplitude = 0f
                 audioRecorder.stopAndDelete()
                 viewModel.setPhase(VoicePhase.IDLE)
+                viewModel.setError(context.getString(CoreR.string.voice_no_speech_detected))
+                onBack()
                 break
             }
             delay(120L)
             elapsedMs += 120L
         }
         liveAmplitude = 0f
+    }
+
+    // 20 soniya jimlikdan keyin STT yopiladi, ovozli ekran chiqadi va wake word qayta boshlanadi
+    LaunchedEffect(state.phase) {
+        if (state.phase == VoicePhase.LISTENING) {
+            delay(20_000L)
+            if (viewModel.state.value.phase == VoicePhase.LISTENING) {
+                runCatching { recognizer?.stopListening() }
+                audioRecorder.stopAndDelete()
+                viewModel.setPhase(VoicePhase.IDLE)
+                viewModel.setError(context.getString(CoreR.string.voice_no_speech_detected))
+                onBack()
+            }
+        }
     }
 
     DisposableEffect(Unit) {
@@ -833,9 +1010,12 @@ fun VoiceCallScreen(
                         color = MaterialTheme.colorScheme.errorContainer,
                     ) {
                         Column(Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(stringResource(CoreR.string.voice_perm_needed), textAlign = TextAlign.Center)
+                            Text(stringResource(CoreR.string.voice_mic_rationale), textAlign = TextAlign.Center)
                             Spacer(Modifier.height(8.dp))
-                            Button(onClick = { micPermLauncher.launch(Manifest.permission.RECORD_AUDIO) }) {
+                            Button(
+                                onClick = { showMicRationale = true },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
                                 Text(stringResource(CoreR.string.voice_perm_grant))
                             }
                         }
@@ -946,10 +1126,12 @@ fun VoiceCallScreen(
                     label = stringResource(CoreR.string.jarvis_stop_label),
                     onClick = {
                         pcmEngine.stopPlaybackImmediate()
+                        pcmEngine.stopRecording()
                         speechPlayer.stop()
                         runCatching { recognizer?.stopListening() }
                         audioRecorder.stopAndDelete()
                         viewModel.stopGeneration()
+                        viewModel.setPhase(VoicePhase.IDLE)
                     },
                     testTag = "voice_stop_button",
                     modifier = Modifier.padding(top = 8.dp),
@@ -1041,7 +1223,19 @@ fun VoiceCallScreen(
         val promptTitle = if (DangerousActionPolicy.isCallAction(step)) confirmCallTitle else confirmTitle
         val promptDetails = DangerousActionPolicy.formatConfirmationPrompt(step)
         LaunchedEffect(step) {
-            speechPlayer.speak(promptDetails, onStart = {}, onComplete = {})
+            if (!viewModel.state.value.isRealtimeMode) {
+                speechPlayer.speak(
+                    text = promptDetails,
+                    onStart = { viewModel.setPhase(VoicePhase.SPEAKING) },
+                    onComplete = {
+                        if (viewModel.state.value.pendingDangerousAction == step) {
+                            startListening()
+                        } else {
+                            viewModel.setPhase(VoicePhase.IDLE)
+                        }
+                    },
+                )
+            }
         }
         Box(
             modifier = Modifier
@@ -1064,6 +1258,42 @@ fun VoiceCallScreen(
                 },
             )
         }
+    }
+
+    if (showMicRationale) {
+        AlertDialog(
+            containerColor = MaterialTheme.colorScheme.surface,
+            onDismissRequest = {
+                showMicRationale = false
+                pendingListenAfterPermission = false
+            },
+            title = { Text(stringResource(CoreR.string.action_voice_input)) },
+            text = { Text(stringResource(CoreR.string.voice_mic_rationale)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showMicRationale = false
+                        micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("voice_mic_rationale_allow"),
+                ) {
+                    Text(stringResource(CoreR.string.voice_perm_grant))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showMicRationale = false
+                        pendingListenAfterPermission = false
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(CoreR.string.cancel))
+                }
+            },
+        )
     }
 }
 

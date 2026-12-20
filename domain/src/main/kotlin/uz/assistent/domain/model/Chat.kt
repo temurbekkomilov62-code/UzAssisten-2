@@ -140,13 +140,19 @@ data class GitHubConfig(
 )
 
 data class WakeWordConfig(
+    val engineType: uz.assistent.domain.ai.WakeWordEngineType = uz.assistent.domain.ai.WakeWordEngineType.PICOVOICE,
     val accessKey: String = "",
 ) {
-    val isConfigured: Boolean get() = accessKey.isNotBlank()
+    val isConfigured: Boolean get() = when (engineType) {
+        uz.assistent.domain.ai.WakeWordEngineType.PICOVOICE -> accessKey.isNotBlank()
+        uz.assistent.domain.ai.WakeWordEngineType.VOSK -> true
+    }
 
     companion object {
         const val KEYWORD_ASSET_FILE = "jarvis_android.ppn"
         const val KEYWORD_LABEL = "Jarvis"
+        const val VOSK_WAKE_MODEL_DIR = "vosk-model"
+        const val VOSK_STT_MODEL_DIR = "vosk-model-uz"
     }
 }
 
@@ -163,7 +169,7 @@ data class ModelProfile(
     val isUsable: Boolean get() = toAiConfig().isUsable
 }
 
-enum class SttMode { AUTO, CLOUD_WHISPER, SYSTEM }
+enum class SttMode { AUTO, CLOUD_WHISPER, SYSTEM, VOSK }
 
 data class SttConfig(
     val mode: SttMode = SttMode.AUTO,

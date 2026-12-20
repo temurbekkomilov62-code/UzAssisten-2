@@ -51,8 +51,8 @@ class ApiConfigPolicyTest {
     fun `presets mark unverified providers honestly`() {
         assertTrue(ApiConfigPolicy.isVerifiedUrl("https://api.openai.com/v1"))
         assertTrue(ApiConfigPolicy.isVerifiedUrl("https://openrouter.ai/api/v1"))
+        assertTrue(ApiConfigPolicy.isVerifiedUrl("https://api.inceptionlabs.ai/v1"))
         assertFalse(ApiConfigPolicy.isVerifiedUrl("https://api.apinex.bond/v1"))
-        assertFalse(ApiConfigPolicy.isVerifiedUrl("https://api.inceptionlabs.ai/v1"))
         assertFalse(ApiConfigPolicy.isVerifiedUrl("https://api.atria.ai/v1"))
         assertFalse(ApiConfigPolicy.isVerifiedUrl("https://api.dal.ai/v1"))
     }
@@ -61,6 +61,8 @@ class ApiConfigPolicyTest {
     fun `supportsToolCalling accurately distinguishes models`() {
         assertTrue(ApiConfigPolicy.supportsToolCalling("gpt-4o-mini", "https://api.openai.com/v1"))
         assertTrue(ApiConfigPolicy.supportsToolCalling("gemini-2.5-flash", "https://generativelanguage.googleapis.com/v1beta/openai"))
+        assertTrue(ApiConfigPolicy.supportsToolCalling("mercury-2", "https://api.inceptionlabs.ai/v1"))
+        assertTrue(ApiConfigPolicy.supportsToolCalling("free/deepseek-v4-flash", "https://api.apinex.bond/v1"))
         assertFalse(ApiConfigPolicy.supportsToolCalling("sonar", "https://api.perplexity.ai"))
         assertFalse(ApiConfigPolicy.supportsToolCalling("whisper-1", "https://api.openai.com/v1"))
         assertEquals("Bu model amallarni bajara olmaydi.", ApiConfigPolicy.NO_TOOL_CALLING_WARNING)

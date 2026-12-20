@@ -15,6 +15,7 @@ import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.util.Log
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -30,6 +31,7 @@ import uz.assistent.domain.ai.RealtimeAudioFormat
  */
 class RealtimePcmAudioEngine(
     context: Context? = null,
+    private val onPlaybackIdle: (() -> Unit)? = null,
 ) {
 
     private data class PlaybackChunk(
@@ -40,6 +42,7 @@ class RealtimePcmAudioEngine(
 
     private val recording = AtomicBoolean(false)
     private val released = AtomicBoolean(false)
+    private val activeAudioPlaying = AtomicBoolean(false)
     private val playbackEpoch = AtomicLong(0L)
     private val activeSampleRate = AtomicInteger(RealtimeAudioFormat.SAMPLE_RATE_HZ)
 
@@ -208,7 +211,10 @@ class RealtimePcmAudioEngine(
             } else {
                 runCatching {
                     @Suppress("DEPRECATION")
-                    if (am.isBluetoothScoAvailableOffCall && !am.isBluetoothScoOn) {
+                    if (am.isBluetoothScoAvailableOffCall &&
+                        hasConnectedBluetoothScoDevice(am) &&
+                        !am.isBluetoothScoOn
+                    ) {
                         am.startBluetoothSco()
                         am.isBluetoothScoOn = true
                         scoStarted = true
@@ -216,6 +222,17 @@ class RealtimePcmAudioEngine(
                 }
             }
         }
+    }
+
+    private fun hasConnectedBluetoothScoDevice(am: AudioManager): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val devices = runCatching { am.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull().orEmpty()
+            return devices.any {
+                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+            }
+        }
+        @Suppress("DEPRECATION")
+        return am.isBluetoothA2dpOn
     }
 
     private fun releaseCallAudioRouting() {
@@ -294,6 +311,7 @@ class RealtimePcmAudioEngine(
     fun stopPlaybackImmediate() {
         playbackEpoch.incrementAndGet()
         playbackQueue.clear()
+        activeAudioPlaying.set(false)
         synchronized(trackLock) {
             val track = audioTrack ?: return
             runCatching {
@@ -313,11 +331,18 @@ class RealtimePcmAudioEngine(
             playbackThread = thread(start = true, isDaemon = true, name = "realtime-pcm-out") {
                 while (!released.get()) {
                     val chunk = try {
-                        playbackQueue.take()
+                        playbackQueue.poll(350L, TimeUnit.MILLISECONDS)
                     } catch (_: InterruptedException) {
                         break
                     }
+                    if (chunk == null) {
+                        if (activeAudioPlaying.compareAndSet(true, false)) {
+                            onPlaybackIdle?.invoke()
+                        }
+                        continue
+                    }
                     if (chunk.epoch != playbackEpoch.get()) continue
+                    activeAudioPlaying.set(true)
                     writeChunk(chunk)
                 }
             }
@@ -414,7 +439,7 @@ class RealtimePcmAudioEngine(
             i += 2
         }
         val rms = sqrt(sumSq / samples).toFloat()
-        return (rms * 3.5f).coerceIn(0f, 1f)
+        return (rms * 5.0f).coerceIn(0f, 1f)
     }
 
     companion object {

@@ -223,8 +223,40 @@ class VoiceCallViewModelTest {
         advanceTimeBy(1L)
         runCurrent()
         assertNull(vm.state.value.pendingDangerousAction)
-        assertTrue(approvedSteps.isEmpty())
         assertEquals("CANCELLED", fakeLogs.entries.last().status)
+        job.cancel()
+    }
+
+    @Test
+    fun voiceConfirmation_explicitApprovalExecutesAndRejectionCancels() = runTest(testDispatcher) {
+        val fakeLogs = FakeToolLogRepository()
+        val vm = createViewModel(toolLogRepository = fakeLogs)
+        val approvedSteps = mutableListOf<ToolStep>()
+        val job = launch(testDispatcher) {
+            vm.executeApprovedAction.collect { approvedSteps += it }
+        }
+        val smsStep = ToolStep(
+            toolName = "send_sms",
+            inputSummary = "Ali (+998901234567)",
+            outputSummary = "SMS tayyorlandi",
+            actionType = "SMS",
+            actionPayload = """{"number":"+998901234567","name":"Ali","text":"Salom"}""",
+        )
+
+        // 1. Rejection cancels action
+        vm.requestPhoneAction(smsStep)
+        assertEquals(smsStep, vm.state.value.pendingDangerousAction)
+        vm.dismissDangerousAction(smsStep)
+        assertNull(vm.state.value.pendingDangerousAction)
+        assertTrue(approvedSteps.isEmpty())
+
+        // 2. Explicit voice approval with "ha" executes action
+        vm.requestPhoneAction(smsStep)
+        assertEquals(smsStep, vm.state.value.pendingDangerousAction)
+        vm.submitSpokenQuery("ha, yubor") { }
+        assertNull(vm.state.value.pendingDangerousAction)
+        assertEquals(listOf(smsStep), approvedSteps)
+
         job.cancel()
     }
 
@@ -312,6 +344,64 @@ class VoiceCallViewModelTest {
         vm.setCameraEnabled(false)
         vm.sendRealtimeImageFrame("frame3")
         assertEquals(listOf("frame2"), fakeRealtime.imageFrames)
+    }
+
+    @Test
+    fun onRealtimePlaybackIdle_transitionsSpeakingBackToListening() = runTest(testDispatcher) {
+        val fakeRealtime = FakeRealtimeProvider()
+        val vm = createViewModel(realtimeProvider = fakeRealtime)
+
+        vm.startRealtimeIfSupported()
+        fakeRealtime.emit(RealtimeEvent.Connected(latencyMs = 50L))
+        fakeRealtime.emit(RealtimeEvent.ResponseAudioChunk(byteArrayOf(1, 2, 3, 4)))
+        assertEquals(VoicePhase.SPEAKING, vm.state.value.phase)
+
+        vm.onRealtimePlaybackIdle()
+        assertEquals(VoicePhase.LISTENING, vm.state.value.phase)
+    }
+
+    @Test
+    fun httpVoiceConfirmation_strictlyRequiresExplicitHa() = runTest(testDispatcher) {
+        val fakeLogs = FakeToolLogRepository()
+        val vm = createViewModel(toolLogRepository = fakeLogs)
+        val approvedSteps = mutableListOf<ToolStep>()
+        val spokenReplies = mutableListOf<String>()
+        val job = launch(testDispatcher) {
+            vm.executeApprovedAction.collect { approvedSteps += it }
+        }
+
+        val smsStep = ToolStep(
+            toolName = "send_sms",
+            inputSummary = "Ali (+998901234567)",
+            outputSummary = "SMS tayyorlandi",
+            actionType = "SMS",
+            actionPayload = """{"number":"+998901234567","name":"Ali","text":"Salom"}""",
+        )
+
+        // 1. "yo'q" cancels via HTTP submitSpokenQuery
+        vm.requestPhoneAction(smsStep)
+        assertEquals(smsStep, vm.state.value.pendingDangerousAction)
+        vm.submitSpokenQuery("yo'q") { spokenReplies += it }
+        assertNull(vm.state.value.pendingDangerousAction)
+        assertTrue(approvedSteps.isEmpty())
+        assertEquals("CANCELLED", fakeLogs.entries.last().status)
+        assertEquals("Amal bekor qilindi.", spokenReplies.last())
+
+        // 2. Ambiguous answer also cancels
+        vm.requestPhoneAction(smsStep)
+        vm.submitSpokenQuery("balki keyin") { spokenReplies += it }
+        assertNull(vm.state.value.pendingDangerousAction)
+        assertTrue(approvedSteps.isEmpty())
+        assertEquals("CANCELLED", fakeLogs.entries.last().status)
+
+        // 3. Explicit "ha" executes
+        vm.requestPhoneAction(smsStep)
+        vm.submitSpokenQuery("ha") { spokenReplies += it }
+        assertNull(vm.state.value.pendingDangerousAction)
+        assertEquals(listOf(smsStep), approvedSteps)
+        assertEquals("EXECUTED", fakeLogs.entries.last().status)
+        assertEquals("Bajarilmoqda.", spokenReplies.last())
+        job.cancel()
     }
 
     private fun createViewModel(

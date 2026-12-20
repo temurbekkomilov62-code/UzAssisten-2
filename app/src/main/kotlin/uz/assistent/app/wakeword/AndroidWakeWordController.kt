@@ -26,6 +26,11 @@ class AndroidWakeWordController @Inject constructor(
 
     override fun isKeywordAssetPresent(): Boolean = WakeWordService.hasKeywordAsset(context)
 
+    override fun isModelPresent(type: uz.assistent.domain.ai.WakeWordEngineType): Boolean = when (type) {
+        uz.assistent.domain.ai.WakeWordEngineType.PICOVOICE -> WakeWordService.hasKeywordAsset(context)
+        uz.assistent.domain.ai.WakeWordEngineType.VOSK -> WakeWordService.hasVoskModel(context)
+    }
+
     override fun isBatteryOptimizationIgnored(): Boolean {
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
         return pm.isIgnoringBatteryOptimizations(context.packageName)
@@ -50,6 +55,7 @@ class AndroidWakeWordController @Inject constructor(
         runCatching {
             context.stopService(intent)
         }
+        WakeWordState.setError(null)
         WakeWordState.setListening(false)
     }
 

@@ -86,23 +86,23 @@ object ApiConfigPolicy {
             name = "APInex",
             baseUrl = "https://api.apinex.bond/v1",
             recommendedModel = "free/deepseek-v4-flash",
-            toolCallingSupported = false,
+            toolCallingSupported = true,
             realtimeSupported = false,
             verified = false,
         ),
         VerifiedApiPreset(
             name = "Inception Labs",
             baseUrl = "https://api.inceptionlabs.ai/v1",
-            recommendedModel = "deepseek-v3",
-            toolCallingSupported = false,
+            recommendedModel = "mercury-2",
+            toolCallingSupported = true,
             realtimeSupported = false,
-            verified = false,
+            verified = true,
         ),
         VerifiedApiPreset(
             name = "Atria",
             baseUrl = "https://api.atria.ai/v1",
             recommendedModel = "deepseek-v3",
-            toolCallingSupported = false,
+            toolCallingSupported = true,
             realtimeSupported = false,
             verified = false,
         ),
@@ -110,7 +110,7 @@ object ApiConfigPolicy {
             name = "DAL",
             baseUrl = "https://api.dal.ai/v1",
             recommendedModel = "deepseek-v3",
-            toolCallingSupported = false,
+            toolCallingSupported = true,
             realtimeSupported = false,
             verified = false,
         ),
@@ -217,6 +217,7 @@ object ApiConfigPolicy {
             m.contains("qwen") ||
             m.contains("mistral") ||
             m.contains("deepseek-chat") || m.contains("deepseek-v3") || m.contains("deepseek-v4") ||
+            m.contains("mercury") ||
             m.contains("grok-3") || m.contains("grok-4")
     }
 

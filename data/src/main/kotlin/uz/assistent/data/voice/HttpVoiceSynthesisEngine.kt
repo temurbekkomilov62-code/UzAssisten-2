@@ -94,19 +94,26 @@ class HttpVoiceSynthesisEngine @Inject constructor(
     private fun resolveTts(cfg: VoiceConfig): ResolvedTts? = when (cfg.provider) {
         TtsProviderType.SYSTEM -> null
         TtsProviderType.ELEVENLABS -> {
-            if (!cfg.isCloudReady) null
+            val key = cfg.apiKey.trim()
+            val base = cfg.baseUrl.trimEnd('/').ifBlank { "https://api.elevenlabs.io/v1" }
+            if (key.isBlank()) null
             else ResolvedTts.ElevenLabs(
-                baseUrl = cfg.baseUrl.trimEnd('/'),
-                apiKey = cfg.apiKey.trim(),
+                baseUrl = base,
+                apiKey = key,
                 voiceId = cfg.voiceId.ifBlank { "JBFqnCBsd6RMkjVDRZzb" },
                 modelId = cfg.modelId.ifBlank { "eleven_multilingual_v2" },
             )
         }
         TtsProviderType.OPENAI_COMPAT -> {
-            if (!cfg.isCloudReady) null
+            val explicitBase = cfg.baseUrl.trimEnd('/')
+            val explicitKey = cfg.apiKey.trim()
+            val fallbackAi = config.ai.value
+            val base = explicitBase.ifBlank { fallbackAi.baseUrl.trimEnd('/') }
+            val key = explicitKey.ifBlank { fallbackAi.apiKey.trim() }
+            if (base.isBlank() || (key.isBlank() && !VoiceConfig.isLocalUrl(base))) null
             else ResolvedTts.OpenAiCompat(
-                baseUrl = cfg.baseUrl.trimEnd('/'),
-                apiKey = cfg.apiKey.trim(),
+                baseUrl = base,
+                apiKey = key,
                 voiceId = cfg.voiceId.ifBlank { "alloy" },
                 modelId = cfg.modelId.ifBlank { "tts-1" },
             )
