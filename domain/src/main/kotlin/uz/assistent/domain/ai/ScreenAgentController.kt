@@ -47,6 +47,8 @@ data class ScreenSnapshot(
 
 interface ScreenAgentDriver {
     fun readScreen(): ScreenSnapshot
+    fun highlightTarget(query: String, dangerous: Boolean = false): Boolean = false
+    fun hideHighlight() = Unit
     fun tap(query: String): Boolean
     fun typeText(text: String, targetFieldQuery: String = "", submitAfter: Boolean = false): Boolean
     fun scroll(forward: Boolean = true): Boolean
@@ -78,12 +80,18 @@ object ScreenAgentBridge {
     }
 
     fun current(): ScreenAgentDriver? = driverRef.get()
+
+    fun hideHighlight() {
+        driverRef.get()?.hideHighlight()
+    }
 }
 
 interface ScreenAgentController {
     val isActive: StateFlow<Boolean>
     fun isEnabled(): Boolean
     fun readScreen(): ScreenSnapshot?
+    fun highlightTarget(query: String, dangerous: Boolean = false): Boolean = false
+    fun hideHighlight() = Unit
     fun tap(query: String): Boolean
     fun typeText(text: String, targetFieldQuery: String = "", submitAfter: Boolean = false): Boolean
     fun scroll(forward: Boolean = true): Boolean

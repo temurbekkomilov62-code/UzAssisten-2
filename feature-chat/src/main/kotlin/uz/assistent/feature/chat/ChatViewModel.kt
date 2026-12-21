@@ -423,6 +423,7 @@ class ChatViewModel @Inject constructor(
 
     fun stop() {
         SharedAgentLoop.guard.stop()
+        uz.assistent.domain.ai.ScreenAgentBridge.hideHighlight()
         job?.cancel()
         job = null
         streaming.value = null

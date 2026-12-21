@@ -21,6 +21,7 @@ interface SettingsRepository {
     suspend fun setAppConnected(packageName: String, connected: Boolean)
     suspend fun setAutoRunAppActions(enabled: Boolean)
     suspend fun setWakeWordEnabled(enabled: Boolean)
+    suspend fun setScreenIndicatorEnabled(enabled: Boolean) = Unit
     suspend fun setBlockedApp(packageName: String, blocked: Boolean)
     suspend fun resetBlockedApps()
     suspend fun saveAccountProfile(profile: UserAccountProfile)

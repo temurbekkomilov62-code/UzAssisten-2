@@ -252,6 +252,10 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { repository.setStreamAnimationsEnabled(enabled) }
     }
 
+    fun setScreenIndicatorEnabled(enabled: Boolean) {
+        viewModelScope.launch { repository.setScreenIndicatorEnabled(enabled) }
+    }
+
     fun addMemory(fact: String) {
         if (fact.isBlank()) return
         viewModelScope.launch { memoryRepository.add(fact) }

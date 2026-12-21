@@ -485,4 +485,5 @@
     <string name="stt_missing_vosk_model">Vosk o\'zbek modeli topilmadi (%1$s)</string>
     <string name="stt_chip_vosk">Vosk offline</string>
     <string name="jarvis_status_wake_ready">Jarvis: tayyor</string>
+    <string name="toggle_screen_indicator">Ekran ko\'rsatkichi</string>
 </resources>

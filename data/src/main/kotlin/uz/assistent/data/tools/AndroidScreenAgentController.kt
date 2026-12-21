@@ -33,6 +33,13 @@ class AndroidScreenAgentController @Inject constructor(
 
     override fun readScreen(): ScreenSnapshot? = ScreenAgentBridge.current()?.readScreen()
 
+    override fun highlightTarget(query: String, dangerous: Boolean): Boolean =
+        ScreenAgentBridge.current()?.highlightTarget(query, dangerous) ?: false
+
+    override fun hideHighlight() {
+        ScreenAgentBridge.current()?.hideHighlight()
+    }
+
     override fun tap(query: String): Boolean = ScreenAgentBridge.current()?.tap(query) ?: false
 
     override fun typeText(text: String, targetFieldQuery: String, submitAfter: Boolean): Boolean =

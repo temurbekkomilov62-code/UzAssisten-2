@@ -30,6 +30,7 @@ data class AppSettings(
     val autoRunAppActions: Boolean = true,
     val wakeWordEnabled: Boolean = false,
     val blockedApps: Set<String> = BlockedAppsPolicy.DEFAULT_BLOCKED_PACKAGES,
+    val screenIndicatorEnabled: Boolean = true,
 )
 
 data class TokenUsageStats(

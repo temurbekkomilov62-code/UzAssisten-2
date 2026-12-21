@@ -870,6 +870,11 @@ fun SettingsScreen(
                         checked = s.streamAnimationsEnabled,
                         onCheckedChange = viewModel::setStreamAnimationsEnabled,
                     )
+                    ToggleRow(
+                        label = stringResource(CoreR.string.toggle_screen_indicator),
+                        checked = s.screenIndicatorEnabled,
+                        onCheckedChange = viewModel::setScreenIndicatorEnabled,
+                    )
                 }
             }
 

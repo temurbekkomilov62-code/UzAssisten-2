@@ -2,6 +2,7 @@ package uz.assistent.app.accessibility
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
@@ -12,31 +13,47 @@ import uz.assistent.domain.ai.ScreenNodeInfo
 import uz.assistent.domain.ai.ScreenSnapshot
 import uz.assistent.domain.tools.BlockedAppsPolicy
 import uz.assistent.domain.tools.BlockedAppsRuntimeGuard
+import uz.assistent.domain.tools.HighlightBounds
+import uz.assistent.domain.tools.OverlayHighlightPolicy
+import uz.assistent.domain.tools.ScreenOverlayRuntimeGuard
 
 class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
 
+    private var overlayController: OverlayHighlightController? = null
+
     override fun onServiceConnected() {
         super.onServiceConnected()
+        overlayController = OverlayHighlightController(this)
         ScreenAgentBridge.attach(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val type = event?.eventType ?: return
-        if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
-            type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-        ) {
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val pkg = event.packageName?.toString().orEmpty()
+            if (BlockedAppsPolicy.isBlockedPackage(pkg, BlockedAppsRuntimeGuard.blockedPackages)) {
+                overlayController?.hide()
+            }
+            ScreenAgentBridge.notifyScreenChanged()
+        } else if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
             ScreenAgentBridge.notifyScreenChanged()
         }
     }
 
-    override fun onInterrupt() = Unit
+    override fun onInterrupt() {
+        overlayController?.hide()
+    }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        overlayController?.release()
+        overlayController = null
         ScreenAgentBridge.detach(this)
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
+        overlayController?.release()
+        overlayController = null
         ScreenAgentBridge.detach(this)
         super.onDestroy()
     }
@@ -52,14 +69,51 @@ class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
         )
     }
 
+    override fun highlightTarget(query: String, dangerous: Boolean): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val activePkg = root.packageName?.toString().orEmpty()
+        if (BlockedAppsPolicy.isBlockedPackage(activePkg, BlockedAppsRuntimeGuard.blockedPackages)) {
+            overlayController?.hide()
+            return false
+        }
+        val target = findTargetNode(root, query) ?: return false
+        val rect = Rect()
+        target.getBoundsInScreen(rect)
+        val bounds = HighlightBounds.fromRaw(rect.left, rect.top, rect.right, rect.bottom)
+        if (!OverlayHighlightPolicy.shouldShow(
+                overlayEnabled = ScreenOverlayRuntimeGuard.enabled,
+                activePackage = activePkg,
+                blockedPackages = BlockedAppsRuntimeGuard.blockedPackages,
+                bounds = bounds,
+            )
+        ) {
+            return false
+        }
+        val displayTarget = nodeLabel(target).ifBlank { query.trim() }
+        val tone = OverlayHighlightPolicy.resolveTone(displayTarget, explicitDangerous = dangerous)
+        val label = OverlayHighlightPolicy.formatLabel(displayTarget, tone)
+        overlayController?.show(bounds!!, label, tone)
+        return true
+    }
+
+    override fun hideHighlight() {
+        overlayController?.hide()
+    }
+
     override fun tap(query: String): Boolean {
         val root = rootInActiveWindow ?: return false
         val activePkg = root.packageName?.toString().orEmpty()
         if (BlockedAppsPolicy.isBlockedPackage(activePkg, BlockedAppsRuntimeGuard.blockedPackages)) {
+            overlayController?.hide()
             return false
         }
+        val target = findTargetNode(root, query) ?: return false
+        return clickNodeOrParent(target)
+    }
+
+    private fun findTargetNode(root: AccessibilityNodeInfo, query: String): AccessibilityNodeInfo? {
         val clean = query.trim()
-        if (clean.isEmpty()) return false
+        if (clean.isEmpty()) return null
 
         if (clean.startsWith("#")) {
             val idx = clean.drop(1).toIntOrNull()
@@ -67,17 +121,14 @@ class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
                 val allNodes = ArrayList<AccessibilityNodeInfo>()
                 collectDisplayNodesRaw(root, allNodes)
                 val target = allNodes.getOrNull(idx)
-                if (target != null && clickNodeOrParent(target)) return true
+                if (target != null) return target
             }
         }
 
         val needle = clean.lowercase()
         val candidates = ArrayList<AccessibilityNodeInfo>()
         findMatchingNodes(root, needle, candidates)
-        for (node in candidates) {
-            if (clickNodeOrParent(node)) return true
-        }
-        return false
+        return candidates.firstOrNull { it.isEnabled } ?: candidates.firstOrNull()
     }
 
     override fun typeText(text: String, targetFieldQuery: String, submitAfter: Boolean): Boolean {

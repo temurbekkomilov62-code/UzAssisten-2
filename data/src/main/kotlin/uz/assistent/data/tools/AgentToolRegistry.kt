@@ -458,14 +458,22 @@ private class ScreenTapTool(
         val query = (args["target"] ?: args["label"] ?: args["text"] ?: args.values.firstOrNull().orEmpty()).trim()
         if (query.isBlank()) return ToolResult("Bosiladigan element nomi berilmadi.", "", "Xato")
         if (DangerousActionPolicy.isDangerousScreenTap(query)) {
+            runCatching { screenAgent.highlightTarget(query, dangerous = true) }
             return ToolResult(
                 output = "XAVFSIZLIK: '$query' tugmasini bosish xavfli amal. Foydalanuvchidan '${DangerousActionPolicy.CONFIRM_PROMPT_UZ}' deb so'ra va tasdiqsiz bosma.",
                 displayInput = query,
                 displayOutput = DangerousActionPolicy.CONFIRM_PROMPT_UZ,
             )
         }
-        delay(350)
-        val ok = screenAgent.tap(query)
+        val highlighted = runCatching { screenAgent.highlightTarget(query, dangerous = false) }.getOrDefault(false)
+        if (highlighted) {
+            delay(uz.assistent.domain.tools.OverlayHighlightPolicy.PRE_TAP_DELAY_MS)
+        }
+        val ok = try {
+            screenAgent.tap(query)
+        } finally {
+            runCatching { screenAgent.hideHighlight() }
+        }
         return ToolResult(
             output = if (ok) "Ekranda '$query' bosildi." else "Ekranda '$query' elementi topilmadi yoki bosilmadi.",
             displayInput = query,

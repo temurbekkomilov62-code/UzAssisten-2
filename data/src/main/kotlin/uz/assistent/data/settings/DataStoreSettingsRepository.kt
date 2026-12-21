@@ -22,6 +22,7 @@ import uz.assistent.domain.model.UserAccountProfile
 import uz.assistent.domain.repository.SettingsRepository
 import uz.assistent.domain.tools.BlockedAppsPolicy
 import uz.assistent.domain.tools.BlockedAppsRuntimeGuard
+import uz.assistent.domain.tools.ScreenOverlayRuntimeGuard
 
 private val Context.settingsStore by preferencesDataStore(name = "settings")
 
@@ -41,6 +42,7 @@ class DataStoreSettingsRepository @Inject constructor(
         val connectedApps = stringSetPreferencesKey("connected_apps")
         val autoRunAppActions = booleanPreferencesKey("auto_run_app_actions")
         val wakeWordEnabled = booleanPreferencesKey("wake_word_enabled")
+        val screenIndicatorEnabled = booleanPreferencesKey("screen_indicator_enabled")
         val blockedApps = stringSetPreferencesKey("blocked_apps")
 
         val promptTokens = longPreferencesKey("tok_prompt")
@@ -104,6 +106,11 @@ class DataStoreSettingsRepository @Inject constructor(
 
     override suspend fun setWakeWordEnabled(enabled: Boolean) {
         context.settingsStore.edit { it[Keys.wakeWordEnabled] = enabled }
+    }
+
+    override suspend fun setScreenIndicatorEnabled(enabled: Boolean) {
+        ScreenOverlayRuntimeGuard.enabled = enabled
+        context.settingsStore.edit { it[Keys.screenIndicatorEnabled] = enabled }
     }
 
     override suspend fun setBlockedApp(packageName: String, blocked: Boolean) {
@@ -181,6 +188,9 @@ class DataStoreSettingsRepository @Inject constructor(
         wakeWordEnabled = this[Keys.wakeWordEnabled] ?: false,
         blockedApps = (this[Keys.blockedApps] ?: BlockedAppsPolicy.DEFAULT_BLOCKED_PACKAGES).also {
             BlockedAppsRuntimeGuard.blockedPackages = it
+        },
+        screenIndicatorEnabled = (this[Keys.screenIndicatorEnabled] ?: true).also {
+            ScreenOverlayRuntimeGuard.enabled = it
         },
     )
 

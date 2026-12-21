@@ -737,6 +737,7 @@ class VoiceCallViewModel @Inject constructor(
 
     fun stopGeneration() {
         SharedAgentLoop.guard.stop()
+        uz.assistent.domain.ai.ScreenAgentBridge.hideHighlight()
         pipelineJob?.cancel()
         if (_state.value.isRealtimeMode) {
             _bargeInEvent.tryEmit(Unit)
