@@ -33,6 +33,9 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import uz.assistent.domain.ai.AgentTool
 import uz.assistent.domain.ai.ConfigRepository
 import uz.assistent.domain.ai.ContactsGateway
+import uz.assistent.domain.ai.DeviceControlGateway
+import uz.assistent.domain.ai.DeviceControlResult
+import uz.assistent.domain.ai.FilesGateway
 import uz.assistent.domain.ai.MemoryRepository
 import uz.assistent.domain.ai.PhoneAppsGateway
 import uz.assistent.domain.ai.ProviderInspector
@@ -59,6 +62,8 @@ class AgentToolRegistry @Inject constructor(
     private val contactsGateway: ContactsGateway,
     private val screenAgent: ScreenAgentController,
     private val settingsRepository: SettingsRepository,
+    private val deviceControl: DeviceControlGateway,
+    private val filesGateway: FilesGateway,
 ) {
     val allTools: List<AgentTool> by lazy {
         listOf(
@@ -70,6 +75,11 @@ class AgentToolRegistry @Inject constructor(
             DeviceStatusTool(context),
             SetAlarmTool(),
             SetTimerTool(),
+            FlashlightTool(deviceControl),
+            AirplaneModeTool(deviceControl),
+            HotspotTool(deviceControl),
+            SearchFilesTool(filesGateway),
+            ReadFileTool(filesGateway),
             OpenUrlTool(),
             ComposeEmailTool(),
             SearchContactsTool(contactsGateway),
@@ -911,3 +921,139 @@ private class ScheduleReminderTool(private val context: Context) : AgentTool {
         return cal.timeInMillis
     }
 }
+
+private class FlashlightTool(
+    private val gateway: DeviceControlGateway,
+) : AgentTool {
+    override val name = "flashlight"
+    override val description = "Telefon fonarigini (flashlight/torch) yoqish yoki o'chirish"
+    override val parametersHint = "{\"state\": \"on|off|toggle\"}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult {
+        val raw = (args["state"] ?: args["mode"] ?: args.values.firstOrNull().orEmpty()).trim().lowercase()
+        val on = when {
+            raw.contains("off") || raw.contains("o'ch") || raw.contains("ochir") || raw.contains("выкл") -> false
+            raw.contains("on") || raw.contains("yoq") || raw.contains("вкл") -> true
+            else -> null
+        }
+        return when (val r = gateway.toggleFlashlight(on)) {
+            is DeviceControlResult.Success -> ToolResult(output = r.message, displayInput = "Fonarik", displayOutput = r.message)
+            is DeviceControlResult.PermissionRequired -> ToolResult(output = r.message, displayInput = "Fonarik", displayOutput = "Ruxsat kerak")
+            is DeviceControlResult.Error -> ToolResult(output = r.message, displayInput = "Fonarik", displayOutput = "Xato")
+        }
+    }
+}
+
+private class AirplaneModeTool(
+    private val gateway: DeviceControlGateway,
+) : AgentTool {
+    override val name = "airplane_mode"
+    override val description = "Havo rejimi (airplane mode) sozlamalarini ochish (Android cheklovi sababli foydalanuvchi o'zi yoqadi/o'chiradi)"
+    override val parametersHint = "{}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult {
+        return when (val r = gateway.openAirplaneModeSettings()) {
+            is DeviceControlResult.Success -> ToolResult(output = r.message, displayInput = "Havo rejimi", displayOutput = "Sozlamalar ochildi")
+            is DeviceControlResult.PermissionRequired -> ToolResult(output = r.message, displayInput = "Havo rejimi", displayOutput = "Ruxsat kerak")
+            is DeviceControlResult.Error -> ToolResult(output = r.message, displayInput = "Havo rejimi", displayOutput = "Xato")
+        }
+    }
+}
+
+private class HotspotTool(
+    private val gateway: DeviceControlGateway,
+) : AgentTool {
+    override val name = "hotspot"
+    override val description = "Hotspot (Internet ulashish) sozlamalarini ochish"
+    override val parametersHint = "{}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult {
+        return when (val r = gateway.openHotspotSettings()) {
+            is DeviceControlResult.Success -> ToolResult(output = r.message, displayInput = "Hotspot", displayOutput = "Sozlamalar ochildi")
+            is DeviceControlResult.PermissionRequired -> ToolResult(output = r.message, displayInput = "Hotspot", displayOutput = "Ruxsat kerak")
+            is DeviceControlResult.Error -> ToolResult(output = r.message, displayInput = "Hotspot", displayOutput = "Xato")
+        }
+    }
+}
+
+private class SearchFilesTool(
+    private val gateway: uz.assistent.domain.ai.FilesGateway,
+) : uz.assistent.domain.ai.AgentTool {
+    override val name = "search_files"
+    override val description = "Telefondagi fayllarni nomi bo'yicha qidirish (MediaStore orqali)"
+    override val parametersHint = "{\"query\": \"hisobot\", \"max_results\": \"20\"}"
+
+    override suspend fun execute(args: Map<String, String>): uz.assistent.domain.ai.ToolResult {
+        if (!gateway.hasReadPermission()) {
+            return uz.assistent.domain.ai.ToolResult(
+                output = "Fayllarni qidirish uchun xotira ruxsati kerak. Sozlamalar → Ruxsatlar bo'limidan ruxsat bering.",
+                displayInput = "Fayl qidirish",
+                displayOutput = "Ruxsat kerak",
+            )
+        }
+        val query = (args["query"] ?: args["name"] ?: args.values.firstOrNull().orEmpty()).trim()
+        if (query.isBlank()) {
+            return uz.assistent.domain.ai.ToolResult("Qidiruv so'zi bo'sh.", "Fayl qidirish", "Xato")
+        }
+        val max = args["max_results"]?.toIntOrNull()?.coerceIn(1, 50) ?: 20
+        val matches = gateway.searchByName(query, max)
+        if (matches.isEmpty()) {
+            return uz.assistent.domain.ai.ToolResult(
+                output = "'$query' bo'yicha fayl topilmadi.",
+                displayInput = query,
+                displayOutput = "0 ta",
+            )
+        }
+        val summary = buildString {
+            appendLine("Topilgan fayllar (${matches.size} ta):")
+            matches.forEach { f ->
+                val sizeKb = (f.sizeBytes / 1024).coerceAtLeast(0)
+                appendLine("- ${f.name} (${sizeKb} KB) ${f.mimeType} — ${f.uri}")
+            }
+        }.trim()
+        return uz.assistent.domain.ai.ToolResult(
+            output = summary,
+            displayInput = query,
+            displayOutput = "${matches.size} ta fayl",
+        )
+    }
+}
+
+private class ReadFileTool(
+    private val gateway: uz.assistent.domain.ai.FilesGateway,
+) : uz.assistent.domain.ai.AgentTool {
+    override val name = "read_file"
+    override val description = "Telefondagi matnli fayl (txt, md, json, csv va h.k.) mazmunini o'qish"
+    override val parametersHint = "{\"path\": \"content://... yoki fayl uri\", \"max_chars\": \"4000\"}"
+
+    override suspend fun execute(args: Map<String, String>): uz.assistent.domain.ai.ToolResult {
+        val path = (args["path"] ?: args["uri"] ?: args["file"] ?: args.values.firstOrNull().orEmpty()).trim()
+        if (path.isBlank()) {
+            return uz.assistent.domain.ai.ToolResult("Fayl manzili berilmadi.", "Fayl o'qish", "Xato")
+        }
+        val maxChars = args["max_chars"]?.toIntOrNull()?.coerceIn(100, 20000) ?: 4000
+        return when (val r = gateway.readFile(path, maxChars)) {
+            is uz.assistent.domain.ai.FileReadResult.Success -> uz.assistent.domain.ai.ToolResult(
+                output = r.content.ifBlank { "Fayl bo'sh." },
+                displayInput = r.name,
+                displayOutput = "${r.content.length} belgi",
+            )
+            is uz.assistent.domain.ai.FileReadResult.PermissionRequired -> uz.assistent.domain.ai.ToolResult(
+                output = r.message,
+                displayInput = path,
+                displayOutput = "Ruxsat kerak",
+            )
+            is uz.assistent.domain.ai.FileReadResult.NotFound -> uz.assistent.domain.ai.ToolResult(
+                output = r.message,
+                displayInput = path,
+                displayOutput = "Topilmadi",
+            )
+            is uz.assistent.domain.ai.FileReadResult.Error -> uz.assistent.domain.ai.ToolResult(
+                output = r.message,
+                displayInput = path,
+                displayOutput = "Xato",
+            )
+        }
+    }
+}
+

@@ -2,6 +2,9 @@ package uz.assistent.data.tools
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.hardware.camera2.CameraManager
+import androidx.core.content.ContextCompat
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
@@ -18,6 +21,8 @@ import uz.assistent.domain.ai.DeviceControlResult
 class AndroidDeviceControlGateway @Inject constructor(
     @ApplicationContext private val context: Context,
 ) : DeviceControlGateway {
+
+    private var torchOn = false
 
     override fun openWifiPanel(): DeviceControlResult {
         val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -125,6 +130,49 @@ class AndroidDeviceControlGateway @Inject constructor(
             DeviceControlResult.Success(labelUz)
         }.getOrElse {
             DeviceControlResult.Error("Musiqani boshqarib bo'lmadi.")
+        }
+    }
+
+    override fun toggleFlashlight(on: Boolean?): DeviceControlResult {
+        if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            return DeviceControlResult.PermissionRequired("Fonarik (flashlight) uchun kamera ruxsati kerak. Ruxsatni Sozlamalar → Ruxsatlar bo'limidan bering.")
+        }
+        val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+            ?: return DeviceControlResult.Error("Kamera tizimi mavjud emas.")
+        val cameraId = runCatching {
+            cameraManager.cameraIdList.firstOrNull { id ->
+                cameraManager.getCameraCharacteristics(id)
+                    .get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            }
+        }.getOrNull()
+            ?: return DeviceControlResult.Error("Bu qurilmada flash (fonarik) topilmadi.")
+        val target = on ?: !torchOn
+        return runCatching {
+            cameraManager.setTorchMode(cameraId, target)
+            torchOn = target
+            DeviceControlResult.Success(if (target) "Fonarik yoqildi." else "Fonarik o'chirildi.")
+        }.getOrElse {
+            DeviceControlResult.Error("Fonarikni boshqarib bo'lmadi: ${it.message}")
+        }
+    }
+
+    override fun openAirplaneModeSettings(): DeviceControlResult {
+        return if (startSafely(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS)) ||
+            startSafely(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+        ) {
+            DeviceControlResult.Success("Havo rejimi sozlamalari ochildi.")
+        } else {
+            DeviceControlResult.Error("Havo rejimi sozlamalarini ochib bo'lmadi.")
+        }
+    }
+
+    override fun openHotspotSettings(): DeviceControlResult {
+        return if (            startSafely(Intent(Settings.ACTION_WIRELESS_SETTINGS)) ||
+            startSafely(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+        ) {
+            DeviceControlResult.Success("Hotspot (Internet ulashish) sozlamalari ochildi.")
+        } else {
+            DeviceControlResult.Error("Hotspot sozlamalarini ochib bo'lmadi.")
         }
     }
 

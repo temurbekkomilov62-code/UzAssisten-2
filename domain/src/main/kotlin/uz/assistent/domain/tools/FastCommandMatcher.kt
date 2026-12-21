@@ -119,6 +119,22 @@ object FastCommandMatcher {
             return FastCommandMatch(ToolCall("google_account"))
         }
 
+        // 5. Device control: flashlight
+        if (q.contains("fonarik") || q.contains("flashlight") || q.contains("фонарик") || q.contains("fener")) {
+            val off = q.contains("o'ch") || q.contains("ochir") || q.contains("off") || q.contains("выкл") || q.contains("o‘ch")
+            return FastCommandMatch(ToolCall("flashlight", mapOf("state" to if (off) "off" else "on")))
+        }
+
+        // 6. Airplane mode settings
+        if (q.contains("havo rejimi") || q.contains("airplane") || q.contains("самолет") || q.contains("самолёт")) {
+            return FastCommandMatch(ToolCall("airplane_mode"))
+        }
+
+        // 7. Hotspot settings
+        if (q.contains("hotspot") || q.contains("internet ulashish") || q.contains("точка доступа") || q.contains("modem")) {
+            return FastCommandMatch(ToolCall("hotspot"))
+        }
+
         return null
     }
 }

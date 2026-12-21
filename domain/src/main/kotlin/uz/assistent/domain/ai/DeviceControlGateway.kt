@@ -12,4 +12,7 @@ interface DeviceControlGateway {
     fun adjustVolume(direction: String, percent: Int? = null): DeviceControlResult
     fun adjustBrightness(percent: Int? = null): DeviceControlResult
     fun controlMedia(command: String): DeviceControlResult
+    fun toggleFlashlight(on: Boolean? = null): DeviceControlResult
+    fun openAirplaneModeSettings(): DeviceControlResult
+    fun openHotspotSettings(): DeviceControlResult
 }

@@ -32,6 +32,7 @@ import uz.assistent.data.settings.DataStoreSettingsRepository
 import uz.assistent.data.spaces.RoomSpaceRepository
 import uz.assistent.data.tools.AndroidContactsGateway
 import uz.assistent.data.tools.AndroidDeviceControlGateway
+import uz.assistent.data.tools.AndroidFilesGateway
 import uz.assistent.data.tools.AndroidPhoneAppsGateway
 import uz.assistent.data.tools.AndroidScreenAgentController
 import uz.assistent.data.tools.RealtimeToolExecutorImpl
@@ -42,6 +43,7 @@ import uz.assistent.domain.ai.ConfigRepository
 import uz.assistent.domain.ai.ContactsGateway
 import uz.assistent.domain.ai.ConversationRepository
 import uz.assistent.domain.ai.DeviceControlGateway
+import uz.assistent.domain.ai.FilesGateway
 import uz.assistent.domain.ai.DraftPromptRepository
 import uz.assistent.domain.ai.MemoryRepository
 import uz.assistent.domain.ai.PhoneAppsGateway
@@ -72,6 +74,7 @@ abstract class DataModule {
     @Binds abstract fun phoneApps(impl: AndroidPhoneAppsGateway): PhoneAppsGateway
     @Binds abstract fun contacts(impl: AndroidContactsGateway): ContactsGateway
     @Binds abstract fun deviceControl(impl: AndroidDeviceControlGateway): DeviceControlGateway
+    @Binds abstract fun files(impl: AndroidFilesGateway): FilesGateway
     @Binds abstract fun screenAgent(impl: AndroidScreenAgentController): ScreenAgentController
     @Binds abstract fun voiceEngine(impl: HttpVoiceSynthesisEngine): VoiceSynthesisEngine
     @Binds abstract fun speechEngine(impl: uz.assistent.data.voice.CompositeSpeechToTextEngine): SpeechTranscriptionEngine
