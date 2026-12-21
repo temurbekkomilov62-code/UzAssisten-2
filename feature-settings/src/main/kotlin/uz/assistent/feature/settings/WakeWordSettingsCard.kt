@@ -146,10 +146,10 @@ internal fun WakeWordSettingsCard(
             val badgeLabel = when {
                 isPorcupine && !hasKey -> stringResource(CoreR.string.wake_word_status_needs_key)
                 !isAssetPresent -> stringResource(CoreR.string.wake_word_status_model_missing)
-                !lastError.isNullOrBlank() -> "Xato"
+                !lastError.isNullOrBlank() -> stringResource(CoreR.string.status_error)
                 isLoading -> stringResource(CoreR.string.wake_word_status_loading)
-                wakeWordEnabled && !micGrantedNow -> "Ruxsat yo'q"
-                isListening -> "Faol"
+                wakeWordEnabled && !micGrantedNow -> stringResource(CoreR.string.wake_word_permission_missing)
+                isListening -> stringResource(CoreR.string.status_active)
                 canEnableWakeWord -> stringResource(CoreR.string.wake_word_status_ready_short)
                 else -> stringResource(CoreR.string.wake_word_status_off)
             }

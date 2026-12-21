@@ -532,4 +532,22 @@
     <string name="settings_group_system">Помощь и система</string>
     <string name="settings_about_version">Версия приложения</string>
     <string name="settings_about_title">О приложении</string>
+    <string name="home_mode_prefix">Режим: %1$s</string>
+    <string name="orb_status_ready">Готово.</string>
+    <string name="orb_status_listening">Слушаю...</string>
+    <string name="orb_status_thinking">Думаю...</string>
+    <string name="orb_status_speaking">Говорю...</string>
+    <string name="orb_status_confirming">Ожидаю подтверждения...</string>
+    <string name="orb_status_blocked">Заблокировано.</string>
+    <string name="orb_status_error">Ошибка.</string>
+    <string name="status_error">Ошибка</string>
+    <string name="status_saved">Сохранено</string>
+    <string name="status_no_key">Нет ключа</string>
+    <string name="status_limit">Лимит</string>
+    <string name="status_active">Активен</string>
+    <string name="status_inactive">Выключено</string>
+    <string name="status_complete">Заполнено</string>
+    <string name="status_empty">Пусто</string>
+    <string name="wake_word_permission_missing">Нет разрешения</string>
+    <string name="spaces_icon_label">Иконка</string>
 </resources>

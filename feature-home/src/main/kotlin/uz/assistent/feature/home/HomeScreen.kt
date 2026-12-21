@@ -609,8 +609,11 @@ fun HomeScreen(
                     modifier = Modifier.testTag("home_agent_status_pill"),
                 )
                 JarvisStatusPill(
-                    label = "Rejim: " + stringResource(
-                        if (isRealtimeVoice) CoreR.string.jarvis_voice_mode_realtime else CoreR.string.jarvis_voice_mode_standard,
+                    label = stringResource(
+                        CoreR.string.home_mode_prefix,
+                        stringResource(
+                            if (isRealtimeVoice) CoreR.string.jarvis_voice_mode_realtime else CoreR.string.jarvis_voice_mode_standard,
+                        ),
                     ),
                     dotColor = if (isRealtimeVoice) JarvisColors.Accent else JarvisColors.Warning,
                     onClick = onOpenVoiceCall,
@@ -628,15 +631,17 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                val orbStatusLabel = when (homeOrbState) {
-                    JarvisOrbState.IDLE -> "Tayyor."
-                    JarvisOrbState.LISTENING -> "Tinglayapman..."
-                    JarvisOrbState.THINKING -> "O'ylayapman..."
-                    JarvisOrbState.SPEAKING -> "Gapiryapman..."
-                    JarvisOrbState.AWAITING_CONFIRMATION -> "Tasdiq kutilmoqda..."
-                    JarvisOrbState.BLOCKED -> "Bloklandi."
-                    JarvisOrbState.ERROR -> "Xatolik."
-                }
+                val orbStatusLabel = stringResource(
+                    when (homeOrbState) {
+                        JarvisOrbState.IDLE -> CoreR.string.orb_status_ready
+                        JarvisOrbState.LISTENING -> CoreR.string.orb_status_listening
+                        JarvisOrbState.THINKING -> CoreR.string.orb_status_thinking
+                        JarvisOrbState.SPEAKING -> CoreR.string.orb_status_speaking
+                        JarvisOrbState.AWAITING_CONFIRMATION -> CoreR.string.orb_status_confirming
+                        JarvisOrbState.BLOCKED -> CoreR.string.orb_status_blocked
+                        JarvisOrbState.ERROR -> CoreR.string.orb_status_error
+                    },
+                )
                 Text(
                     text = orbStatusLabel,
                     style = MaterialTheme.typography.labelLarge,

@@ -422,11 +422,13 @@ fun SettingsScreen(
                     ai.apiKey.isNotBlank() -> JarvisColors.Warning
                     else -> JarvisColors.Error
                 },
-                statusLabel = when {
-                    ai.apiKey.isNotBlank() && capabilities.tested -> "Ulangan"
-                    ai.apiKey.isNotBlank() -> "Saqlangan"
-                    else -> "Kalit yo'q"
-                },
+                statusLabel = stringResource(
+                    when {
+                        ai.apiKey.isNotBlank() && capabilities.tested -> CoreR.string.status_connected
+                        ai.apiKey.isNotBlank() -> CoreR.string.status_saved
+                        else -> CoreR.string.status_no_key
+                    },
+                ),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
@@ -857,7 +859,7 @@ fun SettingsScreen(
             SectionCard(
                 title = stringResource(CoreR.string.token_section_title),
                 statusColor = if (tokenUsage.isBudgetExceeded) JarvisColors.Error else JarvisColors.Success,
-                statusLabel = if (tokenUsage.isBudgetExceeded) "Limit" else "Faol",
+                statusLabel = stringResource(if (tokenUsage.isBudgetExceeded) CoreR.string.status_limit else CoreR.string.status_active),
             ) {
                 TokenControlCard(
                     usage = tokenUsage,
@@ -870,7 +872,7 @@ fun SettingsScreen(
             SectionCard(
                 title = stringResource(CoreR.string.settings_account_title),
                 statusColor = if (account.displayName.isNotBlank()) JarvisColors.Success else JarvisColors.Warning,
-                statusLabel = if (account.displayName.isNotBlank()) "To'liq" else "Bo'sh",
+                statusLabel = stringResource(if (account.displayName.isNotBlank()) CoreR.string.status_complete else CoreR.string.status_empty),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
@@ -1004,7 +1006,7 @@ fun SettingsScreen(
             SectionCard(
                 title = stringResource(CoreR.string.nav_connected_apps),
                 statusColor = if (isScreenAgentEnabled) JarvisColors.Success else JarvisColors.Warning,
-                statusLabel = if (isScreenAgentEnabled) "Faol" else "O'chiq",
+                statusLabel = stringResource(if (isScreenAgentEnabled) CoreR.string.status_active else CoreR.string.status_inactive),
             ) {
                 Row(
                     Modifier
@@ -1067,7 +1069,7 @@ fun SettingsScreen(
             SectionCard(
                 title = stringResource(CoreR.string.settings_general_title),
                 statusColor = JarvisColors.Success,
-                statusLabel = "Tayyor",
+                statusLabel = stringResource(CoreR.string.wake_word_status_ready_short),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(

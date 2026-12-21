@@ -532,4 +532,22 @@
     <string name="settings_group_system">Yordam va Tizim</string>
     <string name="settings_about_version">Ilova versiyasi</string>
     <string name="settings_about_title">Ilova haqida</string>
+    <string name="home_mode_prefix">Rejim: %1$s</string>
+    <string name="orb_status_ready">Tayyor.</string>
+    <string name="orb_status_listening">Tinglayapman...</string>
+    <string name="orb_status_thinking">O\'ylayapman...</string>
+    <string name="orb_status_speaking">Gapiryapman...</string>
+    <string name="orb_status_confirming">Tasdiq kutilmoqda...</string>
+    <string name="orb_status_blocked">Bloklandi.</string>
+    <string name="orb_status_error">Xatolik.</string>
+    <string name="status_error">Xato</string>
+    <string name="status_saved">Saqlangan</string>
+    <string name="status_no_key">Kalit yo\'q</string>
+    <string name="status_limit">Limit</string>
+    <string name="status_active">Faol</string>
+    <string name="status_inactive">O\'chiq</string>
+    <string name="status_complete">To\'liq</string>
+    <string name="status_empty">Bo\'sh</string>
+    <string name="wake_word_permission_missing">Ruxsat yo\'q</string>
+    <string name="spaces_icon_label">Ikonka</string>
 </resources>

@@ -1,30 +1,66 @@
 # UzAssistent
 
-O'zbek tilidagi universal AI-yordamchi (Android): manbali qidiruv, chat, lokal AI (Termux), agent vositalari, ovoz. Dizayn va nom original.
+O'zbek tilidagi universal AI-yordamchi (Android). Manbali qidiruv, chat, ovozli suhbat, agent vositalari, ekran agenti va vidjet.
 
-**Holat:** 1-2 bosqichlar tayyor: arxitektura, tema, CI va **chat**: OpenAI-mos streaming, Tavily veb-qidiruv, manbali javoblar `[1][2]`, Quick/Pro/Deep rejimlari, keyingi savollar, Library (qidirish, mahkamlash, nomini o'zgartirish, o'chirish). Keyingi bosqichlar `docs/PLAN.md` da.
+## Holat (v0.1.0, preview)
+
+- **Chat:** OpenAI-mos streaming (OpenAI, Gemini, Groq, Perplexity, Ollama va boshqalar), Quick/Pro/Deep rejimlari, manbali javoblar `[1][2]`, Tavily veb-qidiruv, fayl va rasm biriktirish, xotira.
+- **Ovoz:** jonli ovozli suhbat (STT → LLM → TTS), tashqi TTS/STT provayderlari, "Jarvis" uyg'otish so'zi (Vosk/Porcupine), ovozli kamera ko'rish.
+- **Agent:** telefon amallari (ilova ochish, budilnik, eslatma), ekran agenti (Maxsus imkoniyatlar ruxsati bilan), ulangan ilovalar.
+- **Ilova:** mahalliy xavfsiz akkaunt, 3 til (uz/ru/en), to'q/yorug' mavzu, token nazorati, bosh ekran vidjeti, eksport.
+- **Dizayn:** to'q obsidian fon, amber → binafsha → firuza urg'u ranglari, bitta brend logotipi (ikonka, adaptive ikonka, store ikonkasi).
 
 ## Birinchi ishga tushirish
-**Sozlamalar → AI provayder**: Base URL (masalan `https://api.openai.com/v1` yoki `https://api.perplexity.ai`), model va API kalit. Veb-qidiruv uchun Tavily kaliti (ixtiyoriy; bo'lmasa model o'z bilimidan javob beradi). Kalitlar qurilmada shifrlangan saqlanadi.
+
+1. Ilovani ochib, akkaunt yarating (ma'lumotlar qurilmada saqlanadi).
+2. **Sozlamalar → AI va Model sozlamalari → API kalit**: provayder kalitini kiriting (Base URL, model va kalit avtomatik aniqlanadi yoki qo'lda kiritiladi).
+3. Veb-qidiruv uchun Tavily kaliti ixtiyoriy. Ovoz va uyg'otish so'zi xuddi shu bo'limda sozlanadi.
+
+Kalitlar qurilmada shifrlangan saqlanadi.
 
 ## Tuzilma
-`app` · `core` (tema, umumiy UI, satrlar) · `domain` (sof Kotlin: modellar, interfeyslar) · `data` (DataStore, Hilt) · `feature-home|discover|library|spaces|settings`.
 
-## APK olish (GitHub Actions)
-1. Repozitoriyani GitHub'ga yuklang (`main` ga push).
-2. **Actions → Build APK** ishlaydi; tayyor APK **Artifacts → UzAssistent-apk** da.
-3. `v0.1.0` kabi tag bersangiz, APK **Releases** ga biriktiriladi.
+- `app` — Application, MainActivity, navigatsiya, yon menyu, pastki tablar, vidjet, xizmatlar.
+- `core` — tema (`UzTheme`: yorug'/to'q/tizim, Teal/Mono/Dynamic), umumiy komponentlar, matnlar (`values`, `values-ru`, `values-en`).
+- `domain` — sof Kotlin: modellar, interfeyslar, siyosatlar, promptlar.
+- `data` — DataStore, Room, AI provayderlar, auth (`RoomAuthRepository`).
+- `feature-home|chat|discover|library|spaces|settings` — ekranlar va ViewModel'lar.
 
-## Release imzolash (ixtiyoriy)
-Settings → Secrets → Actions: `KEYSTORE_BASE64` (`base64 -w0 release.jks`), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. Secret bo'lmasa, release APK debug kalit bilan imzolanadi.
+## APK va CI
+
+`main` branchga push qilinganda **Actions → Build and Release APK** ishlaydi:
+
+1. Unit testlar (`domain`, `data`, `feature-home`, `feature-chat`, `feature-settings`).
+2. Debug APK yig'iladi.
+3. APK **Artifacts → UzAssistent-APK** ga yuklanadi va `v0.1.0-preview` release'ga qo'shiladi.
 
 ## Mahalliy qurish
-JDK 17 + Android SDK. Birinchi marta: `gradle wrapper --gradle-version 8.9`, so'ng `./gradlew assembleDebug`.
-Statik tekshiruv (kompilyatorsiz): `python scripts/static_check.py`.
-Ikonka PNG'larini qayta yaratish: `pip install pillow && python scripts/generate_icon.py`.
 
-## Shrift
-Inter shriftini `core/src/main/res/font/` ga qo'shib, `Theme.kt` dagi `UzTypography` ni yangilang (hozir tizim shrifti).
+JDK 17 + Android SDK (platform 35, build-tools 35.0.0):
 
-## Keyingi bo'limlar (keyin to'ldiriladi)
-Lokal AI'ni Termux orqali ulash, ovoz provayderlari, ruxsatlar, muammolarni hal qilish.
+```bash
+./gradlew :app:assembleDebug
+```
+
+Kam xotirali muhitda (4 GB RAM) sekin rejim:
+
+```bash
+./gradlew :app:assembleDebug --no-daemon --no-parallel --max-workers=1 \
+  -Dorg.gradle.jvmargs="-Xmx1800m -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8" \
+  -Pkotlin.compiler.execution.strategy=in-process
+```
+
+Foydali skriptlar:
+
+- Statik tekshiruv (tarjima kalitlari, sinxronlik): `python3 scripts/static_check.py`
+- Ikonkalarni qayta yasash: `pip install pillow && python3 scripts/generate_icon.py`
+
+## Testlar
+
+Hozir ViewModel va mantiq uchun JVM unit testlar bor. Ekranlar (UI) testlari keyingi bosqichda qo'shiladi.
+
+## Yo'l xaritasi
+
+- UI testlari (kirish, chat yuborish, sozlamalarni saqlash).
+- Katta ekranlarni bo'limlarga ajratish (sozlamalar, ovozli suhbat).
+- "Agentlar xonasi" (ko'p agentli hamkorlik) va API/Token ekrani.

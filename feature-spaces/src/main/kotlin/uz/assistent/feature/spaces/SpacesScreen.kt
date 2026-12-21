@@ -279,7 +279,7 @@ private fun CreateSpaceDialog(
                     maxLines = 5,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text("Ikonka", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(CoreR.string.spaces_icon_label), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(
                     Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
