@@ -550,4 +550,14 @@
     <string name="status_empty">Empty</string>
     <string name="wake_word_permission_missing">No permission</string>
     <string name="spaces_icon_label">Icon</string>
+    <string name="agents_screen_title">Agents room</string>
+    <string name="agents_screen_subtitle">Helper agents in the app</string>
+    <string name="agent_screen_title">Screen agent</string>
+    <string name="agent_screen_desc">Read and control the screen</string>
+    <string name="agent_voice_title">Voice agent</string>
+    <string name="agent_voice_desc">Live voice chat and commands</string>
+    <string name="agent_apps_title">Connected apps</string>
+    <string name="agent_apps_desc">Perform actions in apps</string>
+    <string name="agent_open_settings">Settings</string>
+    <string name="agent_open">Open</string>
 </resources>

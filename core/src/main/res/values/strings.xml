@@ -550,4 +550,14 @@
     <string name="status_empty">Bo\'sh</string>
     <string name="wake_word_permission_missing">Ruxsat yo\'q</string>
     <string name="spaces_icon_label">Ikonka</string>
+    <string name="agents_screen_title">Agentlar xonasi</string>
+    <string name="agents_screen_subtitle">Ilova ichidagi yordamchi agentlar</string>
+    <string name="agent_screen_title">Ekran agenti</string>
+    <string name="agent_screen_desc">Ekranni o\'qish va boshqarish</string>
+    <string name="agent_voice_title">Ovoz agenti</string>
+    <string name="agent_voice_desc">Jonli ovozli suhbat va buyruqlar</string>
+    <string name="agent_apps_title">Ulangan ilovalar</string>
+    <string name="agent_apps_desc">Ilovalarda amallar bajarish</string>
+    <string name="agent_open_settings">Sozlamalar</string>
+    <string name="agent_open">Ochish</string>
 </resources>

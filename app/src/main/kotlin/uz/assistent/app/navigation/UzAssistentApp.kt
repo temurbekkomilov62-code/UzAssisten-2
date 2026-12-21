@@ -117,8 +117,10 @@ import uz.assistent.feature.chat.VoiceCallScreen
 import uz.assistent.feature.discover.DiscoverScreen
 import uz.assistent.feature.home.HomeScreen
 import uz.assistent.feature.library.LibraryScreen
+import uz.assistent.feature.settings.AgentsScreen
 import uz.assistent.feature.settings.ConnectedAppsScreen
 import uz.assistent.feature.settings.SettingsScreen
+import uz.assistent.feature.settings.SettingsViewModel
 import uz.assistent.feature.spaces.SpacesScreen
 
 enum class TopDestination(
@@ -136,6 +138,7 @@ enum class TopDestination(
 object Routes {
     const val SETTINGS = "settings"
     const val APPS = "connected_apps"
+    const val AGENTS = "agents"
     const val VOICE_CALL = "voice_call"
     const val CHAT = "chat?id={id}&q={q}&mode={mode}&spaceId={spaceId}&focus={focus}"
 
@@ -251,6 +254,10 @@ fun UzAssistentApp(
                 onOpenConnectedApps = {
                     scope.launch { drawerState.close() }
                     navController.navigate(Routes.APPS)
+                },
+                onOpenAgents = {
+                    scope.launch { drawerState.close() }
+                    navController.navigate(Routes.AGENTS)
                 },
                 onOpenChat = { id ->
                     scope.launch { drawerState.close() }
@@ -368,6 +375,16 @@ fun UzAssistentApp(
                         },
                     )
                 }
+                composable(Routes.AGENTS) {
+                    val settingsViewModel: SettingsViewModel = hiltViewModel()
+                    val isScreenAgentEnabled by settingsViewModel.isScreenAgentEnabled.collectAsStateWithLifecycle()
+                    AgentsScreen(
+                        isScreenAgentEnabled = isScreenAgentEnabled,
+                        onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                        onOpenConnectedApps = { navController.navigate(Routes.APPS) },
+                        onOpenVoiceCall = { navController.navigate(Routes.VOICE_CALL) },
+                    )
+                }
             }
         }
     }
@@ -421,6 +438,7 @@ private fun AppDrawerSheet(
     onNavigateTop: (String) -> Unit,
     onOpenVoiceCall: () -> Unit,
     onOpenConnectedApps: () -> Unit,
+    onOpenAgents: () -> Unit,
     onOpenChat: (Long) -> Unit,
     onOpenSettings: () -> Unit,
     onSignOutClick: () -> Unit,
@@ -500,11 +518,11 @@ private fun AppDrawerSheet(
             DrawerNavItem(
                 icon = Icons.Outlined.AutoAwesome,
                 label = stringResource(CoreR.string.drawer_room_agents),
-                selected = currentRoute == TopDestination.HOME.route,
+                selected = currentRoute == Routes.AGENTS,
                 badge = stringResource(CoreR.string.model_active),
                 badgeColor = JarvisColors.Success,
-                onClick = { onNavigateTop(TopDestination.HOME.route) },
-                modifier = Modifier.testTag("nav_tab_home"),
+                onClick = onOpenAgents,
+                modifier = Modifier.testTag("drawer_room_agents_button"),
             )
             DrawerNavItem(
                 icon = Icons.Outlined.ChatBubbleOutline,

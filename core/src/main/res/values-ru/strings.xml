@@ -550,4 +550,14 @@
     <string name="status_empty">Пусто</string>
     <string name="wake_word_permission_missing">Нет разрешения</string>
     <string name="spaces_icon_label">Иконка</string>
+    <string name="agents_screen_title">Комната агентов</string>
+    <string name="agents_screen_subtitle">Вспомогательные агенты</string>
+    <string name="agent_screen_title">Экранный агент</string>
+    <string name="agent_screen_desc">Чтение и управление экраном</string>
+    <string name="agent_voice_title">Голосовой агент</string>
+    <string name="agent_voice_desc">Живой голосовой чат и команды</string>
+    <string name="agent_apps_title">Подключённые приложения</string>
+    <string name="agent_apps_desc">Действия в приложениях</string>
+    <string name="agent_open_settings">Настройки</string>
+    <string name="agent_open">Открыть</string>
 </resources>
