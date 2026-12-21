@@ -62,18 +62,6 @@ jobs:
       - name: Make Gradle Wrapper executable
         run: chmod +x ./gradlew
 
-      - name: Clean orphaned legacy files
-        shell: bash
-        run: |
-          rm -rf data/src/main/kotlin/uz/assistent/data/cloud \
-                 data/src/main/kotlin/uz/assistent/data/auth
-          while IFS= read -r -d '' file; do
-            if grep -qE 'com\.google\.firebase|com\.google\.android\.libraries\.identity\.googleid|androidx\.credentials|FirestoreCloudSyncManager|CloudSync|GoogleAuth|GoogleSignIn|GoogleAccountTool' "$file"; then
-              echo "Removing orphaned legacy file: $file"
-              rm -f "$file"
-            fi
-          done < <(find app core data domain feature-* -path "*/src/*" \( -name "*.kt" -o -name "*.xml" \) -print0)
-
       - name: Run Unit Tests
         run: |
           ./gradlew :domain:test :data:testDebugUnitTest :feature-chat:testDebugUnitTest :feature-settings:testDebugUnitTest \

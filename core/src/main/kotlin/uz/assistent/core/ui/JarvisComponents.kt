@@ -139,7 +139,7 @@ fun JarvisOrb(
     remainingSeconds: Int = 60,
     totalSeconds: Int = 60,
     errorReason: String? = null,
-    contentDescriptionText: String = "UzAssisten holati",
+    contentDescriptionText: String = "UzAssistent holati",
     onClick: (() -> Unit)? = null,
 ) {
     val motionAllowed = rememberMotionAllowed()

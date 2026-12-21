@@ -1,6 +1,11 @@
 package uz.assistent.core.ui.theme
 
+import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -264,15 +269,32 @@ val UzShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp),
 )
 
+private val JarvisDarkTeal = JarvisDark.copy(
+    primary = UzAccents.Cyan,
+    onPrimary = JarvisColors.OnAccent,
+    primaryContainer = Color(0xFF103238),
+    onPrimaryContainer = Color(0xFFCFFAFF),
+)
+
 @Composable
 fun UzTheme(
-    @Suppress("UNUSED_PARAMETER") style: ThemeStyle = ThemeStyle.MONO,
+    style: ThemeStyle = ThemeStyle.MONO,
     darkMode: DarkMode = DarkMode.DARK,
     content: @Composable () -> Unit,
 ) {
-    val scheme = when (darkMode) {
-        DarkMode.LIGHT -> JarvisLight
-        DarkMode.DARK, DarkMode.SYSTEM -> JarvisDark
+    val dark = when (darkMode) {
+        DarkMode.LIGHT -> false
+        DarkMode.DARK -> true
+        DarkMode.SYSTEM -> isSystemInDarkTheme()
+    }
+    val context = LocalContext.current
+    val scheme = when {
+        style == ThemeStyle.DYNAMIC && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        !dark -> JarvisLight
+        style == ThemeStyle.TEAL -> JarvisDarkTeal
+        else -> JarvisDark
     }
     MaterialTheme(
         colorScheme = scheme,

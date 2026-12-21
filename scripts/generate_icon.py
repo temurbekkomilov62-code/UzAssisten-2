@@ -1,76 +1,93 @@
 #!/usr/bin/env python3
-"""Ikonka PNG'larini generatsiya qiladi: eski qurilmalar (API 24-25) uchun mipmap-* va Play Store 512x512.
-Ishlatish: pip install pillow && python scripts/generate_icon.py  (loyiha ildizidan)"""
-import math
+"""Logotipdan launcher ikonkalarini generatsiya qiladi.
+
+Dizayn (mockup): qora-ko'k fon ustida gradiyent ramkali yumaloq logotip plitasi.
+Manba: core/src/main/res/drawable/uz_assistent_logo.png (yagona brend logotipi).
+
+Natijalar:
+  - app/src/main/res/drawable/uz_assistent_icon_fg.png — adaptive icon old qismi
+  - app/src/main/res/mipmap-*/ic_launcher.png — eski qurilmalar (API 24-25) uchun
+  - app/src/main/res/mipmap-*/ic_launcher_round.png — dumaloq variant
+  - store/ic_store_512.png — Play Store uchun 512x512
+
+Ishlatish: pip install pillow && python scripts/generate_icon.py  (loyiha ildizidan)
+"""
 import os
 from PIL import Image, ImageDraw
 
-SS = 4  # supersampling
-C1, C2 = (0x0B, 0x2A, 0x4A), (0x20, 0xB8, 0xCD)
+BG = (0x0D, 0x11, 0x18, 255)
+TILE_RATIO = 0.64       # plitkaning ikonka kengligiga nisbati (mockupdagidek)
+TILE_RADIUS = 0.16      # plitka burchak radiusi (plitka o'lchamiga nisbatan)
 
 
-def gradient(n=256):
-    img = Image.new("RGB", (n, n))
-    px = img.load()
-    for y in range(n):
-        for x in range(n):
-            t = (x + y) / (2 * (n - 1))
-            px[x, y] = tuple(int(C1[i] + (C2[i] - C1[i]) * t) for i in range(3))
-    return img
+def rounded_mask(size, radius):
+    mask = Image.new("L", (size, size), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, size - 1, size - 1], radius=radius, fill=255)
+    return mask
 
 
-GRAD = gradient()
+def circle_mask(size):
+    mask = Image.new("L", (size, size), 0)
+    ImageDraw.Draw(mask).ellipse([0, 0, size - 1, size - 1], fill=255)
+    return mask
 
 
-def render(size, shape):
-    """shape: 'square' | 'round' | 'rounded'. Belgi 108-viewport'ning 21..87 qismidan olinadi."""
-    n = size * SS
-    img = GRAD.resize((n, n), Image.BICUBIC).convert("RGBA")
-    d = ImageDraw.Draw(img)
-    k = n / 66.0
+def logo_tile(logo, size):
+    """Logotip plitasi: ramkasi bilan, yumaloq burchakli."""
+    tile = logo.resize((size, size), Image.LANCZOS).convert("RGBA")
+    out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    out.paste(tile, (0, 0), rounded_mask(size, int(size * TILE_RADIUS)))
+    return out
 
-    def p(x, y):
-        return ((x - 21) * k, (y - 21) * k)
 
-    cx, cy = p(50, 50)
-    r, w = 17 * k, 5 * k
-    d.ellipse([cx - r - w / 2, cy - r - w / 2, cx + r + w / 2, cy + r + w / 2], outline="white", width=int(w))
-    (x1, y1), (x2, y2) = p(62.5, 62.5), p(76, 76)
-    hw = 6 * k
-    d.line([x1, y1, x2, y2], fill="white", width=int(hw))
-    for (x, y) in ((x1, y1), (x2, y2)):
-        d.ellipse([x - hw / 2, y - hw / 2, x + hw / 2, y + hw / 2], fill="white")
-    # Uchqun: astroida (to'rt uchli yulduz)
-    big = 9 * k
-    pts = []
-    for i in range(0, 360, 3):
-        t = math.radians(i)
-        pts.append((cx + big * math.cos(t) ** 3, cy + big * math.sin(t) ** 3))
-    d.polygon(pts, fill="white")
+def square_icon(logo, size):
+    """To'rtburchak ikonka: to'q fon + markazda logotip plitasi."""
+    n = size * 4
+    canvas = Image.new("RGBA", (n, n), BG)
+    tile_size = int(n * TILE_RATIO)
+    off = (n - tile_size) // 2
+    canvas.alpha_composite(logo_tile(logo, tile_size), (off, off))
+    return canvas.resize((size, size), Image.LANCZOS)
 
-    mask = Image.new("L", (n, n), 0)
-    md = ImageDraw.Draw(mask)
-    if shape == "round":
-        md.ellipse([0, 0, n - 1, n - 1], fill=255)
-    elif shape == "rounded":
-        md.rounded_rectangle([0, 0, n - 1, n - 1], radius=int(n * 0.22), fill=255)
-    else:
-        md.rectangle([0, 0, n, n], fill=255)
-    out = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-    out.paste(img, (0, 0), mask)
-    return out.resize((size, size), Image.LANCZOS)
+
+def round_icon(logo, size):
+    """Dumaloq ikonka: to'q doira + markazda logotip plitasi."""
+    n = size * 4
+    canvas = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    disc = Image.new("RGBA", (n, n), BG)
+    canvas.paste(disc, (0, 0), circle_mask(n))
+    tile_size = int(n * 0.58)
+    off = (n - tile_size) // 2
+    canvas.alpha_composite(logo_tile(logo, tile_size), (off, off))
+    return canvas.resize((size, size), Image.LANCZOS)
+
+
+def adaptive_foreground(logo):
+    """Adaptive icon old qismi: 72dp ko'rinadigan maydon uchun shaffof kanvas."""
+    n = 512
+    tile_size = int(n * TILE_RATIO)
+    canvas = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    off = (n - tile_size) // 2
+    canvas.alpha_composite(logo_tile(logo, tile_size), (off, off))
+    return canvas
 
 
 def main():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     res = os.path.join(root, "app", "src", "main", "res")
+    logo_path = os.path.join(root, "core", "src", "main", "res", "drawable", "uz_assistent_logo.png")
+    logo = Image.open(logo_path).convert("RGBA")
+
+    adaptive_foreground(logo).save(os.path.join(res, "drawable", "uz_assistent_icon_fg.png"))
+
     for folder, size in {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}.items():
         d = os.path.join(res, f"mipmap-{folder}")
         os.makedirs(d, exist_ok=True)
-        render(size, "rounded").save(os.path.join(d, "ic_launcher.png"))
-        render(size, "round").save(os.path.join(d, "ic_launcher_round.png"))
+        square_icon(logo, size).save(os.path.join(d, "ic_launcher.png"))
+        round_icon(logo, size).save(os.path.join(d, "ic_launcher_round.png"))
+
     os.makedirs(os.path.join(root, "store"), exist_ok=True)
-    render(512, "square").save(os.path.join(root, "store", "ic_store_512.png"))
+    square_icon(logo, 512).save(os.path.join(root, "store", "ic_store_512.png"))
     print("Ikonkalar tayyor.")
 
 

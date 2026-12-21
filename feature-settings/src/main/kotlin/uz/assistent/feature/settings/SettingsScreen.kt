@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.RestartAlt
@@ -411,6 +412,8 @@ fun SettingsScreen(
                 }
             }
 
+            SettingsGroupHeader(stringResource(CoreR.string.settings_group_ai))
+
             // 1. SINGLE AUTO-DETECTING API SECTION
             SectionCard(
                 title = stringResource(CoreR.string.api_section_title),
@@ -754,6 +757,102 @@ fun SettingsScreen(
                 }
             }
 
+            WakeWordSettingsCard(
+                engineType = wakeWordConfig.engineType,
+                accessKeyStored = wakeWordConfig.accessKey,
+                sensitivity = wakeWordConfig.sensitivity,
+                wakeWordEnabled = s.wakeWordEnabled,
+                isListening = isWakeWordListening,
+                isLoading = isWakeWordLoading,
+                isAssetPresent = wakeWordAssetPresent,
+                isBatteryOptimizationIgnored = batteryOptimizationIgnored,
+                lastError = wakeWordError,
+                onSelectEngine = viewModel::saveWakeWordEngine,
+                onSaveKey = viewModel::saveWakeWordKey,
+                onSaveSensitivity = viewModel::saveWakeWordSensitivity,
+                onToggleEnabled = viewModel::setWakeWordEnabled,
+                onRefreshStatus = viewModel::refreshWakeWordStatus,
+            )
+
+            VoiceAndSttSettingsCard(
+                voiceConfig = voiceConfig,
+                sttConfig = sttConfig,
+                discoveredTtsModel = capabilities.ttsModel,
+                discoveredSttModel = capabilities.sttModel,
+                onSaveVoice = viewModel::saveVoiceConfig,
+                onClearVoiceKey = viewModel::clearVoiceApiKey,
+                onSaveStt = viewModel::saveSttConfig,
+                onClearSttKey = viewModel::clearSttApiKey,
+            )
+
+            // 4. AI MEMORY SECTION
+            SectionCard(
+                title = stringResource(CoreR.string.settings_memory),
+                statusColor = if (memories.isNotEmpty()) JarvisColors.Success else JarvisColors.Warning,
+                statusLabel = "${memories.size}",
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = newMemory,
+                            onValueChange = { newMemory = it },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            label = { Text(stringResource(CoreR.string.memory_hint)) },
+                        )
+                        IconButton(
+                            onClick = {
+                                viewModel.addMemory(newMemory)
+                                newMemory = ""
+                            },
+                            enabled = newMemory.isNotBlank(),
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = stringResource(CoreR.string.memory_add))
+                        }
+                    }
+                    if (memories.isEmpty()) {
+                        Text(
+                            stringResource(CoreR.string.memory_empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        memories.forEach { fact ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        fact.fact,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    IconButton(onClick = { viewModel.deleteMemory(fact.id) }) {
+                                        Icon(
+                                            Icons.Default.Delete,
+                                            contentDescription = stringResource(CoreR.string.delete),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            SettingsGroupHeader(stringResource(CoreR.string.settings_group_security))
+
             // 2. TOKEN CONTROL SECTION
             SectionCard(
                 title = stringResource(CoreR.string.token_section_title),
@@ -765,69 +864,6 @@ fun SettingsScreen(
                     onSelectBudget = viewModel::setTokenBudget,
                     onReset = viewModel::resetTokenUsage,
                 )
-            }
-
-            // 3. CONNECTED PHONE APPS SECTION
-            SectionCard(
-                title = stringResource(CoreR.string.nav_connected_apps),
-                statusColor = if (isScreenAgentEnabled) JarvisColors.Success else JarvisColors.Warning,
-                statusLabel = if (isScreenAgentEnabled) "Faol" else "O'chiq",
-            ) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onOpenConnectedApps)
-                        .testTag("settings_connected_apps_card"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(42.dp),
-                    ) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Default.Apps,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                        }
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            stringResource(CoreR.string.settings_connected_apps_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            stringResource(CoreR.string.settings_connected_apps_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ) {
-                        Text(
-                            stringResource(CoreR.string.connected_apps_count_badge, s.connectedApps.size),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
-                    }
-                    Icon(
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
             }
 
             // 4. ACCOUNT & PROFILE SECTION
@@ -960,42 +996,72 @@ fun SettingsScreen(
                 }
             }
 
-            WakeWordSettingsCard(
-                engineType = wakeWordConfig.engineType,
-                accessKeyStored = wakeWordConfig.accessKey,
-                sensitivity = wakeWordConfig.sensitivity,
-                wakeWordEnabled = s.wakeWordEnabled,
-                isListening = isWakeWordListening,
-                isLoading = isWakeWordLoading,
-                isAssetPresent = wakeWordAssetPresent,
-                isBatteryOptimizationIgnored = batteryOptimizationIgnored,
-                lastError = wakeWordError,
-                onSelectEngine = viewModel::saveWakeWordEngine,
-                onSaveKey = viewModel::saveWakeWordKey,
-                onSaveSensitivity = viewModel::saveWakeWordSensitivity,
-                onToggleEnabled = viewModel::setWakeWordEnabled,
-                onRefreshStatus = viewModel::refreshWakeWordStatus,
-            )
-
-            VoiceAndSttSettingsCard(
-                voiceConfig = voiceConfig,
-                sttConfig = sttConfig,
-                discoveredTtsModel = capabilities.ttsModel,
-                discoveredSttModel = capabilities.sttModel,
-                onSaveVoice = viewModel::saveVoiceConfig,
-                onClearVoiceKey = viewModel::clearVoiceApiKey,
-                onSaveStt = viewModel::saveSttConfig,
-                onClearSttKey = viewModel::clearSttApiKey,
-            )
-
             PhonePermissionsCard()
 
-            BlockedAppsCard(
-                blockedApps = s.blockedApps,
-                onAddBlockedApp = { viewModel.setBlockedApp(it, true) },
-                onRemoveBlockedApp = { viewModel.setBlockedApp(it, false) },
-                onResetBlockedApps = viewModel::resetBlockedApps,
-            )
+            SettingsGroupHeader(stringResource(CoreR.string.settings_group_app))
+
+            // 3. CONNECTED PHONE APPS SECTION
+            SectionCard(
+                title = stringResource(CoreR.string.nav_connected_apps),
+                statusColor = if (isScreenAgentEnabled) JarvisColors.Success else JarvisColors.Warning,
+                statusLabel = if (isScreenAgentEnabled) "Faol" else "O'chiq",
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onOpenConnectedApps)
+                        .testTag("settings_connected_apps_card"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(42.dp),
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Default.Apps,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            stringResource(CoreR.string.settings_connected_apps_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            stringResource(CoreR.string.settings_connected_apps_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ) {
+                        Text(
+                            stringResource(CoreR.string.connected_apps_count_badge, s.connectedApps.size),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
 
             // 4. LANGUAGE & SYSTEM TOGGLES (No Theme / Dark Mode clutter)
             SectionCard(
@@ -1034,69 +1100,48 @@ fun SettingsScreen(
                 }
             }
 
-            // 4. AI MEMORY SECTION
+            BlockedAppsCard(
+                blockedApps = s.blockedApps,
+                onAddBlockedApp = { viewModel.setBlockedApp(it, true) },
+                onRemoveBlockedApp = { viewModel.setBlockedApp(it, false) },
+                onResetBlockedApps = viewModel::resetBlockedApps,
+            )
+
+            SettingsGroupHeader(stringResource(CoreR.string.settings_group_system))
+
             SectionCard(
-                title = stringResource(CoreR.string.settings_memory),
-                statusColor = if (memories.isNotEmpty()) JarvisColors.Success else JarvisColors.Warning,
-                statusLabel = "${memories.size}",
+                title = stringResource(CoreR.string.settings_about_title),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedTextField(
-                            value = newMemory,
-                            onValueChange = { newMemory = it },
-                            modifier = Modifier.weight(1f),
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            label = { Text(stringResource(CoreR.string.memory_hint)) },
-                        )
-                        IconButton(
-                            onClick = {
-                                viewModel.addMemory(newMemory)
-                                newMemory = ""
-                            },
-                            enabled = newMemory.isNotBlank(),
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = stringResource(CoreR.string.memory_add))
-                        }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(
+                        Icons.Default.Info,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        stringResource(CoreR.string.settings_about_version),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    val ctx = LocalContext.current
+                    val versionName = remember {
+                        runCatching {
+                            ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName
+                        }.getOrNull().orEmpty()
                     }
-                    if (memories.isEmpty()) {
-                        Text(
-                            stringResource(CoreR.string.memory_empty),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        memories.forEach { fact ->
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        fact.fact,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    IconButton(onClick = { viewModel.deleteMemory(fact.id) }) {
-                                        Icon(
-                                            Icons.Default.Delete,
-                                            contentDescription = stringResource(CoreR.string.delete),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    Text(
+                        versionName,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
 
@@ -1664,6 +1709,31 @@ private fun AddModelProfileDialog(
             }
         },
     )
+}
+
+
+@Composable
+private fun SettingsGroupHeader(title: String) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 22.dp, bottom = 2.dp, start = 2.dp, end = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            Modifier
+                .size(width = 4.dp, height = 18.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(UzAccents.triBorderBrush(alpha = 0.95f)),
+        )
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+    }
 }
 
 @Composable

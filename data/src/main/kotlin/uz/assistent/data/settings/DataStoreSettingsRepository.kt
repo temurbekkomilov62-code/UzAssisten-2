@@ -178,7 +178,7 @@ class DataStoreSettingsRepository @Inject constructor(
 
     private fun Preferences.toSettings() = AppSettings(
         themeStyle = enumOrDefault(this[Keys.theme], ThemeStyle.MONO),
-        darkMode = enumOrDefault(this[Keys.dark], DarkMode.LIGHT),
+        darkMode = enumOrDefault(this[Keys.dark], DarkMode.DARK),
         language = enumOrDefault(this[Keys.language], AppLanguage.SYSTEM),
         agentToolsEnabled = this[Keys.agentTools] ?: true,
         webSearchFallbackEnabled = this[Keys.webFallback] ?: true,

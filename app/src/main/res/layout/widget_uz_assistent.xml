@@ -26,7 +26,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/hero_badge"
-            android:textColor="#FFF5B74C"
+            android:textColor="#FFE09153"
             android:textSize="11sp"
             android:textStyle="bold" />
     </LinearLayout>
@@ -48,7 +48,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="@string/widget_ask_hint"
-            android:textColor="#FFB8CAD6"
+            android:textColor="#FF8E9BB5"
             android:textSize="13sp" />
     </LinearLayout>
 
@@ -71,7 +71,7 @@
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
             android:text="@string/widget_quick_chat"
-            android:textColor="#FF00323B"
+            android:textColor="#FFFFFFFF"
             android:textSize="12sp"
             android:textStyle="bold" />
 
@@ -88,7 +88,7 @@
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
             android:text="@string/widget_voice"
-            android:textColor="#FFE7EEF4"
+            android:textColor="#FFF1F5FF"
             android:textSize="12sp"
             android:textStyle="bold" />
 
@@ -104,7 +104,7 @@
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
             android:text="@string/widget_image"
-            android:textColor="#FFE7EEF4"
+            android:textColor="#FFF1F5FF"
             android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>

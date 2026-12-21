@@ -50,7 +50,8 @@ class MainActivity : AppCompatActivity() {
         handleIncomingIntent(intent)
         setContent {
             val pendingShare by sharedRequest.collectAsStateWithLifecycle()
-            UzTheme {
+            val settings by settingsRepository.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
+            UzTheme(style = settings.themeStyle, darkMode = settings.darkMode) {
                 UzAssistentApp(
                     sharedRequest = pendingShare,
                     onSharedConsumed = { sharedRequest.value = null },

@@ -68,8 +68,8 @@ for f in root.rglob("build.gradle.kts"):
     t = f.read_text()
     for m in re.findall(r"libs\.plugins\.([\w.]+)", t):
         if m not in plugins: errs.append(f"{f.relative_to(root)}: noma'lum plugin libs.plugins.{m}")
-    for m in re.findall(r"libs\.(?!plugins)([\w.]+)", t):
-        if m not in libs and m not in {"versions"}: errs.append(f"{f.relative_to(root)}: noma'lum libs.{m}")
+    for m in re.findall(r"libs\.(?!plugins\.|versions\.)([\w.]+)", t):
+        if m not in libs: errs.append(f"{f.relative_to(root)}: noma'lum libs.{m}")
 
 print("\n".join(errs) if errs else "Statik tekshiruv: xato topilmadi")
 sys.exit(1 if errs else 0)

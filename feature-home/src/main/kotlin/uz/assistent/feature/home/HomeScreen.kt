@@ -63,6 +63,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
@@ -92,6 +93,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -126,7 +129,9 @@ import uz.assistent.core.ui.JarvisOrbState
 import uz.assistent.core.ui.JarvisStatusPill
 import uz.assistent.core.ui.JarvisStopButton
 import uz.assistent.core.ui.components.UserInitialsAvatar
+import uz.assistent.core.ui.components.UzStarLogo
 import uz.assistent.core.ui.theme.JarvisColors
+import uz.assistent.core.ui.theme.UzAccents
 import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
 import uz.assistent.domain.tools.GoogleSpeechPolicy
 import uz.assistent.domain.model.Attachment
@@ -378,35 +383,13 @@ fun HomeScreen(
                 .widthIn(max = 680.dp)
                 .fillMaxSize(),
         ) {
-            // Compact HUD clock & date bar
+            // Header: menu, logo + wordmark, token pill, settings (mockup)
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = hudTime,
-                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMonoFontFamily),
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                )
-                Text(
-                    text = hudDate,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
-
-            // Minimalist Editorial Top Bar (Menu + Provider + Token)
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 IconButton(
                     onClick = onOpenMenu,
@@ -418,62 +401,17 @@ fun HomeScreen(
                         tint = MaterialTheme.colorScheme.onBackground,
                     )
                 }
-
-                // Active Provider & Model Pill
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .height(38.dp)
-                        .widthIn(max = 220.dp)
-                        .clip(CircleShape)
-                        .testTag("provider_status_chip")
-                        .clickable {
-                            if (model != null && capabilities.models.isNotEmpty()) {
-                                showModelSheet = true
-                            } else {
-                                onOpenSettings()
-                            }
-                        },
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Box(
-                            Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (model != null) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                ),
-                        )
-                        val label = when {
-                            model != null && providerName.isNotBlank() -> "$providerName · ${model!!.substringAfterLast('/')}"
-                            model != null -> model!!
-                            else -> stringResource(CoreR.string.provider_none)
-                        }
-                        Text(
-                            label,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (model != null) {
-                            Icon(
-                                Icons.Default.ExpandMore,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(15.dp),
-                            )
-                        }
-                    }
-                }
+                UzStarLogo(size = 30.dp)
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    stringResource(CoreR.string.app_name),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
 
                 // Live Token Usage Pill -> opens Token Control in Settings
                 Surface(
@@ -519,21 +457,118 @@ fun HomeScreen(
                     }
                 }
 
-                if (currentUserInitials.isNotBlank() || !currentUserAvatarPath.isNullOrBlank()) {
-                    Box(
-                        contentAlignment = Alignment.Center,
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.testTag("home_settings_button"),
+                ) {
+                    Icon(
+                        Icons.Default.Settings,
+                        contentDescription = stringResource(CoreR.string.settings),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // Model cards strip — real models of the active provider (mockup style)
+            val chatModelCards = remember(capabilities.models) {
+                capabilities.models
+                    .filter { !it.isAudioStt && !it.isAudioTts && !it.supportsImageOutput }
+                    .ifEmpty { capabilities.models }
+                    .take(8)
+            }
+            if (chatModelCards.isNotEmpty()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    chatModelCards.forEach { m ->
+                        val selected = m.id.equals(model, ignoreCase = true)
+                        val cardShape = RoundedCornerShape(16.dp)
+                        Surface(
+                            shape = cardShape,
+                            color = if (selected) UzAccents.ObsidianCard else MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) UzAccents.Violet.copy(alpha = 0.85f) else MaterialTheme.colorScheme.outlineVariant,
+                            ),
+                            modifier = Modifier
+                                .height(60.dp)
+                                .widthIn(max = 176.dp)
+                                .clip(cardShape)
+                                .testTag(if (selected) "provider_status_chip" else "home_model_card")
+                                .clickable {
+                                    if (selected) showModelSheet = true else viewModel.selectModel(m.id)
+                                },
+                        ) {
+                            Column(
+                                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(if (selected) UzAccents.Cyan else MaterialTheme.colorScheme.onSurfaceVariant),
+                                    )
+                                    Text(
+                                        m.name,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                }
+                                Text(
+                                    if (selected) {
+                                        stringResource(CoreR.string.model_active)
+                                    } else {
+                                        providerName.ifBlank { stringResource(CoreR.string.provider_none) }
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) UzAccents.Cyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    val allShape = RoundedCornerShape(16.dp)
+                    Surface(
+                        shape = allShape,
+                        color = Color.Transparent,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(CircleShape)
-                            .clickable(onClick = { (onOpenProfile ?: onOpenSettings)() })
-                            .testTag("home_user_avatar_button"),
+                            .height(60.dp)
+                            .clip(allShape)
+                            .clickable { showModelSheet = true }
+                            .testTag("home_all_models_chip"),
                     ) {
-                        UserInitialsAvatar(
-                            initials = currentUserInitials.ifBlank { "U" },
-                            size = 34.dp,
-                            avatarPath = currentUserAvatarPath,
-                            contentDesc = stringResource(CoreR.string.settings_account_title),
-                        )
+                        Row(
+                            Modifier.padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.Tune,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                stringResource(CoreR.string.home_models_all),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
@@ -690,44 +725,6 @@ fun HomeScreen(
                     }
                 }
 
-                Spacer(Modifier.height(24.dp))
-
-                // Lightweight Minimalist Suggestion Pills
-                FlowRow(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SuggestionChipPill(
-                        icon = Icons.Default.AutoAwesome,
-                        label = stringResource(CoreR.string.tile_ai_image),
-                        onClick = { query = aiImagePrefix },
-                    )
-                    SuggestionChipPill(
-                        icon = Icons.Default.Description,
-                        label = stringResource(CoreR.string.tile_create_file),
-                        onClick = { query = createFilePrefix },
-                    )
-                    SuggestionChipPill(
-                        icon = Icons.Default.Code,
-                        label = stringResource(CoreR.string.quick_cap_code),
-                        onClick = { query = quickCodePrompt },
-                    )
-                    SuggestionChipPill(
-                        icon = Icons.Default.Public,
-                        label = stringResource(CoreR.string.mode_deep),
-                        onClick = {
-                            mode = SearchMode.DEEP
-                            focus = Focus.ACADEMIC
-                            query = deepResearchPrefix
-                        },
-                    )
-                    SuggestionChipPill(
-                        icon = Icons.Default.NotificationsActive,
-                        label = stringResource(CoreR.string.quick_cap_tools),
-                        onClick = { query = quickReminderPrompt },
-                    )
-                }
             }
 
             // Bottom Floating Input Capsule
@@ -773,6 +770,43 @@ fun HomeScreen(
                         }
                     }
                 }
+
+                    // Lightweight Minimalist Suggestion Pills
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SuggestionChipPill(
+                            icon = Icons.Default.AutoAwesome,
+                            label = stringResource(CoreR.string.tile_ai_image),
+                            onClick = { query = aiImagePrefix },
+                        )
+                        SuggestionChipPill(
+                            icon = Icons.Default.Description,
+                            label = stringResource(CoreR.string.tile_create_file),
+                            onClick = { query = createFilePrefix },
+                        )
+                        SuggestionChipPill(
+                            icon = Icons.Default.Code,
+                            label = stringResource(CoreR.string.quick_cap_code),
+                            onClick = { query = quickCodePrompt },
+                        )
+                        SuggestionChipPill(
+                            icon = Icons.Default.Public,
+                            label = stringResource(CoreR.string.mode_deep),
+                            onClick = {
+                                mode = SearchMode.DEEP
+                                focus = Focus.ACADEMIC
+                                query = deepResearchPrefix
+                            },
+                        )
+                        SuggestionChipPill(
+                            icon = Icons.Default.NotificationsActive,
+                            label = stringResource(CoreR.string.quick_cap_tools),
+                            onClick = { query = quickReminderPrompt },
+                        )
+                    }
 
                 Surface(
                     shape = RoundedCornerShape(26.dp),
@@ -931,9 +965,22 @@ fun HomeScreen(
                                 }
 
                                 val canSend = query.isNotBlank() || attachments.isNotEmpty()
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (canSend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                val sendShape = RoundedCornerShape(14.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(sendShape)
+                                        .then(
+                                            if (canSend) {
+                                                Modifier.background(
+                                                    Brush.horizontalGradient(listOf(UzAccents.Amber, UzAccents.Violet)),
+                                                    sendShape,
+                                                )
+                                            } else {
+                                                Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, sendShape)
+                                            },
+                                        ),
+                                    contentAlignment = Alignment.Center,
                                 ) {
                                     IconButton(
                                         onClick = { submit() },
@@ -943,7 +990,7 @@ fun HomeScreen(
                                         Icon(
                                             Icons.AutoMirrored.Filled.Send,
                                             contentDescription = stringResource(CoreR.string.home_send),
-                                            tint = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            tint = if (canSend) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(18.dp),
                                         )
                                     }

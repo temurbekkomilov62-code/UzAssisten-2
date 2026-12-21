@@ -259,7 +259,7 @@ class VoiceCallViewModel @Inject constructor(
             else -> "Javoblarni o'zbek tilida qisqa va tabiiy (2-4 gap) qilib ber."
         }
         return buildString {
-            appendLine("Sen UzAssisten — JARVIS uslubidagi shaxsiy ovozli yordamchisan.")
+            appendLine("Sen UzAssistent — JARVIS uslubidagi shaxsiy ovozli yordamchisan.")
             appendLine(langHint)
             appendLine("XAVFSIZLIK QOIDASI: SMS yuborish, qo'ng'iroq qilish, ma'lumot o'chirish, to'lov yoki sozlamalarni o'zgartirish kabi xavfli amallarni hech qachon tasdiqsiz bajarma. Har doim 'Yuboraymi, janob?' yoki 'Qo'ng'iroq qilaymi, janob?' deb so'ra va faqat foydalanuvchi aniq 'ha' desa bajar.")
             if (memText.isNotBlank()) {

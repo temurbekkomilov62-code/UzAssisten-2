@@ -357,7 +357,7 @@
     <string name="screen_agent_inactive">Yoqilmagan</string>
     <string name="screen_agent_enable_cta">Ekran ruxsatini yoqish</string>
     <string name="screen_agent_open_failed">Maxsus imkoniyatlar sozlamasini ochib bo\'lmadi</string>
-    <string name="screen_agent_instruction">Yoqish yo\'riqnomasi: Sozlamalar &gt; Maxsus imkoniyatlar &gt; UzAssisten &gt; Yoqish</string>
+    <string name="screen_agent_instruction">Yoqish yo\'riqnomasi: Sozlamalar &gt; Maxsus imkoniyatlar &gt; UzAssistent &gt; Yoqish</string>
     <string name="settings_account_title">Profil va Akkaunt</string>
     <string name="settings_account_desc">Yordamchi sizni tanishi hamda ilova va xabar vazifalarida ma\'lumotlaringizdan to\'g\'ri foydalanishi uchun</string>
     <string name="profile_name">Ismingiz</string>
@@ -386,7 +386,7 @@
     <string name="wake_word_status_listening">Faol • \"Jarvis\" so\'zini tinglayapti</string>
     <string name="wake_word_status_ready">Tayyor — yoqishingiz mumkin</string>
     <string name="wake_word_status_off">O\'chiq</string>
-    <string name="wake_word_notif_listening">UzAssisten tinglayapti</string>
+    <string name="wake_word_notif_listening">UzAssistent tinglayapti</string>
     <string name="wake_word_notif_paused">Ovozli suhbat faol…</string>
     <string name="wake_word_channel_name">Uyg\'otish so\'zi</string>
     <string name="wake_word_channel_desc">\"Jarvis\" uyg\'otish so\'zini tinglash holati</string>
@@ -511,4 +511,25 @@
     <string name="profile_avatar_saved">Profil rasmi yangilandi</string>
     <string name="profile_avatar_error">Rasmni saqlashda xatolik yuz berdi</string>
     <string name="profile_name_updated">Ism yangilandi</string>
+    <string name="drawer_brand_subtitle">Multi-AI Agent Platformasi</string>
+    <string name="drawer_room_agents">Xona (Agentlar)</string>
+    <string name="drawer_chats">Suhbatlar</string>
+    <string name="drawer_live_voice">Live Ovoz (Jonli)</string>
+    <string name="drawer_studio">Studio</string>
+    <string name="drawer_view_all">Barchasi</string>
+    <string name="tab_room">Xona</string>
+    <string name="tab_chats">Suhbatlar</string>
+    <string name="tab_studio">Studio</string>
+    <string name="time_just_now">Hozir</string>
+    <string name="time_minutes_ago">%1$d daqiqa oldin</string>
+    <string name="time_hours_ago">%1$d soat oldin</string>
+    <string name="time_yesterday">Kecha</string>
+    <string name="time_days_ago">%1$d kun oldin</string>
+    <string name="home_models_all">Barcha modellar</string>
+    <string name="settings_group_ai">AI va Model sozlamalari</string>
+    <string name="settings_group_security">Xavfsizlik va API</string>
+    <string name="settings_group_app">Ilova va Interfeys</string>
+    <string name="settings_group_system">Yordam va Tizim</string>
+    <string name="settings_about_version">Ilova versiyasi</string>
+    <string name="settings_about_title">Ilova haqida</string>
 </resources>

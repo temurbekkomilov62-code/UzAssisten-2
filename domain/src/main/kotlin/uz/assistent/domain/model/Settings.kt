@@ -21,7 +21,7 @@ enum class SearchMode { QUICK, PRO, DEEP }
 
 data class AppSettings(
     val themeStyle: ThemeStyle = ThemeStyle.MONO,
-    val darkMode: DarkMode = DarkMode.LIGHT,
+    val darkMode: DarkMode = DarkMode.DARK,
     val language: AppLanguage = AppLanguage.SYSTEM,
     val agentToolsEnabled: Boolean = true,
     val webSearchFallbackEnabled: Boolean = true,
