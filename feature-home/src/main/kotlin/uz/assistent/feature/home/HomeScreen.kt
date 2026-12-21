@@ -125,6 +125,7 @@ import uz.assistent.core.ui.JarvisOrb
 import uz.assistent.core.ui.JarvisOrbState
 import uz.assistent.core.ui.JarvisStatusPill
 import uz.assistent.core.ui.JarvisStopButton
+import uz.assistent.core.ui.components.UserInitialsAvatar
 import uz.assistent.core.ui.theme.JarvisColors
 import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
 import uz.assistent.domain.tools.GoogleSpeechPolicy
@@ -141,6 +142,9 @@ fun HomeScreen(
     onOpenVoiceCall: () -> Unit = {},
     onSubmit: (query: String, mode: SearchMode) -> Unit = { _, _ -> },
     onMicActiveChanged: (Boolean) -> Unit = {},
+    currentUserInitials: String = "",
+    currentUserAvatarPath: String? = null,
+    onOpenProfile: (() -> Unit)? = null,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
@@ -511,6 +515,24 @@ fun HomeScreen(
                                 MaterialTheme.colorScheme.onBackground
                             },
                             maxLines = 1,
+                        )
+                    }
+                }
+
+                if (currentUserInitials.isNotBlank() || !currentUserAvatarPath.isNullOrBlank()) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .clickable(onClick = { (onOpenProfile ?: onOpenSettings)() })
+                            .testTag("home_user_avatar_button"),
+                    ) {
+                        UserInitialsAvatar(
+                            initials = currentUserInitials.ifBlank { "U" },
+                            size = 34.dp,
+                            avatarPath = currentUserAvatarPath,
+                            contentDesc = stringResource(CoreR.string.settings_account_title),
                         )
                     }
                 }

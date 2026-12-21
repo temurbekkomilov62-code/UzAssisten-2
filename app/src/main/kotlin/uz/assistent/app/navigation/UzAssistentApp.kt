@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.ChatBubbleOutline
@@ -42,10 +43,15 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
@@ -56,6 +62,7 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -81,8 +88,15 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import java.util.Locale
 import kotlinx.coroutines.launch
+import uz.assistent.app.auth.AuthGateScreen
 import uz.assistent.core.R as CoreR
+import uz.assistent.core.ui.components.GradientPrimaryButton
+import uz.assistent.core.ui.components.UserInitialsAvatar
+import uz.assistent.core.ui.components.UzStarLogo
 import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
+import uz.assistent.core.ui.theme.UzAccents
+import uz.assistent.domain.auth.AuthSessionState
+import uz.assistent.domain.auth.UserAccount
 import uz.assistent.domain.model.Conversation
 import uz.assistent.domain.model.Focus
 import uz.assistent.domain.model.SearchMode
@@ -138,26 +152,47 @@ fun UzAssistentApp(
     onSharedConsumed: () -> Unit = {},
     shellViewModel: AppShellViewModel = hiltViewModel(),
 ) {
-    val navController = rememberNavController()
-    val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route
-    val showDrawer = TopDestination.entries.any { it.route == currentRoute }
-
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
-
+    val authState by shellViewModel.authState.collectAsStateWithLifecycle()
     val recentChats by shellViewModel.recentConversations.collectAsStateWithLifecycle()
     val tokenUsage by shellViewModel.tokenUsage.collectAsStateWithLifecycle()
     val providerLabel by shellViewModel.activeProviderLabel.collectAsStateWithLifecycle()
     var autoStartVoiceFromWakeWord by remember { mutableStateOf(false) }
+    var showDrawerLogoutDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        shellViewModel.syncWakeWordOnStart()
-    }
+    when (val gate = authState) {
+        AuthSessionState.Loading -> {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background),
+                contentAlignment = Alignment.Center,
+            ) {
+                UzStarLogo(size = 84.dp)
+            }
+            return
+        }
+        AuthSessionState.Unauthenticated -> {
+            AuthGateScreen()
+            return
+        }
+        is AuthSessionState.Authenticated -> {
+            val activeUser = gate.user
 
-    LaunchedEffect(currentRoute) {
-        shellViewModel.onVoiceCallVisibilityChanged(currentRoute == Routes.VOICE_CALL)
-    }
+            key(activeUser.id) {
+                val navController = rememberNavController()
+                val backStackEntry by navController.currentBackStackEntryAsState()
+                val currentRoute = backStackEntry?.destination?.route
+                val showDrawer = TopDestination.entries.any { it.route == currentRoute }
+                val drawerState = rememberDrawerState(DrawerValue.Closed)
+                val scope = rememberCoroutineScope()
+
+                LaunchedEffect(Unit) {
+                    shellViewModel.syncWakeWordOnStart()
+                }
+
+                LaunchedEffect(currentRoute) {
+                    shellViewModel.onVoiceCallVisibilityChanged(currentRoute == Routes.VOICE_CALL)
+                }
 
     LaunchedEffect(sharedRequest?.id) {
         val req = sharedRequest ?: return@LaunchedEffect
@@ -186,6 +221,7 @@ fun UzAssistentApp(
         drawerContent = {
             AppDrawerSheet(
                 currentRoute = currentRoute,
+                currentUser = activeUser,
                 recentChats = recentChats,
                 tokenUsage = tokenUsage,
                 providerLabel = providerLabel,
@@ -213,6 +249,10 @@ fun UzAssistentApp(
                     scope.launch { drawerState.close() }
                     navController.navigate(Routes.SETTINGS)
                 },
+                onSignOutClick = {
+                    scope.launch { drawerState.close() }
+                    showDrawerLogoutDialog = true
+                },
             )
         },
     ) {
@@ -235,6 +275,9 @@ fun UzAssistentApp(
                         onOpenVoiceCall = { navController.navigate(Routes.VOICE_CALL) },
                         onSubmit = { q, m -> navController.navigate(Routes.chat(query = q, mode = m)) },
                         onMicActiveChanged = shellViewModel::onInlineMicActiveChanged,
+                        currentUserInitials = activeUser.initials,
+                        currentUserAvatarPath = activeUser.avatarPath,
+                        onOpenProfile = { navController.navigate(Routes.SETTINGS) },
                     )
                 }
                 composable(TopDestination.DISCOVER.route) {
@@ -288,6 +331,14 @@ fun UzAssistentApp(
                     SettingsScreen(
                         onBack = { navController.popBackStack() },
                         onOpenConnectedApps = { navController.navigate(Routes.APPS) },
+                        currentUser = activeUser,
+                        onSignOut = {
+                            navController.popBackStack(TopDestination.HOME.route, inclusive = false)
+                            shellViewModel.logout()
+                        },
+                        onUpdateProfile = { newName, newAvatarPath ->
+                            shellViewModel.updateProfile(newName, newAvatarPath)
+                        },
                     )
                 }
                 composable(Routes.APPS) {
@@ -301,11 +352,49 @@ fun UzAssistentApp(
             }
         }
     }
+
+            if (showDrawerLogoutDialog) {
+                AlertDialog(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    onDismissRequest = { showDrawerLogoutDialog = false },
+                    title = { Text(stringResource(CoreR.string.auth_sign_out_title)) },
+                    text = { Text(stringResource(CoreR.string.auth_sign_out_message)) },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                showDrawerLogoutDialog = false
+                                shellViewModel.logout()
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError,
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("drawer_logout_confirm_button"),
+                        ) {
+                            Text(stringResource(CoreR.string.auth_sign_out))
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = { showDrawerLogoutDialog = false },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(stringResource(CoreR.string.cancel))
+                        }
+                    },
+                )
+            }
+            }
+        }
+    }
 }
 
 @Composable
 private fun AppDrawerSheet(
     currentRoute: String?,
+    currentUser: UserAccount,
     recentChats: List<Conversation>,
     tokenUsage: TokenUsageStats,
     providerLabel: String,
@@ -315,6 +404,7 @@ private fun AppDrawerSheet(
     onOpenConnectedApps: () -> Unit,
     onOpenChat: (Long) -> Unit,
     onOpenSettings: () -> Unit,
+    onSignOutClick: () -> Unit,
 ) {
     ModalDrawerSheet(
         drawerContainerColor = MaterialTheme.colorScheme.background,
@@ -328,33 +418,31 @@ private fun AppDrawerSheet(
                 .navigationBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
-            // Brand + New Chat Pill
+            // Brand + Star Logo
             Row(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 6.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    stringResource(CoreR.string.app_name),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                if (providerLabel.isNotBlank()) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    ) {
+                UzStarLogo(size = 38.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(CoreR.string.app_name),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (providerLabel.isNotBlank()) {
                         Text(
                             providerLabel,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = UzAccents.Cyan,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         )
                     }
                 }
@@ -362,35 +450,20 @@ private fun AppDrawerSheet(
 
             Spacer(Modifier.height(10.dp))
 
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onNewChat)
-                    .testTag("drawer_new_chat_button"),
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
+            GradientPrimaryButton(
+                text = stringResource(CoreR.string.drawer_new_chat),
+                onClick = onNewChat,
+                cornerRadius = 16.dp,
+                leadingIcon = {
                     Icon(
                         Icons.Default.Add,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
+                        tint = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.size(18.dp),
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        stringResource(CoreR.string.drawer_new_chat),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                    )
-                }
-            }
+                },
+                modifier = Modifier.testTag("drawer_new_chat_button"),
+            )
 
             Spacer(Modifier.height(12.dp))
 
@@ -505,32 +578,32 @@ private fun AppDrawerSheet(
                 color = MaterialTheme.colorScheme.outlineVariant,
             )
 
-            // Bottom Token Summary + Settings Entry
+            // Bottom User Profile + Token Summary + Settings & Logout
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable(onClick = onOpenSettings)
-                    .testTag("drawer_settings_button"),
+                shape = RoundedCornerShape(16.dp),
+                color = UzAccents.ObsidianCard,
+                border = BorderStroke(1.dp, UzAccents.softCardBorderBrush()),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
-                    Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(
-                        Icons.Default.Settings,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.size(20.dp),
+                    UserInitialsAvatar(
+                        initials = currentUser.initials,
+                        size = 40.dp,
+                        avatarPath = currentUser.avatarPath,
                     )
-                    Column(Modifier.weight(1f)) {
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .clickable(onClick = onOpenSettings),
+                    ) {
                         Text(
-                            stringResource(CoreR.string.drawer_api_settings),
+                            currentUser.name,
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
@@ -543,7 +616,7 @@ private fun AppDrawerSheet(
                             Icon(
                                 Icons.Default.DataUsage,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = UzAccents.Violet,
                                 modifier = Modifier.size(12.dp),
                             )
                             Text(
@@ -557,8 +630,31 @@ private fun AppDrawerSheet(
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
+                                maxLines = 1,
                             )
                         }
+                    }
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.testTag("drawer_settings_button"),
+                    ) {
+                        Icon(
+                            Icons.Default.Settings,
+                            contentDescription = stringResource(CoreR.string.settings),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = onSignOutClick,
+                        modifier = Modifier.testTag("drawer_logout_button"),
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.Logout,
+                            contentDescription = stringResource(CoreR.string.auth_sign_out),
+                            tint = UzAccents.DangerText,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 }
             }

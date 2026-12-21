@@ -28,13 +28,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Key
@@ -86,10 +92,20 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
 import java.util.Locale
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import uz.assistent.core.R as CoreR
+import uz.assistent.core.ui.AvatarStorage
+import uz.assistent.core.ui.components.ObsidianGradientCard
+import uz.assistent.core.ui.components.UserInitialsAvatar
 import uz.assistent.core.ui.theme.JarvisColors
 import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
+import uz.assistent.core.ui.theme.UzAccents
+import uz.assistent.domain.auth.AuthValidation
+import uz.assistent.domain.auth.UserAccount
 import uz.assistent.domain.model.AppLanguage
 import uz.assistent.domain.model.ModelProfile
 import uz.assistent.domain.model.SttMode
@@ -112,6 +128,9 @@ fun SettingsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenConnectedApps: () -> Unit = {},
+    currentUser: UserAccount? = null,
+    onSignOut: (() -> Unit)? = null,
+    onUpdateProfile: ((name: String, avatarPath: String?) -> Unit)? = null,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
@@ -162,6 +181,42 @@ fun SettingsScreen(
     var showModelPickerDialog by remember { mutableStateOf(false) }
     var newMemory by remember { mutableStateOf("") }
     var savedToast by remember { mutableStateOf(false) }
+    var showSignOutDialog by remember { mutableStateOf(false) }
+    var showEditNameDialog by remember { mutableStateOf(false) }
+    var editedName by remember(currentUser?.name) { mutableStateOf(currentUser?.name.orEmpty()) }
+    var editedNameError by remember { mutableStateOf<String?>(null) }
+
+    val uiScope = rememberCoroutineScope()
+    val avatarPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        val user = currentUser ?: return@rememberLauncherForActivityResult
+        if (uri == null || onUpdateProfile == null) return@rememberLauncherForActivityResult
+        uiScope.launch {
+            val savedPath = withContext(Dispatchers.IO) {
+                AvatarStorage.savePickedAvatar(
+                    context = context,
+                    userId = user.id,
+                    uri = uri,
+                    oldAvatarPath = user.avatarPath,
+                )
+            }
+            if (savedPath != null) {
+                onUpdateProfile(user.name, savedPath)
+                Toast.makeText(
+                    context,
+                    context.getString(CoreR.string.profile_avatar_saved),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            } else {
+                Toast.makeText(
+                    context,
+                    context.getString(CoreR.string.profile_avatar_error),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
 
     val effectiveApiKey = apiKey.trim().ifBlank { ai.apiKey.trim() }
     val detectedByKey = remember(apiKey) { viewModel.detectProviderForKey(apiKey) }
@@ -252,6 +307,107 @@ fun SettingsScreen(
                         Spacer(Modifier.width(6.dp))
                     }
                     Text(stringResource(if (savedToast) CoreR.string.saved else CoreR.string.save))
+                }
+            }
+
+            if (currentUser != null) {
+                Spacer(Modifier.height(12.dp))
+                ObsidianGradientCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_profile_header_card"),
+                    cornerRadius = 22.dp,
+                    borderAlpha = 0.72f,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(CircleShape)
+                                .clickable(enabled = onUpdateProfile != null) {
+                                    avatarPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                }
+                                .testTag("settings_avatar_picker_button"),
+                        ) {
+                            UserInitialsAvatar(
+                                initials = currentUser.initials,
+                                size = 62.dp,
+                                avatarPath = currentUser.avatarPath,
+                                contentDesc = stringResource(CoreR.string.profile_change_avatar),
+                            )
+                            if (onUpdateProfile != null) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = UzAccents.ObsidianCard,
+                                    border = BorderStroke(1.dp, UzAccents.Cyan),
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .align(Alignment.BottomEnd),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.Default.CameraAlt,
+                                            contentDescription = null,
+                                            tint = UzAccents.Cyan,
+                                            modifier = Modifier.size(12.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                text = currentUser.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = currentUser.email,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (onUpdateProfile != null) CoreR.string.profile_change_avatar else CoreR.string.auth_local_badge,
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = UzAccents.Cyan,
+                            )
+                        }
+                        if (onUpdateProfile != null) {
+                            IconButton(
+                                onClick = {
+                                    editedName = currentUser.name
+                                    editedNameError = null
+                                    showEditNameDialog = true
+                                },
+                                modifier = Modifier.testTag("settings_edit_profile_name_button"),
+                            ) {
+                                Icon(
+                                    Icons.Default.Edit,
+                                    contentDescription = stringResource(CoreR.string.profile_edit_title),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -944,8 +1100,127 @@ fun SettingsScreen(
                 }
             }
 
+            if (onSignOut != null) {
+                Spacer(Modifier.height(22.dp))
+                OutlinedButton(
+                    onClick = { showSignOutDialog = true },
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, UzAccents.DangerBorder),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = UzAccents.DangerSurface,
+                        contentColor = UzAccents.DangerText,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .testTag("settings_sign_out_button"),
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.Logout,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(CoreR.string.auth_sign_out),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+
             Spacer(Modifier.height(36.dp))
         }
+    }
+
+    if (showEditNameDialog && currentUser != null && onUpdateProfile != null) {
+        AlertDialog(
+            containerColor = MaterialTheme.colorScheme.surface,
+            onDismissRequest = { showEditNameDialog = false },
+            title = { Text(stringResource(CoreR.string.profile_edit_title)) },
+            text = {
+                OutlinedTextField(
+                    value = editedName,
+                    onValueChange = {
+                        editedName = it
+                        editedNameError = null
+                    },
+                    singleLine = true,
+                    isError = editedNameError != null,
+                    supportingText = editedNameError?.let { err -> { Text(err) } },
+                    label = { Text(stringResource(CoreR.string.auth_name_label)) },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_edit_name_input"),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = editedName.trim()
+                        if (trimmed.isEmpty()) {
+                            editedNameError = AuthValidation.MSG_NAME_EMPTY
+                            return@Button
+                        }
+                        showEditNameDialog = false
+                        onUpdateProfile(trimmed, currentUser.avatarPath)
+                        Toast.makeText(
+                            context,
+                            context.getString(CoreR.string.profile_name_updated),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_edit_name_save_button"),
+                ) {
+                    Text(stringResource(CoreR.string.save))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showEditNameDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(CoreR.string.cancel))
+                }
+            },
+        )
+    }
+
+    if (showSignOutDialog && onSignOut != null) {
+        AlertDialog(
+            containerColor = MaterialTheme.colorScheme.surface,
+            onDismissRequest = { showSignOutDialog = false },
+            title = { Text(stringResource(CoreR.string.auth_sign_out_title)) },
+            text = { Text(stringResource(CoreR.string.auth_sign_out_message)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showSignOutDialog = false
+                        onSignOut()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_sign_out_confirm_button"),
+                ) {
+                    Text(stringResource(CoreR.string.auth_sign_out))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showSignOutDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(CoreR.string.cancel))
+                }
+            },
+        )
     }
 
     if (showAddModelDialog) {

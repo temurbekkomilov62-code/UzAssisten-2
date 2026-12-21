@@ -7,6 +7,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -38,30 +39,65 @@ val JetBrainsMonoFontFamily = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Medium),
 )
 
+object UzAccents {
+    val Amber = Color(0xFFE09153)
+    val Copper = Color(0xFFC87B46)
+    val Violet = Color(0xFF8B7CFF)
+    val Cyan = Color(0xFF38D3D8)
+    val ObsidianCard = Color(0xFF141923)
+    val ObsidianDeep = Color(0xFF0E121B)
+    val DangerSurface = Color(0xFF281318)
+    val DangerBorder = Color(0xFF7A2D36)
+    val DangerText = Color(0xFFFF7A85)
+
+    fun triBorderBrush(alpha: Float = 0.75f): Brush = Brush.linearGradient(
+        colors = listOf(
+            Amber.copy(alpha = alpha),
+            Violet.copy(alpha = alpha),
+            Cyan.copy(alpha = alpha),
+        ),
+    )
+
+    fun amberVioletBrush(alpha: Float = 0.9f): Brush = Brush.horizontalGradient(
+        colors = listOf(
+            Copper.copy(alpha = alpha),
+            Violet.copy(alpha = alpha),
+        ),
+    )
+
+    fun softCardBorderBrush(): Brush = Brush.linearGradient(
+        colors = listOf(
+            Amber.copy(alpha = 0.35f),
+            Violet.copy(alpha = 0.35f),
+            Cyan.copy(alpha = 0.30f),
+        ),
+    )
+}
+
 object JarvisColors {
-    val Background = Color(0xFF0A0E1A)
-    val Surface = Color(0xFF111827)
-    val SurfaceLow = Color(0xFF141C2E)
-    val SurfaceMid = Color(0xFF182238)
-    val SurfaceHigh = Color(0xFF1F2B46)
-    val SurfaceHighest = Color(0xFF263554)
-    val CodeBlockBackground = Color(0xFF080C16)
-    val Accent = Color(0xFF00D4FF)
+    val Background = Color(0xFF0B0E14)
+    val Surface = Color(0xFF121722)
+    val SurfaceLow = Color(0xFF141923)
+    val SurfaceMid = Color(0xFF19202E)
+    val SurfaceHigh = Color(0xFF212A3C)
+    val SurfaceHighest = Color(0xFF2A354B)
+    val CodeBlockBackground = Color(0xFF080B10)
+    val Accent = Color(0xFF38D3D8)
     val OnAccent = Color(0xFF04131C)
-    val Success = Color(0xFF00FF9F)
-    val OnSuccess = Color(0xFF031A12)
-    val Warning = Color(0xFFFFB020)
-    val WarningContainer = Color(0xFF332409)
-    val Error = Color(0xFFFF4D5E)
-    val ErrorContainer = Color(0xFF38161C)
+    val Success = Color(0xFF2DD4BF)
+    val OnSuccess = Color(0xFF031A16)
+    val Warning = Color(0xFFE09153)
+    val WarningContainer = Color(0xFF2E1E12)
+    val Error = Color(0xFFFF5A67)
+    val ErrorContainer = Color(0xFF32141A)
     val OnErrorContainer = Color(0xFFFFD6DC)
-    val StopMuted = Color(0xFF5D373E)
-    val StopMutedBorder = Color(0xFF965E68)
-    val StopMutedText = Color(0xFFF6E0E4)
-    val TextPrimary = Color(0xFFE6F1FF)
-    val TextSecondary = Color(0xFF8BA3BF)
-    val Outline = Color(0xFF2F405E)
-    val OutlineVariant = Color(0xFF1F2D45)
+    val StopMuted = Color(0xFF4A232B)
+    val StopMutedBorder = Color(0xFF8C4652)
+    val StopMutedText = Color(0xFFF6DFE3)
+    val TextPrimary = Color(0xFFF1F5FF)
+    val TextSecondary = Color(0xFF8E9BB5)
+    val Outline = Color(0xFF2C364A)
+    val OutlineVariant = Color(0xFF1E2636)
     val OrbErrorMuted = Color(0xFF7B879B)
 }
 
@@ -71,23 +107,23 @@ object JarvisDimens {
     val InputRadius = 26.dp
     val BubbleRadius = 20.dp
     val MinTouchTarget = 48.dp
-    val SoftGlowAlphaIdle = 0.12f
-    val SoftGlowAlphaActive = 0.22f
+    val SoftGlowAlphaIdle = 0.14f
+    val SoftGlowAlphaActive = 0.24f
 }
 
 private val JarvisDark = darkColorScheme(
-    primary = JarvisColors.Accent,
-    onPrimary = JarvisColors.OnAccent,
-    primaryContainer = Color(0xFF0C2A3E),
-    onPrimaryContainer = Color(0xFFB8F0FF),
-    secondary = Color(0xFF7FC4DC),
-    onSecondary = Color(0xFF061924),
+    primary = UzAccents.Violet,
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFF242040),
+    onPrimaryContainer = Color(0xFFE3DFFF),
+    secondary = UzAccents.Cyan,
+    onSecondary = Color(0xFF04191C),
     secondaryContainer = JarvisColors.SurfaceHigh,
     onSecondaryContainer = JarvisColors.TextPrimary,
-    tertiary = JarvisColors.Success,
-    onTertiary = JarvisColors.OnSuccess,
-    tertiaryContainer = Color(0xFF0A2D20),
-    onTertiaryContainer = Color(0xFFB8FFE2),
+    tertiary = UzAccents.Amber,
+    onTertiary = Color(0xFF1F1106),
+    tertiaryContainer = Color(0xFF312014),
+    onTertiaryContainer = Color(0xFFFFDFC7),
     background = JarvisColors.Background,
     onBackground = JarvisColors.TextPrimary,
     surface = JarvisColors.Surface,

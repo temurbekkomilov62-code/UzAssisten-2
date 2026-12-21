@@ -21,6 +21,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -84,9 +85,19 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -108,7 +119,10 @@ import uz.assistent.core.ui.JarvisStopButton
 import uz.assistent.core.ui.PhoneAppActionExecutor
 import uz.assistent.core.ui.RealtimePcmAudioEngine
 import uz.assistent.core.ui.VoiceAudioRecorder
+import uz.assistent.core.ui.components.ObsidianGradientCard
+import uz.assistent.core.ui.components.UzStarLogo
 import uz.assistent.core.ui.theme.JarvisColors
+import uz.assistent.core.ui.theme.UzAccents
 import uz.assistent.domain.tools.DangerousActionPolicy
 import uz.assistent.domain.tools.GoogleSpeechPolicy
 
@@ -643,6 +657,36 @@ fun VoiceCallScreen(
         modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .drawBehind {
+                // Obsidian tri-tone ambient glow (amber chap-tepa, violet markaz, cyan o'ng-past)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(UzAccents.Amber.copy(alpha = 0.14f), Color.Transparent),
+                        center = Offset(size.width * 0.16f, size.height * 0.24f),
+                        radius = size.width * 0.72f,
+                    ),
+                    radius = size.width * 0.72f,
+                    center = Offset(size.width * 0.16f, size.height * 0.24f),
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(UzAccents.Violet.copy(alpha = 0.16f), Color.Transparent),
+                        center = Offset(size.width * 0.50f, size.height * 0.38f),
+                        radius = size.width * 0.78f,
+                    ),
+                    radius = size.width * 0.78f,
+                    center = Offset(size.width * 0.50f, size.height * 0.38f),
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(UzAccents.Cyan.copy(alpha = 0.12f), Color.Transparent),
+                        center = Offset(size.width * 0.86f, size.height * 0.74f),
+                        radius = size.width * 0.72f,
+                    ),
+                    radius = size.width * 0.72f,
+                    center = Offset(size.width * 0.86f, size.height * 0.74f),
+                )
+            }
             .statusBarsPadding()
             .navigationBarsPadding(),
         contentAlignment = Alignment.TopCenter,
@@ -654,7 +698,7 @@ fun VoiceCallScreen(
                 .padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Gemini Live Top Header
+            // Obsidian Live Top Header + Red LIVE Pill
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -674,23 +718,15 @@ fun VoiceCallScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Box(
-                        Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (state.phase != VoicePhase.IDLE || state.isCameraEnabled) {
-                                    MaterialTheme.colorScheme.tertiary
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                },
-                            ),
-                    )
+                    UzStarLogo(size = 26.dp, showOrbitRing = false, contentDesc = null)
                     Text(
                         stringResource(CoreR.string.voice_live_title),
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    LivePulseBadge(
+                        active = state.phase != VoicePhase.IDLE || state.isRealtimeMode || state.isCameraEnabled,
                     )
                 }
 
@@ -987,7 +1023,7 @@ fun VoiceCallScreen(
                     }
                 }
             } else {
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.weight(0.55f))
 
                 val orbState = when {
                     state.pendingDangerousAction != null -> JarvisOrbState.AWAITING_CONFIRMATION
@@ -999,12 +1035,10 @@ fun VoiceCallScreen(
                     else -> JarvisOrbState.IDLE
                 }
 
-                JarvisOrb(
-                    state = orbState,
-                    size = 196.dp,
+                LiveVoiceRingOrb(
+                    orbState = orbState,
+                    phase = state.phase,
                     audioLevel = liveAmplitude,
-                    replyLength = state.assistantReply.length,
-                    errorReason = if (orbState == JarvisOrbState.ERROR) state.error else null,
                     contentDescriptionText = statusText,
                     onClick = { handleOrbOrMicTap() },
                     modifier = Modifier.testTag("voice_orb_button"),
@@ -1015,11 +1049,12 @@ fun VoiceCallScreen(
                     statusText,
                     style = MaterialTheme.typography.titleMedium,
                     color = when (orbState) {
-                        JarvisOrbState.AWAITING_CONFIRMATION -> JarvisColors.Warning
+                        JarvisOrbState.AWAITING_CONFIRMATION -> UzAccents.Amber
                         JarvisOrbState.BLOCKED -> JarvisColors.Error
                         JarvisOrbState.ERROR -> JarvisColors.OrbErrorMuted
-                        JarvisOrbState.SPEAKING -> JarvisColors.Success
-                        else -> MaterialTheme.colorScheme.primary
+                        JarvisOrbState.SPEAKING -> UzAccents.Cyan
+                        JarvisOrbState.LISTENING -> UzAccents.Violet
+                        else -> MaterialTheme.colorScheme.onBackground
                     },
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -1028,10 +1063,15 @@ fun VoiceCallScreen(
                     Spacer(Modifier.height(12.dp))
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.errorContainer,
+                        color = UzAccents.DangerSurface,
+                        border = BorderStroke(1.dp, UzAccents.DangerBorder),
                     ) {
                         Column(Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(stringResource(CoreR.string.voice_mic_rationale), textAlign = TextAlign.Center)
+                            Text(
+                                stringResource(CoreR.string.voice_mic_rationale),
+                                color = MaterialTheme.colorScheme.onBackground,
+                                textAlign = TextAlign.Center,
+                            )
                             Spacer(Modifier.height(8.dp))
                             Button(
                                 onClick = { showMicRationale = true },
@@ -1055,7 +1095,8 @@ fun VoiceCallScreen(
                         state.lastTools.forEach { step ->
                             Surface(
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                color = UzAccents.ObsidianCard,
+                                border = BorderStroke(1.dp, UzAccents.softCardBorderBrush()),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .padding(horizontal = 4.dp)
@@ -1069,43 +1110,64 @@ fun VoiceCallScreen(
                                 Text(
                                     "${step.toolName}: ${step.inputSummary}".take(34),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    color = UzAccents.Cyan,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                 )
                             }
                         }
                     }
                 }
-                Column(
-                    Modifier
+
+                // Obsidian Glass Transcript Card (matching mockup #2)
+                ObsidianGradientCard(
+                    modifier = Modifier
                         .fillMaxWidth()
-                        .height(148.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                        .heightIn(min = 124.dp, max = 186.dp),
+                    cornerRadius = 22.dp,
+                    borderAlpha = 0.58f,
+                    backgroundColor = UzAccents.ObsidianCard.copy(alpha = 0.88f),
                 ) {
-                    if (state.userTranscript.isNotBlank()) {
-                        Text(
-                            state.userTranscript,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    if (state.assistantReply.isNotBlank()) {
-                        Text(
-                            state.assistantReply,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                        )
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        if (state.userTranscript.isBlank() && state.assistantReply.isBlank()) {
+                            Text(
+                                text = stringResource(CoreR.string.voice_transcript_placeholder),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                        } else {
+                            if (state.userTranscript.isNotBlank()) {
+                                Text(
+                                    state.userTranscript,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = UzAccents.Amber.copy(alpha = 0.92f),
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            if (state.assistantReply.isNotBlank()) {
+                                Text(
+                                    state.assistantReply,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
                     }
                 }
 
-                Spacer(Modifier.weight(0.6f))
+                Spacer(Modifier.weight(0.55f))
             }
 
             if (state.isBudgetExceeded) {
@@ -1196,45 +1258,77 @@ fun VoiceCallScreen(
                     )
                 }
 
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(14.dp))
 
-                LiveControlCircleButton(
-                    icon = when (state.phase) {
-                        VoicePhase.IDLE -> Icons.Default.Mic
-                        VoicePhase.LISTENING -> Icons.Default.GraphicEq
-                        VoicePhase.THINKING, VoicePhase.SPEAKING -> Icons.Default.Pause
-                    },
-                    contentDescription = stringResource(CoreR.string.voice_tap_interrupt),
-                    active = state.phase != VoicePhase.IDLE,
-                    testTag = "voice_dock_mic_button",
-                    onClick = { handleOrbOrMicTap() },
-                )
+                // Glowing Gradient Primary Mic Orb (mockup #2)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(68.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    UzAccents.Violet.copy(alpha = if (state.phase != VoicePhase.IDLE) 0.55f else 0.30f),
+                                    UzAccents.ObsidianCard,
+                                ),
+                            ),
+                            CircleShape,
+                        )
+                        .border(BorderStroke(2.dp, UzAccents.triBorderBrush(alpha = 0.95f)), CircleShape)
+                        .testTag("voice_dock_mic_button")
+                        .clickable { handleOrbOrMicTap() },
+                ) {
+                    Icon(
+                        imageVector = when (state.phase) {
+                            VoicePhase.IDLE -> Icons.Default.Mic
+                            VoicePhase.LISTENING -> Icons.Default.GraphicEq
+                            VoicePhase.THINKING, VoicePhase.SPEAKING -> Icons.Default.Pause
+                        },
+                        contentDescription = stringResource(CoreR.string.voice_tap_interrupt),
+                        tint = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
 
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(14.dp))
 
-                Button(
-                    onClick = {
-                        pcmEngine.stopPlaybackImmediate()
-                        pcmEngine.stopRecording()
-                        speechPlayer.stop()
-                        runCatching { recognizer?.stopListening() }
-                        viewModel.stopRealtime()
-                        viewModel.stopGeneration()
-                        viewModel.setCameraEnabled(false)
-                        onBack()
-                    },
+                Surface(
                     shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
+                    color = UzAccents.DangerSurface,
+                    border = BorderStroke(1.dp, UzAccents.DangerBorder),
                     modifier = Modifier
                         .height(54.dp)
-                        .testTag("voice_end_call_button"),
+                        .clip(CircleShape)
+                        .testTag("voice_end_call_button")
+                        .clickable {
+                            pcmEngine.stopPlaybackImmediate()
+                            pcmEngine.stopRecording()
+                            speechPlayer.stop()
+                            runCatching { recognizer?.stopListening() }
+                            viewModel.stopRealtime()
+                            viewModel.stopGeneration()
+                            viewModel.setCameraEnabled(false)
+                            onBack()
+                        },
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(CoreR.string.voice_end_call), style = MaterialTheme.typography.labelLarge)
+                    Row(
+                        Modifier.padding(horizontal = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = null,
+                            tint = UzAccents.DangerText,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            stringResource(CoreR.string.voice_end_call),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = UzAccents.DangerText,
+                        )
+                    }
                 }
             }
         }
@@ -1375,64 +1469,185 @@ private fun LiveControlCircleButton(
 }
 
 @Composable
-private fun VoiceOrb(
-    phase: VoicePhase,
-    liveAmplitude: Float = 0f,
-    onClick: () -> Unit,
-) {
-    val inf = rememberInfiniteTransition(label = "orb")
-    val pulse by inf.animateFloat(
-        initialValue = 1f,
-        targetValue = if (phase == VoicePhase.IDLE) 1.05f else 1.18f,
-        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-        label = "pulse",
+private fun LivePulseBadge(active: Boolean) {
+    val inf = rememberInfiniteTransition(label = "live_badge")
+    val dotAlpha by inf.animateFloat(
+        initialValue = if (active) 0.35f else 0.7f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
+        label = "live_dot",
     )
-    val targetScale = when (phase) {
-        VoicePhase.IDLE -> 1f
-        VoicePhase.LISTENING -> if (liveAmplitude > 0.02f) 1.04f + liveAmplitude * 0.28f else pulse
-        else -> pulse
+    Surface(
+        shape = CircleShape,
+        color = UzAccents.DangerSurface,
+        border = BorderStroke(1.dp, UzAccents.DangerBorder),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(JarvisColors.Error.copy(alpha = dotAlpha)),
+            )
+            Text(
+                text = stringResource(CoreR.string.voice_live_badge),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = UzAccents.DangerText,
+            )
+        }
     }
-    val scale by animateFloatAsState(targetScale, label = "scale")
-    val primary = MaterialTheme.colorScheme.primary
-    val outline = MaterialTheme.colorScheme.outlineVariant
+}
+
+@Composable
+private fun LiveVoiceRingOrb(
+    orbState: JarvisOrbState,
+    phase: VoicePhase,
+    audioLevel: Float,
+    contentDescriptionText: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val inf = rememberInfiniteTransition(label = "live_rings")
+    val phaseAngle by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(if (phase == VoicePhase.IDLE) 6000 else 2800), RepeatMode.Restart),
+        label = "ring_phase",
+    )
+    val spinDeg by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(9000), RepeatMode.Restart),
+        label = "ring_spin",
+    )
+    val targetAmp = when {
+        phase == VoicePhase.LISTENING -> audioLevel.coerceIn(0.18f, 1f)
+        phase == VoicePhase.SPEAKING -> 0.62f
+        phase == VoicePhase.THINKING -> 0.42f
+        else -> 0.14f
+    }
+    val amp by animateFloatAsState(targetAmp, animationSpec = tween(180), label = "ring_amp")
+
+    val primaryColor = when (orbState) {
+        JarvisOrbState.AWAITING_CONFIRMATION -> UzAccents.Amber
+        JarvisOrbState.BLOCKED -> JarvisColors.Error
+        JarvisOrbState.ERROR -> JarvisColors.OrbErrorMuted
+        else -> UzAccents.Violet
+    }
+    val secondaryColor = when (orbState) {
+        JarvisOrbState.AWAITING_CONFIRMATION -> UzAccents.Amber
+        JarvisOrbState.BLOCKED -> UzAccents.DangerText
+        JarvisOrbState.ERROR -> JarvisColors.Outline
+        else -> UzAccents.Cyan
+    }
+    val tertiaryColor = when (orbState) {
+        JarvisOrbState.AWAITING_CONFIRMATION -> Color(0xFFFFD699)
+        JarvisOrbState.BLOCKED -> JarvisColors.Error
+        JarvisOrbState.ERROR -> JarvisColors.OrbErrorMuted
+        else -> UzAccents.Amber
+    }
 
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(196.dp)
+        modifier = modifier
+            .size(236.dp)
             .clip(CircleShape)
-            .testTag("voice_orb_button")
+            .semantics { contentDescription = contentDescriptionText }
             .clickable(onClick = onClick),
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val baseR = size.minDimension / 3.2f
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            val maxR = size.minDimension * 0.46f
+
+            // Yumshoq ichki halo glow
             drawCircle(
-                color = primary.copy(alpha = 0.05f),
-                radius = baseR * scale * 1.56f,
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        primaryColor.copy(alpha = 0.24f + amp * 0.12f),
+                        secondaryColor.copy(alpha = 0.10f),
+                        Color.Transparent,
+                    ),
+                    center = Offset(cx, cy),
+                    radius = maxR * 1.15f,
+                ),
+                radius = maxR * 1.15f,
+                center = Offset(cx, cy),
+            )
+
+            // 3 ta sinusoidal ko'p-rangli waveform halqa (amber, violet, cyan)
+            val rings = listOf(
+                Triple(tertiaryColor, maxR * 0.88f, 3.2.dp.toPx() to 0f),
+                Triple(primaryColor, maxR * 0.77f, 2.6.dp.toPx() to 2.1f),
+                Triple(secondaryColor, maxR * 0.67f, 2.2.dp.toPx() to 4.2f),
+            )
+            rings.forEachIndexed { idx, (color, baseRadius, strokeAndOffset) ->
+                val (strokeW, offset) = strokeAndOffset
+                val path = Path()
+                val steps = 96
+                val waveScale = (if (phase == VoicePhase.IDLE) 4.dp.toPx() else 12.dp.toPx()) * amp
+                val harmonic = idx + 3
+                for (i in 0..steps) {
+                    val theta = (i.toDouble() / steps.toDouble()) * 2.0 * PI
+                    val wave = sin(theta * harmonic + phaseAngle + offset) * waveScale +
+                        cos(theta * (harmonic + 2) - phaseAngle * 1.2) * (waveScale * 0.45)
+                    val r = baseRadius + wave.toFloat()
+                    val x = cx + cos(theta).toFloat() * r
+                    val y = cy + sin(theta).toFloat() * r
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                path.close()
+                drawPath(
+                    path = path,
+                    color = color.copy(alpha = if (phase == VoicePhase.IDLE) 0.58f else 0.92f),
+                    style = Stroke(width = strokeW, cap = StrokeCap.Round),
+                )
+            }
+
+            // Nozik aylanuvchi orbital chiziq
+            rotate(degrees = spinDeg, pivot = Offset(cx, cy)) {
+                drawArc(
+                    brush = Brush.sweepGradient(
+                        colors = listOf(Color.Transparent, secondaryColor.copy(alpha = 0.65f), tertiaryColor.copy(alpha = 0.5f), Color.Transparent),
+                    ),
+                    startAngle = 0f,
+                    sweepAngle = 210f,
+                    useCenter = false,
+                    topLeft = Offset(cx - maxR * 0.98f, cy - maxR * 0.98f),
+                    size = androidx.compose.ui.geometry.Size(maxR * 1.96f, maxR * 1.96f),
+                    style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round),
+                )
+            }
+
+            // Obsidian markaziy yadro
+            val coreR = maxR * (0.48f + amp * 0.06f)
+            drawCircle(
+                color = UzAccents.ObsidianDeep,
+                radius = coreR,
+                center = Offset(cx, cy),
             )
             drawCircle(
-                color = primary.copy(alpha = 0.10f),
-                radius = baseR * scale * 1.26f,
-            )
-            drawCircle(
-                color = outline,
-                radius = baseR * scale * 1.09f,
-                style = Stroke(width = 1.5.dp.toPx()),
-            )
-            drawCircle(
-                color = primary,
-                radius = baseR * scale,
+                brush = Brush.linearGradient(listOf(tertiaryColor, primaryColor, secondaryColor)),
+                radius = coreR,
+                center = Offset(cx, cy),
+                style = Stroke(width = 2.dp.toPx()),
             )
         }
+
         Icon(
             imageVector = when (phase) {
                 VoicePhase.IDLE -> Icons.Default.Mic
                 VoicePhase.LISTENING -> Icons.Default.GraphicEq
                 VoicePhase.THINKING, VoicePhase.SPEAKING -> Icons.Default.Stop
             },
-            contentDescription = stringResource(CoreR.string.voice_tap_interrupt),
-            tint = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier.size(42.dp),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.size(36.dp),
         )
     }
 }

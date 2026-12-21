@@ -167,6 +167,38 @@ interface ToolLogDao {
     suspend fun clearLogs()
 }
 
+@Entity(
+    tableName = "users",
+    indices = [Index(value = ["email"], unique = true)],
+)
+data class UserEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val email: String,
+    val passwordHash: String,
+    val salt: String,
+    val avatarPath: String? = null,
+    val createdAt: Long,
+)
+
+@Dao
+interface UserDao {
+    @Query("SELECT * FROM users WHERE email = :email LIMIT 1")
+    suspend fun findByEmail(email: String): UserEntity?
+
+    @Query("SELECT * FROM users WHERE id = :id LIMIT 1")
+    suspend fun findById(id: Long): UserEntity?
+
+    @Query("SELECT * FROM users WHERE id = :id LIMIT 1")
+    fun observeById(id: Long): Flow<UserEntity?>
+
+    @Insert
+    suspend fun insert(entity: UserEntity): Long
+
+    @Query("UPDATE users SET name = :name, avatarPath = :avatarPath WHERE id = :id")
+    suspend fun updateProfile(id: Long, name: String, avatarPath: String?)
+}
+
 val MIGRATION_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE conversations ADD COLUMN spaceId INTEGER")
@@ -216,9 +248,35 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                name TEXT NOT NULL,
+                email TEXT NOT NULL,
+                passwordHash TEXT NOT NULL,
+                salt TEXT NOT NULL,
+                avatarPath TEXT,
+                createdAt INTEGER NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_users_email ON users (email)")
+    }
+}
+
 @Database(
-    entities = [ConversationEntity::class, MessageEntity::class, SpaceEntity::class, MemoryEntity::class, ToolLogEntity::class],
-    version = 3,
+    entities = [
+        ConversationEntity::class,
+        MessageEntity::class,
+        SpaceEntity::class,
+        MemoryEntity::class,
+        ToolLogEntity::class,
+        UserEntity::class,
+    ],
+    version = 4,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -226,4 +284,5 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun spaceDao(): SpaceDao
     abstract fun memoryDao(): MemoryDao
     abstract fun toolLogDao(): ToolLogDao
+    abstract fun userDao(): UserDao
 }

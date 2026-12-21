@@ -20,6 +20,10 @@ import uz.assistent.domain.ai.ConfigRepository
 import uz.assistent.domain.ai.ConversationRepository
 import uz.assistent.domain.ai.ProviderInspector
 import uz.assistent.domain.ai.WakeWordController
+import uz.assistent.domain.auth.AuthRepository
+import uz.assistent.domain.auth.AuthResult
+import uz.assistent.domain.auth.AuthSessionState
+import uz.assistent.domain.auth.UserAccount
 import uz.assistent.domain.model.AiConfig
 import uz.assistent.domain.model.AppLanguage
 import uz.assistent.domain.model.AppSettings
@@ -70,6 +74,7 @@ class AppShellViewModelTest {
             config = cfg,
             inspector = FakeProviderInspector(),
             wakeWordController = wakeWord,
+            authRepository = FakeAuthRepository(),
         )
 
         // Start wakes word when enabled + key + .ppn exist
@@ -115,6 +120,7 @@ class AppShellViewModelTest {
             config = cfg,
             inspector = FakeProviderInspector(),
             wakeWordController = wakeWord,
+            authRepository = FakeAuthRepository(),
         )
 
         vm.syncWakeWordOnStart()
@@ -135,6 +141,7 @@ class AppShellViewModelTest {
             config = cfg,
             inspector = FakeProviderInspector(),
             wakeWordController = wakeWord,
+            authRepository = FakeAuthRepository(),
         )
 
         vm.onVoiceCallVisibilityChanged(true)
@@ -157,6 +164,7 @@ class AppShellViewModelTest {
             config = cfgVosk,
             inspector = FakeProviderInspector(),
             wakeWordController = wakePresent,
+            authRepository = FakeAuthRepository(),
         )
         vmOk.syncWakeWordOnStart()
         assertEquals(1, wakePresent.startCalls)
@@ -170,11 +178,80 @@ class AppShellViewModelTest {
             config = cfgVosk,
             inspector = FakeProviderInspector(),
             wakeWordController = wakeMissing,
+            authRepository = FakeAuthRepository(),
         )
         vmMissing.syncWakeWordOnStart()
         assertFalse(settingsMissing.settings.value.wakeWordEnabled)
         assertEquals(0, wakeMissing.startCalls)
         assertEquals(1, wakeMissing.stopCalls)
+    }
+
+    @Test
+    fun logout_clearsActiveSession() = runTest(testDispatcher) {
+        val auth = FakeAuthRepository()
+        val vm = AppShellViewModel(
+            conversations = FakeConversationRepository(),
+            settingsRepository = FakeSettingsRepository(AppSettings()),
+            config = FakeConfigRepository(WakeWordConfig()),
+            inspector = FakeProviderInspector(),
+            wakeWordController = FakeWakeWordController(assetPresent = false),
+            authRepository = auth,
+        )
+
+        vm.logout()
+        runCurrent()
+        assertEquals(1, auth.logoutCalls)
+    }
+
+    @Test
+    fun updateProfile_updatesActiveUserNameAndAvatarPath() = runTest(testDispatcher) {
+        val initial = UserAccount(id = 42L, name = "Old Name", email = "user@test.uz", avatarPath = null)
+        val auth = FakeAuthRepository(initialUser = initial)
+        val vm = AppShellViewModel(
+            conversations = FakeConversationRepository(),
+            settingsRepository = FakeSettingsRepository(AppSettings()),
+            config = FakeConfigRepository(WakeWordConfig()),
+            inspector = FakeProviderInspector(),
+            wakeWordController = FakeWakeWordController(assetPresent = false),
+            authRepository = auth,
+        )
+
+        var ok = false
+        vm.updateProfile("New Name", "/data/files/avatars/avatar_42.jpg") { ok = it }
+        runCurrent()
+
+        assertEquals(true, ok)
+        assertEquals("New Name", auth.currentUser.value?.name)
+        assertEquals("/data/files/avatars/avatar_42.jpg", auth.currentUser.value?.avatarPath)
+    }
+
+    private class FakeAuthRepository(
+        initialUser: UserAccount? = null,
+    ) : AuthRepository {
+        var logoutCalls = 0
+        override val currentUser = MutableStateFlow(initialUser)
+        override val authState = MutableStateFlow<AuthSessionState>(
+            if (initialUser != null) AuthSessionState.Authenticated(initialUser) else AuthSessionState.Unauthenticated,
+        )
+        override suspend fun register(
+            name: String,
+            email: String,
+            password: String,
+            confirmPassword: String,
+        ): AuthResult = AuthResult.Error("stub")
+        override suspend fun login(email: String, password: String): AuthResult = AuthResult.InvalidCredentials
+        override suspend fun logout() {
+            logoutCalls++
+            currentUser.value = null
+            authState.value = AuthSessionState.Unauthenticated
+        }
+        override suspend fun updateProfile(userId: Long, name: String, avatarPath: String?): AuthResult {
+            val base = currentUser.value ?: return AuthResult.Error("stub")
+            val updated = base.copy(id = userId, name = name, avatarPath = avatarPath)
+            currentUser.value = updated
+            authState.value = AuthSessionState.Authenticated(updated)
+            return AuthResult.Success(updated)
+        }
     }
 
     private class FakeWakeWordController(

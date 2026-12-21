@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import uz.assistent.data.db.MIGRATION_1_2
 import uz.assistent.data.db.MIGRATION_2_3
+import uz.assistent.data.db.MIGRATION_3_4
 
 class DatabaseMigrationTest {
 
@@ -67,5 +68,26 @@ class DatabaseMigrationTest {
         assertTrue(createSql.contains("summary TEXT NOT NULL"))
         assertTrue(createSql.contains("status TEXT NOT NULL"))
         assertTrue(createSql.contains("timestamp INTEGER NOT NULL"))
+    }
+
+    @Test
+    fun migration3to4_createsUsersTableAndUniqueEmailIndex() {
+        assertEquals(3, MIGRATION_3_4.startVersion)
+        assertEquals(4, MIGRATION_3_4.endVersion)
+
+        val sqls = mutableListOf<String>()
+        MIGRATION_3_4.migrate(recordingSqliteDb(sqls))
+
+        assertEquals(2, sqls.size)
+        val createSql = sqls[0]
+        assertTrue(createSql.contains("CREATE TABLE IF NOT EXISTS users"))
+        assertTrue(createSql.contains("name TEXT NOT NULL"))
+        assertTrue(createSql.contains("email TEXT NOT NULL"))
+        assertTrue(createSql.contains("passwordHash TEXT NOT NULL"))
+        assertTrue(createSql.contains("salt TEXT NOT NULL"))
+        assertTrue(createSql.contains("avatarPath TEXT"))
+        assertTrue(createSql.contains("createdAt INTEGER NOT NULL"))
+        val indexSql = sqls[1]
+        assertTrue(indexSql.contains("CREATE UNIQUE INDEX IF NOT EXISTS index_users_email ON users (email)"))
     }
 }

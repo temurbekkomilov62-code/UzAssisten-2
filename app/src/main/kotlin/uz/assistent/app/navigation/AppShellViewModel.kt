@@ -16,6 +16,9 @@ import uz.assistent.domain.ai.ConfigRepository
 import uz.assistent.domain.ai.ConversationRepository
 import uz.assistent.domain.ai.ProviderInspector
 import uz.assistent.domain.ai.WakeWordController
+import uz.assistent.domain.auth.AuthRepository
+import uz.assistent.domain.auth.AuthSessionState
+import uz.assistent.domain.auth.UserAccount
 import uz.assistent.domain.model.Conversation
 import uz.assistent.domain.model.TokenUsageStats
 import uz.assistent.domain.repository.SettingsRepository
@@ -27,7 +30,41 @@ class AppShellViewModel @Inject constructor(
     private val config: ConfigRepository,
     inspector: ProviderInspector,
     private val wakeWordController: WakeWordController,
+    private val authRepository: AuthRepository,
 ) : ViewModel() {
+
+    val authState: StateFlow<AuthSessionState> = authRepository.authState
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AuthSessionState.Loading)
+
+    val currentUser: StateFlow<UserAccount?> = authRepository.currentUser
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun logout() {
+        viewModelScope.launch {
+            authRepository.logout()
+        }
+    }
+
+    fun updateProfile(
+        name: String,
+        avatarPath: String?,
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val user = currentUser.value
+                ?: authRepository.currentUser.first()
+                ?: run {
+                    onResult(false)
+                    return@launch
+                }
+            val res = authRepository.updateProfile(
+                userId = user.id,
+                name = name,
+                avatarPath = avatarPath,
+            )
+            onResult(res is uz.assistent.domain.auth.AuthResult.Success)
+        }
+    }
 
     val recentConversations: StateFlow<List<Conversation>> = conversations.conversations()
         .map { list -> list.take(12) }

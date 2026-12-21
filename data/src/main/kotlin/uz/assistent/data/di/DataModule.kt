@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Singleton
 import okhttp3.OkHttpClient
 import uz.assistent.data.ai.HttpProviderInspector
+import uz.assistent.data.auth.RoomAuthRepository
 import uz.assistent.data.chat.InMemoryDraftPromptRepository
 import uz.assistent.data.chat.PipelineFactoryImpl
 import uz.assistent.data.chat.RoomConversationRepository
@@ -20,9 +21,11 @@ import uz.assistent.data.db.AppDatabase
 import uz.assistent.data.db.ChatDao
 import uz.assistent.data.db.MIGRATION_1_2
 import uz.assistent.data.db.MIGRATION_2_3
+import uz.assistent.data.db.MIGRATION_3_4
 import uz.assistent.data.db.MemoryDao
 import uz.assistent.data.db.SpaceDao
 import uz.assistent.data.db.ToolLogDao
+import uz.assistent.data.db.UserDao
 import uz.assistent.data.memory.RoomMemoryRepository
 import uz.assistent.data.memory.RoomToolLogRepository
 import uz.assistent.data.settings.DataStoreSettingsRepository
@@ -51,11 +54,13 @@ import uz.assistent.domain.ai.SpaceRepository
 import uz.assistent.domain.ai.SpeechTranscriptionEngine
 import uz.assistent.domain.ai.ToolLogRepository
 import uz.assistent.domain.ai.VoiceSynthesisEngine
+import uz.assistent.domain.auth.AuthRepository
 import uz.assistent.domain.repository.SettingsRepository
 
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class DataModule {
+    @Binds abstract fun auth(impl: RoomAuthRepository): AuthRepository
     @Binds abstract fun settings(impl: DataStoreSettingsRepository): SettingsRepository
     @Binds abstract fun config(impl: SecureConfigRepository): ConfigRepository
     @Binds abstract fun providerInspector(impl: HttpProviderInspector): ProviderInspector
@@ -90,7 +95,7 @@ object ProvidesModule {
     @Singleton
     fun database(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, "uzassistent.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
 
     @Provides
@@ -104,4 +109,7 @@ object ProvidesModule {
 
     @Provides
     fun toolLogDao(db: AppDatabase): ToolLogDao = db.toolLogDao()
+
+    @Provides
+    fun userDao(db: AppDatabase): UserDao = db.userDao()
 }
