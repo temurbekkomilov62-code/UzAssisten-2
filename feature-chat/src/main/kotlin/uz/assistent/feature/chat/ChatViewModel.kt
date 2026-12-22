@@ -312,7 +312,7 @@ class ChatViewModel @Inject constructor(
                 }
             }.trim()
             val screenSummary = if (screenAgentController.isEnabled()) {
-                "FAOL — ilova ochilgandan so'ng screen_read, screen_tap, screen_type, screen_scroll, screen_navigate vositalari bilan ekran ichida harakat qilish mumkin."
+                "FAOL — ilova ochilgandan so'ng screen_read, screen_look, screen_tap, screen_type, screen_scroll, screen_navigate vositalari bilan ekran ichida harakat qilish mumkin."
             } else {
                 "YOQILMAGAN — tizim ilova harakatlari (run_app_action) ishlaydi; ekran ichini ko'rish va yozish uchun Maxsus imkoniyatlar ruxsati kerak."
             }

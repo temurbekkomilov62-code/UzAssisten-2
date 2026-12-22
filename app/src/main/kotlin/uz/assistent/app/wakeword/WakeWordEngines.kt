@@ -25,6 +25,7 @@ import uz.assistent.domain.ai.WakeWordEngine
 import uz.assistent.domain.ai.WakeWordEngineStatus
 import uz.assistent.domain.ai.WakeWordEngineType
 import uz.assistent.domain.model.WakeWordConfig
+import uz.assistent.domain.tools.VoskWakeWordMatcher
 
 private const val TAG = "WakeWordEngines"
 private const val PORCUPINE_SENSITIVITY = 0.6f
@@ -107,6 +108,7 @@ class PorcupineWakeWordEngine @Inject constructor(
 @Singleton
 class VoskGrammarWakeWordEngine @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val configRepository: ConfigRepository,
 ) : WakeWordEngine {
 
     override val type: WakeWordEngineType = WakeWordEngineType.VOSK
@@ -146,21 +148,21 @@ class VoskGrammarWakeWordEngine @Inject constructor(
             val loadedModel = Model(modelPath)
             model = loadedModel
             // Grammar array containing "jarvis" and "[unk]"
-            val grammarJson = """["jarvis", "[unk]"]"""
+            val grammarJson = VoskWakeWordMatcher.GRAMMAR_JSON
             val recognizer = Recognizer(loadedModel, 16000.0f, grammarJson)
             val service = SpeechService(recognizer, 16000.0f)
             service.startListening(
                 object : RecognitionListener {
                     override fun onPartialResult(hypothesis: String?) {
-                        checkForWakeWord(hypothesis, onDetected)
+                        checkForWakeWord(hypothesis, onDetected, isPartial = true)
                     }
 
                     override fun onResult(hypothesis: String?) {
-                        checkForWakeWord(hypothesis, onDetected)
+                        checkForWakeWord(hypothesis, onDetected, isPartial = false)
                     }
 
                     override fun onFinalResult(hypothesis: String?) {
-                        checkForWakeWord(hypothesis, onDetected)
+                        checkForWakeWord(hypothesis, onDetected, isPartial = false)
                     }
 
                     override fun onError(exception: java.lang.Exception?) {
@@ -186,20 +188,14 @@ class VoskGrammarWakeWordEngine @Inject constructor(
         }
     }
 
-    private fun checkForWakeWord(hypothesisJson: String?, onDetected: () -> Unit) {
+    private fun checkForWakeWord(hypothesisJson: String?, onDetected: () -> Unit, isPartial: Boolean) {
         if (hypothesisJson.isNullOrBlank()) return
-        val text = runCatching {
-            val elem = json.parseToJsonElement(hypothesisJson).jsonObject
-            elem["partial"]?.jsonPrimitive?.contentOrNull
-                ?: elem["text"]?.jsonPrimitive?.contentOrNull
-        }.getOrNull()?.lowercase() ?: return
-
-        if (text.contains("jarvis")) {
-            val now = System.currentTimeMillis()
-            if (now - lastTriggerMs > 1_500L) {
-                lastTriggerMs = now
-                mainHandler.post { onDetected() }
-            }
+        val sensitivity = configRepository.wakeWord.value.sensitivity
+        if (!VoskWakeWordMatcher.matchesWakeWord(hypothesisJson, sensitivity, isPartial)) return
+        val now = System.currentTimeMillis()
+        if (now - lastTriggerMs > VoskWakeWordMatcher.DEFAULT_DEBOUNCE_MS) {
+            lastTriggerMs = now
+            mainHandler.post { onDetected() }
         }
     }
 

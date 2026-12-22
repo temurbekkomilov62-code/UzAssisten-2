@@ -79,7 +79,7 @@ enum class PromptLang { UZ, RU, EN }
 /** System prompt shablonidagi o'zgaruvchilar (3.4-bo'lim). */
 data class PromptContext(
     val date: String,
-    val location: String = "Toshkent",
+    val location: String = "noma'lum",
     val language: PromptLang = PromptLang.UZ,
     val memory: String = "",
     val spaceInstructions: String = "",

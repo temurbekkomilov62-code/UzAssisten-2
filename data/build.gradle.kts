@@ -20,6 +20,8 @@ dependencies {
     ksp(libs.room.compiler)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
     implementation("com.alphacephei:vosk-android:${libs.versions.vosk.get()}")
     implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
 

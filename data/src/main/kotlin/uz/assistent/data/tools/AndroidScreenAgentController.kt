@@ -51,4 +51,7 @@ class AndroidScreenAgentController @Inject constructor(
     override fun pressBack(): Boolean = ScreenAgentBridge.current()?.pressBack() ?: false
 
     override fun pressHome(): Boolean = ScreenAgentBridge.current()?.pressHome() ?: false
+
+    override suspend fun captureScreenshot(): uz.assistent.domain.model.Attachment? =
+        ScreenAgentBridge.current()?.captureScreenshot()
 }

@@ -560,4 +560,8 @@
     <string name="agent_apps_desc">Perform actions in apps</string>
     <string name="agent_open_settings">Settings</string>
     <string name="agent_open">Open</string>
+    <string name="background_agent_channel_name">Background agent</string>
+    <string name="background_agent_channel_desc">Scheduled tasks and always-on assistant</string>
+    <string name="background_agent_result_channel_name">Background agent results</string>
+    <string name="background_agent_running">Background agent is running</string>
 </resources>

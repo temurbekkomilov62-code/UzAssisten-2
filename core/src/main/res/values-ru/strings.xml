@@ -560,4 +560,8 @@
     <string name="agent_apps_desc">Действия в приложениях</string>
     <string name="agent_open_settings">Настройки</string>
     <string name="agent_open">Открыть</string>
+    <string name="background_agent_channel_name">Фоновый агент</string>
+    <string name="background_agent_channel_desc">Запланированные задачи и постоянный помощник</string>
+    <string name="background_agent_result_channel_name">Результаты фонового агента</string>
+    <string name="background_agent_running">Фоновый агент работает</string>
 </resources>

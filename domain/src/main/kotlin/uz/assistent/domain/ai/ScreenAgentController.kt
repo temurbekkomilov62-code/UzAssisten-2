@@ -2,6 +2,7 @@ package uz.assistent.domain.ai
 
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.MutableStateFlow
+import uz.assistent.domain.model.Attachment
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -54,6 +55,7 @@ interface ScreenAgentDriver {
     fun scroll(forward: Boolean = true): Boolean
     fun pressBack(): Boolean
     fun pressHome(): Boolean
+    suspend fun captureScreenshot(): Attachment? = null
 }
 
 object ScreenAgentBridge {
@@ -97,4 +99,5 @@ interface ScreenAgentController {
     fun scroll(forward: Boolean = true): Boolean
     fun pressBack(): Boolean
     fun pressHome(): Boolean
+    suspend fun captureScreenshot(): Attachment? = null
 }

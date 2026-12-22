@@ -4,11 +4,16 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.location.LocationManager
+import androidx.core.content.ContextCompat
 import android.os.BatteryManager
 import android.os.Build
 import android.util.Base64
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
 import java.text.SimpleDateFormat
+import uz.assistent.data.routines.AgentRoutine
+import uz.assistent.data.routines.RoutineStore
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -64,6 +69,7 @@ class AgentToolRegistry @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val deviceControl: DeviceControlGateway,
     private val filesGateway: FilesGateway,
+    private val toolLogRepository: uz.assistent.domain.ai.ToolLogRepository,
 ) {
     val allTools: List<AgentTool> by lazy {
         listOf(
@@ -73,6 +79,10 @@ class AgentToolRegistry @Inject constructor(
             UserProfileTool(settingsRepository),
             GetTimeTool(),
             DeviceStatusTool(context),
+            GetLocationTool(context),
+            ShellTool(context),
+            ClipboardTool(context),
+            RecentActionsTool(toolLogRepository),
             SetAlarmTool(),
             SetTimerTool(),
             FlashlightTool(deviceControl),
@@ -93,6 +103,11 @@ class AgentToolRegistry @Inject constructor(
             ScreenTypeTool(screenAgent),
             ScreenScrollTool(screenAgent),
             ScreenNavigateTool(screenAgent),
+            ScreenScreenshotTool(context, screenAgent),
+            ScheduleRoutineTool(context),
+            ListRoutinesTool(context),
+            CancelRoutineTool(context),
+            CloudComputerTool(client, config),
             ShareToAppTool(),
             GitHubReposTool(client, config),
             GitHubReadFileTool(client, config),
@@ -576,6 +591,336 @@ private class ScreenNavigateTool(
     }
 }
 
+private class ScreenScreenshotTool(
+    private val context: Context,
+    private val screenAgent: ScreenAgentController,
+) : AgentTool {
+    override val name = "screen_look"
+    override val description = "Hozirgi ekranning haqiqiy rasmini (screenshot) olish va foydalanuvchiga ko'rsatish. Ekranda nima ko'rinayotganini aniq ko'rish uchun ishlatiladi (Accessibility ruxsati va Android 11+ kerak)."
+    override val parametersHint = "{}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult = withContext(Dispatchers.IO) {
+        if (!screenAgent.isEnabled()) {
+            return@withContext ToolResult(
+                output = "Ekran agenti ruxsati yoqilmagan. Maxsus imkoniyatlar ruxsatini yoqing.",
+                displayInput = "Ekran rasmi",
+                displayOutput = "Ruxsat yo'q",
+            )
+        }
+        val attachment = screenAgent.captureScreenshot()
+            ?: return@withContext ToolResult(
+                output = "Ekran rasmini olib bo'lmadi. Android 11+ va faol ekran kerak.",
+                displayInput = "Ekran rasmi",
+                displayOutput = "Olinmadi",
+            )
+        runCatching {
+            val bytes = Base64.decode(attachment.base64Data, Base64.DEFAULT)
+            val file = File(context.cacheDir, attachment.name.ifBlank { "screen_${System.currentTimeMillis()}.jpg" })
+            file.outputStream().use { it.write(bytes) }
+            val kb = (bytes.size / 1024).coerceAtLeast(1)
+            ToolResult(
+                output = "Ekran rasmi olindi: ${file.name} ($kb KB). Foydalanuvchi chatda rasmni ko'rib, galereyaga saqlashi mumkin.",
+                displayInput = "Ekran rasmi",
+                displayOutput = "$kb KB",
+                actionType = "GENERATED_IMAGE",
+                actionPayload = "${file.absolutePath}|Ekran rasmi",
+            )
+        }.getOrElse { err ->
+            ToolResult("Ekran rasmini saqlashda xato: ${err.message}", "Ekran rasmi", "Xato")
+        }
+    }
+}
+
+private class ScheduleRoutineTool(private val context: Context) : AgentTool {
+    override val name = "schedule_routine"
+    override val description = "Doimiy fon agentiga rejali vazifa qo'shish. Agent belgilangan vaqtda o'zi AI orqali bajaradi va natijani bildirishnoma qiladi. Masalan: har kuni 8:00 da ob-havoni aytish. Vaqt: 'time' (HH:mm), 'delay_minutes' yoki 'hour'+'minute'; takrorlanish: 'interval_minutes' (0 yoki berilmasa bir martalik)."
+    override val parametersHint = "{\"prompt\": \"Bugungi ob-havoni qisqa aytib ber\", \"title\": \"Ob-havo\", \"time\": \"08:00\", \"interval_minutes\": \"1440\"}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult {
+        val prompt = (args["prompt"] ?: args["task"] ?: args["text"] ?: args.values.firstOrNull().orEmpty()).trim()
+        if (prompt.isBlank()) return ToolResult("Rejali vazifa matni bo'sh.", "Fon vazifasi", "Xato")
+        val title = args["title"]?.trim()?.takeIf { it.isNotBlank() } ?: prompt.take(40)
+        val now = System.currentTimeMillis()
+        val lower = prompt.lowercase()
+        val inferredInterval = when {
+            lower.contains("har kuni") || lower.contains("daily") || lower.contains("every day") || lower.contains("каждый день") -> 1440
+            lower.contains("har soat") || lower.contains("hourly") || lower.contains("every hour") || lower.contains("каждый час") -> 60
+            lower.contains("har hafta") || lower.contains("weekly") || lower.contains("every week") || lower.contains("каждую неделю") -> 10080
+            else -> 0
+        }
+        val explicitInterval = args["interval_minutes"]?.toIntOrNull()?.takeIf { it > 0 }
+        val interval = explicitInterval ?: inferredInterval
+        val delayMin = (args["delay_minutes"] ?: args["minutes"])?.toLongOrNull()?.coerceAtLeast(1L)
+        val timeRaw = args["time"]?.trim().orEmpty()
+        val hourArg = args["hour"]?.toIntOrNull()
+        val minuteArg = (args["minute"]?.toIntOrNull() ?: 0).coerceIn(0, 59)
+        val triggerAt = when {
+            delayMin != null -> now + delayMin * 60_000L
+            timeRaw.contains(":") -> {
+                val parts = timeRaw.split(":")
+                val h = parts.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 23) ?: 8
+                val m = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59) ?: 0
+                nextOccurrenceMillis(h, m, now)
+            }
+            hourArg != null -> nextOccurrenceMillis(hourArg.coerceIn(0, 23), minuteArg, now)
+            else -> now + 10 * 60_000L
+        }
+        val routine = AgentRoutine(
+            id = java.util.UUID.randomUUID().toString(),
+            title = title,
+            prompt = prompt,
+            intervalMinutes = interval,
+            nextRunAt = triggerAt,
+        )
+        val store = RoutineStore(context)
+        store.save(routine)
+        RoutineStore.scheduleAlarm(context, routine)
+        val fmt = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date(triggerAt))
+        val repeatText = when {
+            interval <= 0 -> "bir martalik"
+            interval == 1440 -> "har kuni"
+            interval == 60 -> "har soat"
+            interval == 10080 -> "har hafta"
+            else -> "har $interval daqiqada"
+        }
+        return ToolResult(
+            output = "Fon vazifasi qo'shildi: \"$title\" — $fmt ($repeatText). Agent javobni bildirishnoma qilib yuboradi. Eslatma: aniq ishlashi uchun batareya optimizatsiyasidan chetlashtirish va bildirishnoma ruxsati kerak.",
+            displayInput = "$title • $fmt",
+            displayOutput = fmt,
+        )
+    }
+
+    private fun nextOccurrenceMillis(hour: Int, minute: Int, now: Long): Long {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = now
+            set(Calendar.HOUR_OF_DAY, hour)
+            set(Calendar.MINUTE, minute)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            if (timeInMillis <= now) add(Calendar.DAY_OF_YEAR, 1)
+        }
+        return cal.timeInMillis
+    }
+}
+
+private class ListRoutinesTool(private val context: Context) : AgentTool {
+    override val name = "list_routines"
+    override val description = "Doimiy fon agentidagi rejali vazifalar ro'yxatini ko'rish"
+    override val parametersHint = "{}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult {
+        val routines = RoutineStore(context).all()
+        if (routines.isEmpty()) {
+            return ToolResult("Hali rejali vazifalar yo'q. Masalan: 'har kuni 8:00 da ob-havoni aytib ber'.", "Fon vazifalari", "Bo'sh")
+        }
+        val fmt = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault())
+        val summary = routines.joinToString("\n") { r ->
+            val next = fmt.format(Date(r.nextRunAt))
+            val period = if (r.intervalMinutes > 0) "har ${r.intervalMinutes} daq" else "bir martalik"
+            buildString {
+                append("- ${r.title} [id=${r.id.take(8)}]: $next ($period)")
+                if (r.lastResult.isNotBlank()) append(" | oxirgi: ${r.lastResult.take(60)}")
+            }
+        }
+        return ToolResult(
+            output = "Fon vazifalari (${routines.size} ta):\n$summary",
+            displayInput = "Fon vazifalari",
+            displayOutput = "${routines.size} ta",
+        )
+    }
+}
+
+private class CancelRoutineTool(private val context: Context) : AgentTool {
+    override val name = "cancel_routine"
+    override val description = "Rejali fon vazifasini bekor qilish (sarlavha, matn yoki id bo'yicha; 'all' bilan hammasini)"
+    override val parametersHint = "{\"query\": \"ob-havo\", \"all\": \"false\"}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult {
+        val store = RoutineStore(context)
+        val all = args["all"]?.equals("true", ignoreCase = true) == true
+        if (all) {
+            val routines = store.all()
+            routines.forEach { RoutineStore.cancelAlarm(context, it.id) }
+            store.deleteAll()
+            return ToolResult("Barcha fon vazifalari bekor qilindi (${routines.size} ta).", "Fon vazifalari", "Bekor qilindi")
+        }
+        val query = (args["query"] ?: args["title"] ?: args["id"] ?: args["prompt"] ?: args.values.firstOrNull().orEmpty()).trim()
+        if (query.isBlank()) return ToolResult("Bekor qilish uchun vazifa nomi yoki id kerak.", "Fon vazifasi", "Xato")
+        val routines = store.all()
+        val target = routines.firstOrNull { it.id.equals(query, true) || it.id.startsWith(query, true) } ?: routines.firstOrNull {
+            it.title.lowercase().contains(query.lowercase()) || it.prompt.lowercase().contains(query.lowercase())
+        }
+        if (target == null) {
+            return ToolResult("'$query' bo'yicha fon vazifasi topilmadi.", query, "Topilmadi")
+        }
+        store.delete(target.id)
+        RoutineStore.cancelAlarm(context, target.id)
+        return ToolResult("Fon vazifasi bekor qilindi: ${target.title}", target.title, "Bekor qilindi")
+    }
+}
+
+private class CloudComputerTool(
+    private val client: OkHttpClient,
+    private val config: ConfigRepository,
+) : AgentTool {
+    override val name = "cloud_computer"
+    override val description = "Bulutli alohida kompyuterni (GitHub Codespaces) boshqarish: ro'yxat (list), yaratish (create), ishga tushirish (start), to'xtatish (stop), brauzerda ochish (open). Bulutda alohida Linux kompyuter (terminal, VS Code, brauzer) bo'ladi va telefondan boshqariladi."
+    override val parametersHint = "{\"action\": \"list|create|start|stop|open\", \"repo\": \"owner/repo\", \"name\": \"codespace_nomi\", \"ref\": \"main\"}"
+    private val json = Json { ignoreUnknownKeys = true }
+
+    override suspend fun execute(args: Map<String, String>): ToolResult = withContext(Dispatchers.IO) {
+        val token = config.github.value.token.trim()
+        if (token.isBlank()) {
+            return@withContext ToolResult(
+                output = "Bulut kompyuter uchun GitHub token kerak. Sozlamalar -> GitHub bo'limida 'codespace' huquqiga ega token kiriting.",
+                displayInput = "Bulut kompyuter",
+                displayOutput = "Token yo'q",
+            )
+        }
+        val action = (args["action"] ?: args["mode"] ?: "list").trim().lowercase()
+        val name = (args["name"] ?: args["codespace"] ?: "").trim()
+
+        when (action) {
+            "list", "royxat", "ro'yxat" -> {
+                val req = Request.Builder()
+                    .url("https://api.github.com/user/codespaces?per_page=20")
+                    .header("Accept", "application/vnd.github+json")
+                    .header("Authorization", "Bearer $token")
+                    .header("User-Agent", "UzAssistent")
+                    .build()
+                return@withContext runCatching {
+                    client.newCall(req).execute().use { resp ->
+                        val body = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful) return@withContext ToolResult(githubError(resp.code, body), "Bulut kompyuter", "HTTP ${resp.code}")
+                        val arr = json.parseToJsonElement(body).jsonObject["codespaces"]?.let { runCatching { it.jsonArray }.getOrNull() } ?: emptyList()
+                        if (arr.isEmpty()) {
+                            return@withContext ToolResult(
+                                "Bulut kompyuter yo'q. 'create' amali bilan repo nomini bering (masalan owner/repo) — yangi bulut kompyuter yaratiladi.",
+                                "Bulut kompyuter",
+                                "0 ta",
+                            )
+                        }
+                        val lines = arr.take(20).joinToString("\n") { el ->
+                            val o = el.jsonObject
+                            val repo = o["repository"]?.let { r -> runCatching { r.jsonObject["full_name"]?.jsonPrimitive?.contentOrNull }.getOrNull() }.orEmpty()
+                            "- ${o["name"]?.jsonPrimitive?.contentOrNull.orEmpty()} ($repo) [${o["state"]?.jsonPrimitive?.contentOrNull.orEmpty()}]"
+                        }
+                        ToolResult("Bulut kompyuterlar (${arr.size} ta):\n$lines", "Bulut kompyuter", "${arr.size} ta")
+                    }
+                }.getOrElse { e -> ToolResult("Bulut kompyuter xatosi: ${e.message}", "Bulut kompyuter", "Xato") }
+            }
+            "create", "yaratish", "yangi" -> {
+                val repo = (args["repo"] ?: args["repository"] ?: "").trim()
+                if (repo.isBlank()) {
+                    return@withContext ToolResult("Yaratish uchun 'repo' kerak, masalan owner/repo.", "Bulut kompyuter", "Repo yo'q")
+                }
+                val repoReq = Request.Builder()
+                    .url("https://api.github.com/repos/$repo")
+                    .header("Accept", "application/vnd.github+json")
+                    .header("Authorization", "Bearer $token")
+                    .header("User-Agent", "UzAssistent")
+                    .build()
+                val repoBody = runCatching {
+                    client.newCall(repoReq).execute().use { resp ->
+                        val body = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful) return@withContext ToolResult(githubError(resp.code, body), repo, "HTTP ${resp.code}")
+                        body
+                    }
+                }.getOrElse { e -> return@withContext ToolResult("Repo tekshirish xatosi: ${e.message}", repo, "Xato") }
+                val repoId = runCatching {
+                    json.parseToJsonElement(repoBody).jsonObject["id"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+                }.getOrNull() ?: return@withContext ToolResult("Repo id aniqlanmadi: $repo", repo, "Xato")
+                val payload = buildJsonObject {
+                    put("repository_id", repoId)
+                    args["ref"]?.takeIf { it.isNotBlank() }?.let { put("ref", it.trim()) }
+                    args["machine"]?.takeIf { it.isNotBlank() }?.let { put("machine", it.trim()) }
+                    args["location"]?.takeIf { it.isNotBlank() }?.let { put("location", it.trim()) }
+                    args["devcontainer_path"]?.takeIf { it.isNotBlank() }?.let { put("devcontainer_path", it.trim()) }
+                }.toString()
+                val req = Request.Builder()
+                    .url("https://api.github.com/user/codespaces")
+                    .header("Accept", "application/vnd.github+json")
+                    .header("Authorization", "Bearer $token")
+                    .header("User-Agent", "UzAssistent")
+                    .post(payload.toRequestBody("application/json".toMediaType()))
+                    .build()
+                return@withContext runCatching {
+                    client.newCall(req).execute().use { resp ->
+                        val body = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful) return@withContext ToolResult(githubError(resp.code, body), repo, "HTTP ${resp.code}")
+                        val o = json.parseToJsonElement(body).jsonObject
+                        val csName = o["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val state = o["state"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val url = o["web_url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        ToolResult(
+                            output = "Bulut kompyuter yaratildi: $csName [$state]. Ochish uchun 'open' amalini yoki havolani ishlating: $url",
+                            displayInput = repo,
+                            displayOutput = csName.ifBlank { state },
+                            actionType = if (url.isNotBlank()) "OPEN_URL" else "",
+                            actionPayload = url,
+                        )
+                    }
+                }.getOrElse { e -> ToolResult("Yaratish xatosi: ${e.message}", repo, "Xato") }
+            }
+            "start", "ishga", "yondirish", "stop", "toxtatish", "to'xtatish", "open", "ochish" -> {
+                if (name.isBlank()) {
+                    return@withContext ToolResult("Codespace nomi kerak ('name'). Avval 'list' amalini ishlating.", "Bulut kompyuter", "Nom yo'q")
+                }
+                val isStop = action == "stop" || action == "toxtatish" || action == "to'xtatish"
+                val isOpen = action == "open" || action == "ochish"
+                val path = when {
+                    isOpen -> "https://api.github.com/user/codespaces/$name"
+                    isStop -> "https://api.github.com/user/codespaces/$name/stop"
+                    else -> "https://api.github.com/user/codespaces/$name/start"
+                }
+                val builder = Request.Builder()
+                    .url(path)
+                    .header("Accept", "application/vnd.github+json")
+                    .header("Authorization", "Bearer $token")
+                    .header("User-Agent", "UzAssistent")
+                if (!isOpen) builder.post("{}".toRequestBody("application/json".toMediaType()))
+                return@withContext runCatching {
+                    client.newCall(builder.build()).execute().use { resp ->
+                        val body = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful) return@withContext ToolResult(githubError(resp.code, body), name, "HTTP ${resp.code}")
+                        val o = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
+                        val state = o?.get("state")?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val url = o?.get("web_url")?.jsonPrimitive?.contentOrNull.orEmpty()
+                        if (isOpen) {
+                            if (url.isBlank()) {
+                                ToolResult("Codespace topilmadi yoki havola yo'q: $name", name, "Xato")
+                            } else {
+                                ToolResult(
+                                    output = "Bulut kompyuter brauzerda ochilmoqda: $url",
+                                    displayInput = name,
+                                    displayOutput = url,
+                                    actionType = "OPEN_URL",
+                                    actionPayload = url,
+                                )
+                            }
+                        } else {
+                            val verb = if (isStop) "to'xtatildi" else "ishga tushirildi"
+                            ToolResult(
+                                output = "Bulut kompyuter $name $verb" + if (state.isNotBlank()) " [$state]" else "" + ". Holatni 'list' bilan tekshiring.",
+                                displayInput = name,
+                                displayOutput = state.ifBlank { verb },
+                            )
+                        }
+                    }
+                }.getOrElse { e -> ToolResult("Bulut kompyuter xatosi: ${e.message}", name, "Xato") }
+            }
+            else -> return@withContext ToolResult("Noma'lum amal: $action. list, create, start, stop yoki open ishlatilsin.", action, "Xato")
+        }
+    }
+
+    private fun githubError(code: Int, body: String): String = when (code) {
+        401, 403 -> "GitHub ruxsati yo'q yoki token 'codespace' huquqiga ega emas (HTTP $code). ${body.take(160)}"
+        404 -> "Bulut kompyuter yoki repo topilmadi (HTTP 404). ${body.take(160)}"
+        422 -> "So'rov noto'g'ri yoki Codespaces akkauntda yoqilmagan (HTTP 422). ${body.take(200)}"
+        else -> "GitHub HTTP $code: ${body.take(200)}"
+    }
+}
+
 private class OpenAppTool(
     private val context: Context,
     private val phoneAppsGateway: PhoneAppsGateway,
@@ -971,10 +1316,122 @@ private class HotspotTool(
         return when (val r = gateway.openHotspotSettings()) {
             is DeviceControlResult.Success -> ToolResult(output = r.message, displayInput = "Hotspot", displayOutput = "Sozlamalar ochildi")
             is DeviceControlResult.PermissionRequired -> ToolResult(output = r.message, displayInput = "Hotspot", displayOutput = "Ruxsat kerak")
-            is DeviceControlResult.Error -> ToolResult(output = r.message, displayInput = "Hotspot", displayOutput = "Xato")
+            is             DeviceControlResult.Error -> ToolResult(output = r.message, displayInput = "Hotspot", displayOutput = "Xato")
         }
     }
 }
+
+private class GetLocationTool(private val context: Context) : AgentTool {
+    override val name = "get_location"
+    override val description = "Qurilmaning joriy GPS joylashuvini (kenglik, uzunlik, aniqlik) olish"
+    override val parametersHint = "{}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult = withContext(Dispatchers.IO) {
+        val fineGranted = ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val coarseGranted = ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!fineGranted && !coarseGranted) {
+            return@withContext ToolResult(
+                output = "Joylashuv ruxsati berilmagan. Sozlamalar → Ruxsatlar bo'limidan joylashuv ruxsatini bering.",
+                displayInput = "Joylashuv",
+                displayOutput = "Ruxsat kerak",
+            )
+        }
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            ?: return@withContext ToolResult("Joylashuv xizmati mavjud emas.", "Joylashuv", "Xato")
+        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+            .filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
+        var best: android.location.Location? = null
+        for (p in providers) {
+            val loc = runCatching { lm.getLastKnownLocation(p) }.getOrNull()
+            if (loc != null && (best == null || loc.time > best.time)) best = loc
+        }
+        if (best == null) {
+            return@withContext ToolResult(
+                output = "Joylashuv aniqlanmadi. GPS/joylashuv xizmati yoqilganini va ruxsat berilganini tekshiring.",
+                displayInput = "Joylashuv",
+                displayOutput = "Aniqlanmadi",
+            )
+        }
+        val text = "Kenglik: ${best.latitude}, Uzunlik: ${best.longitude}, Aniqlik: ${best.accuracy.toInt()}m, Vaqt: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(best.time))}"
+        ToolResult(
+            output = text,
+            displayInput = "Joylashuv",
+            displayOutput = "${best.latitude}, ${best.longitude}",
+        )
+    }
+
+}
+
+private class ShellTool(private val context: Context) : AgentTool {
+    override val name = "run_shell"
+    override val description = "Shell buyrug'ini bajarish. Shizuku bo'lsa ADB/shell huquqi bilan, bo'lmasa oddiy Android buyruqlari bilan bajariladi."
+    override val parametersHint = "{\"command\": \"ls /sdcard\", \"timeout_seconds\": \"15\"}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult = withContext(Dispatchers.IO) {
+        val command = (args["command"] ?: args["cmd"] ?: args.values.firstOrNull().orEmpty()).trim()
+        if (command.isBlank()) return@withContext ToolResult("Buyruq bo'sh.", "Shell", "Xato")
+        val lower = command.lowercase()
+        val blocked = listOf("rm -rf /", "rm -rf /*", "mkfs", "reboot", "shutdown", "format ", ":(){", "dd if=", "> /dev/block")
+        if (blocked.any { lower.contains(it) }) {
+            return@withContext ToolResult("Xavfli buyruq bloklandi: $command", command.take(40), "Bloklandi")
+        }
+        val timeout = (args["timeout_seconds"]?.toIntOrNull() ?: 15).coerceIn(1, 60)
+        val shizukuAlive = ShizukuShell.isBinderAlive()
+        val shizukuGranted = shizukuAlive && ShizukuShell.isPermissionGranted()
+        if (shizukuAlive && !shizukuGranted) {
+            ShizukuShell.requestPermission()
+        }
+        val termuxInstalled = runCatching { context.packageManager.getPackageInfo("com.termux", 0) }.isSuccess
+        runCatching {
+            val proc = if (shizukuGranted) {
+                ShizukuShell.newProcess(command)
+                    ?: return@runCatching ToolResult("Shizuku orqali jarayon ochilmadi.", command.take(40), "Xato")
+            } else {
+                Runtime.getRuntime().exec(arrayOf("/system/bin/sh", "-c", command))
+            }
+            val stdout = StringBuilder()
+            val stderr = StringBuilder()
+            val outThread = Thread {
+                runCatching { proc.inputStream.bufferedReader().forEachLine { stdout.appendLine(it) } }
+            }.apply { isDaemon = true; start() }
+            val errThread = Thread {
+                runCatching { proc.errorStream.bufferedReader().forEachLine { stderr.appendLine(it) } }
+            }.apply { isDaemon = true; start() }
+            val finished = proc.waitFor(timeout.toLong(), java.util.concurrent.TimeUnit.SECONDS)
+            if (!finished) proc.destroyForcibly()
+            outThread.join(1_000)
+            errThread.join(1_000)
+            val outText = stdout.toString().trim().take(4000)
+            val errText = stderr.toString().trim().take(1000)
+            val exit = if (finished) proc.exitValue() else -1
+            val result = buildString {
+                if (outText.isNotBlank()) appendLine(outText)
+                if (errText.isNotBlank()) {
+                    if (outText.isNotBlank()) appendLine()
+                    appendLine("STDERR:")
+                    appendLine(errText)
+                }
+                appendLine()
+                append("Exit code: $exit" + if (!finished) " (vaqt tugadi)" else "")
+                appendLine()
+                when {
+                    shizukuGranted -> append("Eslatma: buyruq Shizuku orqali (ADB/shell huquqi bilan) bajarildi.")
+                    shizukuAlive -> append("Eslatma: Shizuku aniqlandi, lekin ruxsat berilmagan. Ruxsat so'rovi yuborildi — ilovadagi Shizuku ruxsatini tasdiqlang.")
+                    termuxInstalled -> append("Eslatma: Shizuku yo'q. Termux aniqlandi; bu yerda faqat Android tizim buyruqlari bajariladi.")
+                    else -> append("Eslatma: Shizuku o'rnatilmagan (yoki o'chirilgan). Oddiy Android tizim buyruqlari bajarildi. Kengroq huquq uchun Shizuku ilovasini o'rnatib, yoqing.")
+                }
+            }.trim()
+            ToolResult(
+                output = result.ifBlank { "(chiqish bo'sh)" },
+                displayInput = command.take(40),
+                displayOutput = "exit $exit",
+            )
+        }.getOrElse { e ->
+            ToolResult("Buyruq bajarilmadi: ${e.message}", command.take(40), "Xato")
+        }
+    }
+}
+
 
 private class SearchFilesTool(
     private val gateway: uz.assistent.domain.ai.FilesGateway,
@@ -1057,3 +1514,58 @@ private class ReadFileTool(
     }
 }
 
+
+private class ClipboardTool(private val context: Context) : AgentTool {
+    override val name = "clipboard"
+    override val description = "Clipboard (bufer) matnini o'qish yoki yangi matn yozish"
+    override val parametersHint = "{\"mode\": \"get|set\", \"text\": \"matn\"}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult = withContext(Dispatchers.IO) {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            ?: return@withContext ToolResult("Clipboard xizmati mavjud emas.", "Clipboard", "Xato")
+        val mode = (args["mode"] ?: if (args.containsKey("text")) "set" else "get").trim().lowercase()
+        if (mode == "set" || mode == "write" || mode == "put") {
+            val text = (args["text"] ?: args["value"] ?: args.values.firstOrNull().orEmpty()).trim()
+            if (text.isBlank()) return@withContext ToolResult("Yoziladigan matn bo'sh.", "Clipboard", "Xato")
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("UzAssistent", text))
+            return@withContext ToolResult(
+                output = "Clipboard'ga yozildi: ${text.take(80)}",
+                displayInput = text.take(40),
+                displayOutput = "Yozildi",
+            )
+        }
+        val clip = cm.primaryClip
+        val text = clip?.getItemAt(0)?.text?.toString().orEmpty()
+        if (text.isBlank()) {
+            ToolResult(output = "Clipboard bo'sh.", displayInput = "Clipboard", displayOutput = "Bo'sh")
+        } else {
+            ToolResult(
+                output = text.take(4000),
+                displayInput = "Clipboard",
+                displayOutput = "${text.length} belgi",
+            )
+        }
+    }
+}
+
+private class RecentActionsTool(private val toolLogRepository: uz.assistent.domain.ai.ToolLogRepository) : AgentTool {
+    override val name = "recent_actions"
+    override val description = "So'nggi bajarilgan asboblar va amallar tarixini ko'rish (o'rganish/o'z-o'zini yaxshilash uchun)"
+    override val parametersHint = "{\"limit\": \"10\"}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult = withContext(Dispatchers.IO) {
+        val limit = (args["limit"]?.toIntOrNull() ?: 10).coerceIn(1, 50)
+        val logs = runCatching { toolLogRepository.logs().first() }.getOrDefault(emptyList()).takeLast(limit)
+        if (logs.isEmpty()) {
+            return@withContext ToolResult("Hali amallar tarixi yo'q.", "Tarix", "Bo'sh")
+        }
+        val summary = logs.joinToString("\n") { log ->
+            "${java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(log.timestamp))} • ${log.toolName} [${log.status}]: ${log.summary.take(60)}"
+        }
+        ToolResult(
+            output = summary,
+            displayInput = "So'nggi amallar",
+            displayOutput = "${logs.size} ta",
+        )
+    }
+}

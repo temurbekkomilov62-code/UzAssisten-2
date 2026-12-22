@@ -560,4 +560,8 @@
     <string name="agent_apps_desc">Ilovalarda amallar bajarish</string>
     <string name="agent_open_settings">Sozlamalar</string>
     <string name="agent_open">Ochish</string>
+    <string name="background_agent_channel_name">Fon agenti</string>
+    <string name="background_agent_channel_desc">Rejali vazifalar va doimiy yordamchi</string>
+    <string name="background_agent_result_channel_name">Fon agenti natijalari</string>
+    <string name="background_agent_running">Fon agenti ishlayapti</string>
 </resources>

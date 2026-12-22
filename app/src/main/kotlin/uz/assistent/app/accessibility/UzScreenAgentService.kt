@@ -1,12 +1,24 @@
 package uz.assistent.app.accessibility
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
+import android.util.Base64
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import java.io.ByteArrayOutputStream
+import java.util.UUID
+import java.util.concurrent.Executors
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+import uz.assistent.domain.model.Attachment
+import uz.assistent.domain.model.AttachmentKind
 import uz.assistent.domain.ai.ScreenAgentBridge
 import uz.assistent.domain.ai.ScreenAgentDriver
 import uz.assistent.domain.ai.ScreenNodeInfo
@@ -20,6 +32,7 @@ import uz.assistent.domain.tools.ScreenOverlayRuntimeGuard
 class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
 
     private var overlayController: OverlayHighlightController? = null
+    private val screenshotExecutor by lazy { Executors.newSingleThreadExecutor() }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -54,6 +67,7 @@ class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
     override fun onDestroy() {
         overlayController?.release()
         overlayController = null
+        runCatching { screenshotExecutor.shutdown() }
         ScreenAgentBridge.detach(this)
         super.onDestroy()
     }
@@ -172,18 +186,87 @@ class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
 
     override fun scroll(forward: Boolean): Boolean {
         val root = rootInActiveWindow ?: return false
-        val scrollable = findScrollableNode(root) ?: return false
         val action = if (forward) {
             AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
         } else {
             AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
         }
-        return scrollable.performAction(action)
+        val scrollable = findScrollableNode(root)
+        if (scrollable?.performAction(action) == true) return true
+        // Ba'zi ilovalar ACTION_SCROLL'ni qo'llamaydi: barmoq harakati (gesture) bilan aylantiramiz.
+        val dm = resources.displayMetrics
+        val cx = dm.widthPixels / 2f
+        val startY = if (forward) dm.heightPixels * 0.74f else dm.heightPixels * 0.30f
+        val endY = if (forward) dm.heightPixels * 0.30f else dm.heightPixels * 0.74f
+        val path = Path().apply {
+            moveTo(cx, startY)
+            lineTo(cx, endY)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 280L))
+            .build()
+        return dispatchGesture(gesture, null, null)
     }
 
     override fun pressBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
 
     override fun pressHome(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
+
+    override suspend fun captureScreenshot(): Attachment? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val root = rootInActiveWindow ?: return null
+        val activePkg = root.packageName?.toString().orEmpty()
+        if (BlockedAppsPolicy.isBlockedPackage(activePkg, BlockedAppsRuntimeGuard.blockedPackages)) return null
+        return suspendCancellableCoroutine { cont ->
+            runCatching {
+                takeScreenshot(
+                    Display.DEFAULT_DISPLAY,
+                    screenshotExecutor,
+                    object : TakeScreenshotCallback {
+                        override fun onSuccess(screenshot: ScreenshotResult) {
+                            val att = runCatching {
+                                val hw = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)
+                                val sw = hw?.copy(Bitmap.Config.ARGB_8888, false)
+                                hw?.recycle()
+                                screenshot.hardwareBuffer.close()
+                                if (sw == null) return@runCatching null
+                                val maxDim = 1080
+                                val scaled = if (sw.width <= maxDim && sw.height <= maxDim) {
+                                    sw
+                                } else {
+                                    val ratio = maxDim.toFloat() / maxOf(sw.width, sw.height).toFloat()
+                                    val s = Bitmap.createScaledBitmap(
+                                        sw,
+                                        (sw.width * ratio).toInt().coerceAtLeast(1),
+                                        (sw.height * ratio).toInt().coerceAtLeast(1),
+                                        true,
+                                    )
+                                    if (s !== sw) sw.recycle()
+                                    s
+                                }
+                                val out = ByteArrayOutputStream()
+                                scaled.compress(Bitmap.CompressFormat.JPEG, 75, out)
+                                scaled.recycle()
+                                val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                                Attachment(
+                                    id = UUID.randomUUID().toString(),
+                                    name = "screen_${System.currentTimeMillis()}.jpg",
+                                    mimeType = "image/jpeg",
+                                    kind = AttachmentKind.IMAGE,
+                                    base64Data = b64,
+                                )
+                            }.getOrNull()
+                            if (cont.isActive) cont.resume(att)
+                        }
+
+                        override fun onFailure(errorCode: Int) {
+                            if (cont.isActive) cont.resume(null)
+                        }
+                    },
+                )
+            }.onFailure { if (cont.isActive) cont.resume(null) }
+        }
+    }
 
     private fun collectDisplayNodes(
         node: AccessibilityNodeInfo,
