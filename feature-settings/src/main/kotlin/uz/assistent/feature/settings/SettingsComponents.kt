@@ -764,7 +764,7 @@ internal fun VoiceAndSttSettingsCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            if (selectedTts != TtsProviderType.SYSTEM) {
+            if (selectedTts == TtsProviderType.ELEVENLABS || selectedTts == TtsProviderType.OPENAI_COMPAT) {
                 OutlinedTextField(
                     value = ttsUrl,
                     onValueChange = { ttsUrl = it },
@@ -864,7 +864,7 @@ internal fun VoiceAndSttSettingsCard(
                     color = if (hasVoskSttModel) JarvisColors.Success else MaterialTheme.colorScheme.error,
                 )
             }
-            if (selectedStt != SttMode.SYSTEM && selectedStt != SttMode.VOSK) {
+            if (selectedStt == SttMode.CLOUD_WHISPER) {
                 OutlinedTextField(
                     value = sttUrl,
                     onValueChange = { sttUrl = it },

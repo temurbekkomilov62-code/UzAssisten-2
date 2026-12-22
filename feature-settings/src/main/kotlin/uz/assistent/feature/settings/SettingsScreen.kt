@@ -34,7 +34,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.CameraAlt
@@ -129,7 +128,6 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     onOpenConnectedApps: () -> Unit = {},
     currentUser: UserAccount? = null,
-    onSignOut: (() -> Unit)? = null,
     onUpdateProfile: ((name: String, avatarPath: String?) -> Unit)? = null,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
@@ -174,7 +172,6 @@ fun SettingsScreen(
     var showModelPickerDialog by remember { mutableStateOf(false) }
     var newMemory by remember { mutableStateOf("") }
     var savedToast by remember { mutableStateOf(false) }
-    var showSignOutDialog by remember { mutableStateOf(false) }
     var showEditNameDialog by remember { mutableStateOf(false) }
     var editedName by remember(currentUser?.name) { mutableStateOf(currentUser?.name.orEmpty()) }
     var editedNameError by remember { mutableStateOf<String?>(null) }
@@ -656,22 +653,8 @@ fun SettingsScreen(
             // Ulanish va ruxsatlar holati
             SectionCard(
                 title = stringResource(CoreR.string.permissions_status_title),
-                statusColor = if (isScreenAgentEnabled) JarvisColors.Success else JarvisColors.Warning,
-                statusLabel = stringResource(if (isScreenAgentEnabled) CoreR.string.status_active else CoreR.string.status_inactive),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatusActionRow(
-                        label = stringResource(CoreR.string.settings_ai),
-                        status = if (ai.isUsable) providerLabel.ifBlank { stringResource(CoreR.string.status_connected) } else stringResource(CoreR.string.status_not_connected),
-                        isActive = ai.isUsable,
-                        onClick = {},
-                    )
-                    StatusActionRow(
-                        label = stringResource(CoreR.string.nav_connected_apps),
-                        status = stringResource(CoreR.string.connected_apps_count_badge, s.connectedApps.size),
-                        isActive = s.connectedApps.isNotEmpty(),
-                        onClick = onOpenConnectedApps,
-                    )
                     StatusActionRow(
                         label = stringResource(CoreR.string.screen_agent_title),
                         status = stringResource(if (isScreenAgentEnabled) CoreR.string.screen_agent_active else CoreR.string.screen_agent_inactive),
@@ -710,8 +693,6 @@ fun SettingsScreen(
             // 3. CONNECTED PHONE APPS SECTION
             SectionCard(
                 title = stringResource(CoreR.string.nav_connected_apps),
-                statusColor = if (isScreenAgentEnabled) JarvisColors.Success else JarvisColors.Warning,
-                statusLabel = stringResource(if (isScreenAgentEnabled) CoreR.string.status_active else CoreR.string.status_inactive),
             ) {
                 Row(
                     Modifier
@@ -773,8 +754,6 @@ fun SettingsScreen(
             // 4. LANGUAGE & SYSTEM TOGGLES (No Theme / Dark Mode clutter)
             SectionCard(
                 title = stringResource(CoreR.string.settings_general_title),
-                statusColor = JarvisColors.Success,
-                statusLabel = stringResource(CoreR.string.wake_word_status_ready_short),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
@@ -852,34 +831,6 @@ fun SettingsScreen(
                 }
             }
 
-            if (onSignOut != null) {
-                Spacer(Modifier.height(22.dp))
-                OutlinedButton(
-                    onClick = { showSignOutDialog = true },
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, UzAccents.DangerBorder),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = UzAccents.DangerSurface,
-                        contentColor = UzAccents.DangerText,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 50.dp)
-                        .testTag("settings_sign_out_button"),
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.Logout,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(CoreR.string.auth_sign_out),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
 
             Spacer(Modifier.height(36.dp))
         }
@@ -941,39 +892,6 @@ fun SettingsScreen(
         )
     }
 
-    if (showSignOutDialog && onSignOut != null) {
-        AlertDialog(
-            containerColor = MaterialTheme.colorScheme.surface,
-            onDismissRequest = { showSignOutDialog = false },
-            title = { Text(stringResource(CoreR.string.auth_sign_out_title)) },
-            text = { Text(stringResource(CoreR.string.auth_sign_out_message)) },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showSignOutDialog = false
-                        onSignOut()
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("settings_sign_out_confirm_button"),
-                ) {
-                    Text(stringResource(CoreR.string.auth_sign_out))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showSignOutDialog = false },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text(stringResource(CoreR.string.cancel))
-                }
-            },
-        )
-    }
 
     if (showAddModelDialog) {
         AddModelProfileDialog(
