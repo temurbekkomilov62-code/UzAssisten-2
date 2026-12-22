@@ -166,33 +166,17 @@ fun UzAssistentApp(
     onSharedConsumed: () -> Unit = {},
     shellViewModel: AppShellViewModel = hiltViewModel(),
 ) {
-    val authState by shellViewModel.authState.collectAsStateWithLifecycle()
+    val currentUser by shellViewModel.currentUser.collectAsStateWithLifecycle()
     val recentChats by shellViewModel.recentConversations.collectAsStateWithLifecycle()
     val tokenUsage by shellViewModel.tokenUsage.collectAsStateWithLifecycle()
     val providerLabel by shellViewModel.activeProviderLabel.collectAsStateWithLifecycle()
+    val activeUser = currentUser ?: UserAccount(
+        id = 0L,
+        name = "Komilov Temurbek",
+        email = "",
+    )
     var autoStartVoiceFromWakeWord by remember { mutableStateOf(false) }
-    var showDrawerLogoutDialog by remember { mutableStateOf(false) }
 
-    when (val gate = authState) {
-        AuthSessionState.Loading -> {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background),
-                contentAlignment = Alignment.Center,
-            ) {
-                UzStarLogo(size = 84.dp)
-            }
-            return
-        }
-        AuthSessionState.Unauthenticated -> {
-            AuthGateScreen()
-            return
-        }
-        is AuthSessionState.Authenticated -> {
-            val activeUser = gate.user
-
-            key(activeUser.id) {
                 val navController = rememberNavController()
                 val backStackEntry by navController.currentBackStackEntryAsState()
                 val currentRoute = backStackEntry?.destination?.route
@@ -266,10 +250,6 @@ fun UzAssistentApp(
                 onOpenSettings = {
                     scope.launch { drawerState.close() }
                     navController.navigate(Routes.SETTINGS)
-                },
-                onSignOutClick = {
-                    scope.launch { drawerState.close() }
-                    showDrawerLogoutDialog = true
                 },
             )
         },
@@ -358,10 +338,6 @@ fun UzAssistentApp(
                         onBack = { navController.popBackStack() },
                         onOpenConnectedApps = { navController.navigate(Routes.APPS) },
                         currentUser = activeUser,
-                        onSignOut = {
-                            navController.popBackStack(TopDestination.HOME.route, inclusive = false)
-                            shellViewModel.logout()
-                        },
                         onUpdateProfile = { newName, newAvatarPath ->
                             shellViewModel.updateProfile(newName, newAvatarPath)
                         },
@@ -388,43 +364,6 @@ fun UzAssistentApp(
             }
         }
     }
-
-            if (showDrawerLogoutDialog) {
-                AlertDialog(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    onDismissRequest = { showDrawerLogoutDialog = false },
-                    title = { Text(stringResource(CoreR.string.auth_sign_out_title)) },
-                    text = { Text(stringResource(CoreR.string.auth_sign_out_message)) },
-                    confirmButton = {
-                        Button(
-                            onClick = {
-                                showDrawerLogoutDialog = false
-                                shellViewModel.logout()
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.error,
-                                contentColor = MaterialTheme.colorScheme.onError,
-                            ),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("drawer_logout_confirm_button"),
-                        ) {
-                            Text(stringResource(CoreR.string.auth_sign_out))
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(
-                            onClick = { showDrawerLogoutDialog = false },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Text(stringResource(CoreR.string.cancel))
-                        }
-                    },
-                )
-            }
-            }
-        }
-    }
 }
 
 @Composable
@@ -441,7 +380,6 @@ private fun AppDrawerSheet(
     onOpenAgents: () -> Unit,
     onOpenChat: (Long) -> Unit,
     onOpenSettings: () -> Unit,
-    onSignOutClick: () -> Unit,
 ) {
     ModalDrawerSheet(
         drawerContainerColor = MaterialTheme.colorScheme.background,
@@ -732,17 +670,6 @@ private fun AppDrawerSheet(
                             Icons.Default.Settings,
                             contentDescription = stringResource(CoreR.string.settings),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    IconButton(
-                        onClick = onSignOutClick,
-                        modifier = Modifier.testTag("drawer_logout_button"),
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.Logout,
-                            contentDescription = stringResource(CoreR.string.auth_sign_out),
-                            tint = UzAccents.DangerText,
                             modifier = Modifier.size(20.dp),
                         )
                     }

@@ -132,7 +132,7 @@
     <string name="model_fallback_badge">Резерв</string>
     <string name="model_switch_title">Сменить модель</string>
     <string name="settings_stt">Распознавание речи (Whisper STT)</string>
-    <string name="stt_mode_auto">Авто (Groq/OpenAI)</string>
+    <string name="stt_mode_auto">Google (по умолчанию)</string>
     <string name="stt_mode_cloud">Облачный / Локальный Whisper</string>
     <string name="stt_mode_system">Системный STT</string>
     <string name="field_stt_url">STT Base URL (необязательно)</string>
@@ -217,7 +217,7 @@
     <string name="cap_badge_voice">Голос</string>
     <string name="cap_badge_file">Файл</string>
     <string name="voice_preset_auto">Авто (из AI ключа)</string>
-    <string name="voice_auto_hint">В авто-режиме нейро-голос берётся из AI ключа (если поддерживается), иначе работает системный TTS.</string>
+    <string name="voice_auto_hint">По умолчанию работает Google TTS. Если выбрать нейро-голос, используется он. Аудио не сохраняется.</string>
     <string name="stt_auto_hint">В авто-режиме Whisper подключается автоматически из Groq/OpenAI ключа, иначе работает системный STT.</string>
     <string name="img_auto_hint">При ключе OpenRouter, OpenAI или Together генерация изображений работает автоматически — доп. настройка не нужна.</string>
     <string name="prompt_quick_code">Напиши код на Kotlin или Python: </string>
@@ -269,14 +269,14 @@
     <string name="tpl_study_title">План на 7 дней</string>
     <string name="tpl_study_desc">Практический план быстрого освоения нового навыка или предмета</string>
     <string name="tpl_study_prompt">Составь практический 7-дневный план изучения Python и анализа данных с нуля.</string>
-    <string name="api_section_title">API (Полное авто)</string>
+    <string name="api_section_title">API (Вручную)</string>
     <string name="api_key_placeholder">Введите API-ключ (sk-…, sk-apx-…, AIza…, gsk_…, sk-or-…)</string>
     <string name="api_provider_detected">Определён провайдер: %1$s</string>
     <string name="api_provider_detecting">Определение провайдера и модулей…</string>
     <string name="api_provider_connected">%1$s • %2$d мод.</string>
     <string name="api_model_active">Активная модель</string>
     <string name="api_model_change">Сменить</string>
-    <string name="api_auto_summary_hint">После ввода ключа провайдер, модель чата, анализ фото, файлы и голос подключатся автоматически.</string>
+    <string name="api_auto_summary_hint">Введите адрес API, модель и ключ вручную. Все модули работают из этих настроек.</string>
     <string name="api_advanced_url">Расширенные (Локальный / Свой URL)</string>
     <string name="api_fallback_models_toggle">Резервные модели (%1$d)</string>
     <string name="api_unknown_key_hint">Формат ключа не распознан — укажите свой URL ниже.</string>
@@ -493,7 +493,7 @@
     <string name="stt_key_masked_summary">Сохранённый ключ STT: %1$s</string>
     <string name="toggle_screen_indicator">Индикатор экрана</string>
     <string name="tts_key_masked_summary">Сохранённый ключ TTS: %1$s</string>
-    <string name="tts_mode_auto">Авто</string>
+    <string name="tts_mode_auto">Google (по умолчанию)</string>
     <string name="tts_mode_elevenlabs">ElevenLabs</string>
     <string name="tts_mode_openai_compat">TTS, совместимый с OpenAI</string>
     <string name="tts_mode_system">Google TTS</string>

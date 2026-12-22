@@ -95,7 +95,6 @@ import java.text.NumberFormat
 import java.util.Locale
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uz.assistent.core.R as CoreR
@@ -137,7 +136,6 @@ fun SettingsScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val s by viewModel.settings.collectAsStateWithLifecycle()
-    val account by viewModel.accountProfile.collectAsStateWithLifecycle()
     val isScreenAgentEnabled by viewModel.isScreenAgentEnabled.collectAsStateWithLifecycle()
     val ai by viewModel.ai.collectAsStateWithLifecycle()
     val voiceConfig by viewModel.voice.collectAsStateWithLifecycle()
@@ -166,17 +164,11 @@ fun SettingsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    var profileName by remember(account.displayName) { mutableStateOf(account.displayName) }
-    var profileEmail by remember(account.email) { mutableStateOf(account.email) }
-    var profilePhone by remember(account.phone) { mutableStateOf(account.phone) }
-    var profileBio by remember(account.roleOrBio) { mutableStateOf(account.roleOrBio) }
-
     // Write-only input: saved key is never loaded back into UI TextField state
     var apiKey by remember { mutableStateOf("") }
     var baseUrl by remember(ai.baseUrl) { mutableStateOf(ai.baseUrl) }
     var model by remember(ai.model) { mutableStateOf(ai.model) }
     var showDeleteKeyDialog by remember { mutableStateOf(false) }
-    var showAdvanced by rememberSaveable { mutableStateOf(false) }
     var showFallbacks by rememberSaveable { mutableStateOf(false) }
     var showAddModelDialog by remember { mutableStateOf(false) }
     var showModelPickerDialog by remember { mutableStateOf(false) }
@@ -220,32 +212,9 @@ fun SettingsScreen(
     }
 
     val effectiveApiKey = apiKey.trim().ifBlank { ai.apiKey.trim() }
-    val detectedByKey = remember(apiKey) { viewModel.detectProviderForKey(apiKey) }
-    val providerLabel = remember(capabilities.providerName, detectedByKey, baseUrl) {
-        capabilities.providerName.ifBlank {
-            detectedByKey?.name ?: viewModel.providerDisplayName(baseUrl)
-        }
+    val providerLabel = remember(capabilities.providerName, baseUrl) {
+        capabilities.providerName.ifBlank { viewModel.providerDisplayName(baseUrl) }
     }
-
-    // Automatically recognize provider & connect when user enters/pastes a new known key
-    LaunchedEffect(apiKey) {
-        val clean = apiKey.trim()
-        if (clean.length >= 16 && clean != ai.apiKey.trim()) {
-            val detected = viewModel.detectProviderForKey(clean)
-            if (detected != null) {
-                delay(450)
-                baseUrl = detected.baseUrl
-                if (model.isBlank() || ai.baseUrl != detected.baseUrl) {
-                    model = detected.defaultModel
-                }
-                viewModel.autoConnectKey(clean, detected.baseUrl, model)
-                apiKey = ""
-                savedToast = true
-            }
-        }
-    }
-
-    val unknownFormat = apiKey.trim().length >= 12 && detectedByKey == null && baseUrl.isBlank()
 
     Box(
         modifier
@@ -285,14 +254,9 @@ fun SettingsScreen(
                 }
                 Button(
                     onClick = {
-                        if (effectiveApiKey.isBlank() && !VoiceConfig.isLocalUrl(baseUrl)) {
-                            viewModel.detectCapabilities(baseUrl, model, "")
-                            savedToast = false
-                        } else {
-                            viewModel.autoConnectKey(effectiveApiKey, baseUrl, model)
-                            apiKey = ""
-                            savedToast = true
-                        }
+                        viewModel.saveAi(baseUrl, model, effectiveApiKey)
+                        apiKey = ""
+                        savedToast = true
                     },
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
@@ -377,13 +341,6 @@ fun SettingsScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = currentUser.email,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
                                 text = stringResource(
                                     if (onUpdateProfile != null) CoreR.string.profile_change_avatar else CoreR.string.auth_local_badge,
                                 ),
@@ -414,7 +371,7 @@ fun SettingsScreen(
 
             SettingsGroupHeader(stringResource(CoreR.string.settings_group_ai))
 
-            // 1. SINGLE AUTO-DETECTING API SECTION
+            // Qo'lda sozlanadigan yagona API bo'limi
             SectionCard(
                 title = stringResource(CoreR.string.api_section_title),
                 statusColor = when {
@@ -435,6 +392,26 @@ fun SettingsScreen(
                         stringResource(CoreR.string.api_auto_summary_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    OutlinedTextField(
+                        value = baseUrl,
+                        onValueChange = { baseUrl = it; savedToast = false },
+                        modifier = Modifier.fillMaxWidth().testTag("settings_base_url"),
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        label = { Text(stringResource(CoreR.string.field_base_url)) },
+                        placeholder = { Text("https://api.openai.com/v1") },
+                    )
+
+                    OutlinedTextField(
+                        value = model,
+                        onValueChange = { model = it; savedToast = false },
+                        modifier = Modifier.fillMaxWidth().testTag("settings_model"),
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        label = { Text(stringResource(CoreR.string.field_model)) },
+                        placeholder = { Text("gpt-4o-mini") },
                     )
 
                     OutlinedTextField(
@@ -499,60 +476,8 @@ fun SettingsScreen(
                         )
                     }
 
-                    if (detectedByKey != null) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f),
-                        ) {
-                            Row(
-                                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Box(
-                                    Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.tertiary),
-                                )
-                                Text(
-                                    stringResource(CoreR.string.api_provider_detected, detectedByKey.name),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.tertiary,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                        }
-                    } else if (unknownFormat) {
-                        Text(
-                            stringResource(CoreR.string.api_unknown_key_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-
-                    val isGeminiSelected = baseUrl.contains("generativelanguage.googleapis.com", ignoreCase = true) ||
-                        detectedByKey?.name == "Google Gemini"
-
-                    if (isGeminiSelected) {
-                        OutlinedTextField(
-                            value = model,
-                            onValueChange = {
-                                model = it
-                                savedToast = false
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_gemini_model"),
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            label = { Text(stringResource(CoreR.string.field_model)) },
-                            placeholder = { Text("gemini-2.5-flash") },
-                        )
-                    }
-
-                    val canDetect = (detectedByKey != null && effectiveApiKey.isNotBlank()) ||
-                        (baseUrl.isNotBlank() && (effectiveApiKey.isNotBlank() || VoiceConfig.isLocalUrl(baseUrl)))
+                    val canDetect = baseUrl.isNotBlank() &&
+                        (effectiveApiKey.isNotBlank() || VoiceConfig.isLocalUrl(baseUrl))
 
                     ProviderCapabilitiesCard(
                         capabilities = capabilities,
@@ -563,196 +488,56 @@ fun SettingsScreen(
                         isUsingFallback = isUsingFallback,
                         isConfigured = canDetect,
                         onDetect = {
-                            if (canDetect) {
-                                viewModel.autoConnectKey(effectiveApiKey, baseUrl, model)
-                                apiKey = ""
-                            } else {
-                                viewModel.detectCapabilities(baseUrl, model, effectiveApiKey)
-                            }
+                            viewModel.saveAi(baseUrl, model, effectiveApiKey)
+                            apiKey = ""
+                            viewModel.detectCapabilities(baseUrl, model, effectiveApiKey)
                         },
                         onOpenPicker = { showModelPickerDialog = true },
                     )
 
-                    // Collapsible Advanced (Custom / Local URL + Fallback Models)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable { showAdvanced = !showAdvanced }
-                            .padding(vertical = 6.dp, horizontal = 4.dp)
-                            .testTag("settings_advanced_toggle"),
+                            .clickable { showFallbacks = !showFallbacks }
+                            .padding(vertical = 4.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            stringResource(CoreR.string.api_advanced_url),
+                            stringResource(CoreR.string.api_fallback_models_toggle, modelProfiles.size),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Icon(
-                            if (showAdvanced || unknownFormat) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            if (showFallbacks) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
 
-                    AnimatedVisibility(visible = showAdvanced || unknownFormat) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                QuickPresets.forEach { p ->
-                                    val selected = baseUrl.trim().trimEnd('/').equals(p.baseUrl.trimEnd('/'), ignoreCase = true)
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.primaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceContainerLow
-                                        },
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                        ),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .clickable {
-                                                baseUrl = p.baseUrl
-                                                model = p.recommendedModel
-                                                savedToast = false
-                                            }
-                                            .testTag("preset_${p.name.lowercase().replace(' ', '_')}"),
-                                    ) {
-                                        Column(
-                                            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            val isLiveVerifiedPreset = capabilities.tested &&
-                                                capabilities.reachable &&
-                                                capabilities.baseUrl.trimEnd('/').equals(p.baseUrl.trimEnd('/'), ignoreCase = true)
-                                            val isVerifiedPreset = p.verified || isLiveVerifiedPreset
-                                            Row(
-                                                Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Text(
-                                                    p.name,
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                                Text(
-                                                    stringResource(
-                                                        if (isVerifiedPreset) CoreR.string.api_badge_verified else CoreR.string.api_badge_unverified,
-                                                    ),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (isVerifiedPreset) JarvisColors.Success else JarvisColors.Warning,
-                                                )
-                                            }
-                                            Text(
-                                                p.baseUrl,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Row(
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Text(
-                                                    p.recommendedModel,
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f, fill = false),
-                                                )
-                                                Text(
-                                                    stringResource(
-                                                        if (p.toolCallingSupported) CoreR.string.api_badge_tool_calling else CoreR.string.api_badge_no_tools,
-                                                    ),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (p.toolCallingSupported) JarvisColors.Success else JarvisColors.Warning,
-                                                )
-                                                Text(
-                                                    stringResource(
-                                                        if (p.realtimeSupported) CoreR.string.api_badge_realtime else CoreR.string.api_badge_http_mode,
-                                                    ),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (p.realtimeSupported) JarvisColors.Accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            OutlinedTextField(
-                                value = baseUrl,
-                                onValueChange = { baseUrl = it; savedToast = false },
-                                modifier = Modifier.fillMaxWidth().testTag("settings_base_url"),
-                                singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
-                                label = { Text(stringResource(CoreR.string.field_base_url)) },
-                            )
-                            if (!isGeminiSelected) {
-                                OutlinedTextField(
-                                    value = model,
-                                    onValueChange = { model = it; savedToast = false },
-                                    modifier = Modifier.fillMaxWidth().testTag("settings_model"),
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(14.dp),
-                                    label = { Text(stringResource(CoreR.string.field_model)) },
+                    AnimatedVisibility(visible = showFallbacks) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            modelProfiles.forEach { profile ->
+                                val isActive = profile.baseUrl == ai.baseUrl && profile.model == ai.model
+                                ModelProfileCard(
+                                    profile = profile,
+                                    isActive = isActive,
+                                    onActivate = { viewModel.activateModelProfile(profile.id) },
+                                    onToggleFallback = { viewModel.toggleProfileFallback(profile) },
+                                    onDelete = { viewModel.deleteModelProfile(profile.id) },
                                 )
                             }
-
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable { showFallbacks = !showFallbacks }
-                                    .padding(vertical = 4.dp, horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                            OutlinedButton(
+                                onClick = { showAddModelDialog = true },
+                                shape = CircleShape,
+                                modifier = Modifier.testTag("add_extra_model_button"),
                             ) {
-                                Text(
-                                    stringResource(CoreR.string.api_fallback_models_toggle, modelProfiles.size),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Icon(
-                                    if (showFallbacks) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-
-                            AnimatedVisibility(visible = showFallbacks) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    modelProfiles.forEach { profile ->
-                                        val isActive = profile.baseUrl == ai.baseUrl && profile.model == ai.model
-                                        ModelProfileCard(
-                                            profile = profile,
-                                            isActive = isActive,
-                                            onActivate = { viewModel.activateModelProfile(profile.id) },
-                                            onToggleFallback = { viewModel.toggleProfileFallback(profile) },
-                                            onDelete = { viewModel.deleteModelProfile(profile.id) },
-                                        )
-                                    }
-                                    OutlinedButton(
-                                        onClick = { showAddModelDialog = true },
-                                        shape = CircleShape,
-                                        modifier = Modifier.testTag("add_extra_model_button"),
-                                    ) {
-                                        Icon(Icons.Default.Add, contentDescription = null)
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(stringResource(CoreR.string.model_add))
-                                    }
-                                }
+                                Icon(Icons.Default.Add, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(CoreR.string.model_add))
                             }
                         }
                     }
@@ -868,93 +653,13 @@ fun SettingsScreen(
                 )
             }
 
-            // 4. ACCOUNT & PROFILE SECTION
+            // Ulanish va ruxsatlar holati
             SectionCard(
-                title = stringResource(CoreR.string.settings_account_title),
-                statusColor = if (account.displayName.isNotBlank()) JarvisColors.Success else JarvisColors.Warning,
-                statusLabel = stringResource(if (account.displayName.isNotBlank()) CoreR.string.status_complete else CoreR.string.status_empty),
+                title = stringResource(CoreR.string.permissions_status_title),
+                statusColor = if (isScreenAgentEnabled) JarvisColors.Success else JarvisColors.Warning,
+                statusLabel = stringResource(if (isScreenAgentEnabled) CoreR.string.status_active else CoreR.string.status_inactive),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.size(40.dp),
-                        ) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Default.Person,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                            }
-                        }
-                        Text(
-                            stringResource(CoreR.string.settings_account_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    OutlinedTextField(
-                        value = profileName,
-                        onValueChange = { profileName = it },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        label = { Text(stringResource(CoreR.string.profile_name)) },
-                        modifier = Modifier.fillMaxWidth().testTag("profile_name_input"),
-                    )
-                    OutlinedTextField(
-                        value = profileEmail,
-                        onValueChange = { profileEmail = it },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        label = { Text(stringResource(CoreR.string.profile_email)) },
-                        modifier = Modifier.fillMaxWidth().testTag("profile_email_input"),
-                    )
-                    OutlinedTextField(
-                        value = profilePhone,
-                        onValueChange = { profilePhone = it },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        label = { Text(stringResource(CoreR.string.profile_phone)) },
-                        modifier = Modifier.fillMaxWidth().testTag("profile_phone_input"),
-                    )
-                    OutlinedTextField(
-                        value = profileBio,
-                        onValueChange = { profileBio = it },
-                        maxLines = 2,
-                        shape = RoundedCornerShape(14.dp),
-                        label = { Text(stringResource(CoreR.string.profile_bio)) },
-                        modifier = Modifier.fillMaxWidth().testTag("profile_bio_input"),
-                    )
-                    Button(
-                        onClick = {
-                            viewModel.saveAccountProfile(profileName, profileEmail, profilePhone, profileBio)
-                            Toast.makeText(
-                                context,
-                                context.getString(CoreR.string.account_saved_toast),
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        },
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("profile_save_button"),
-                    ) {
-                        Text(stringResource(CoreR.string.account_save))
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Text(
-                        stringResource(CoreR.string.permissions_status_title),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                     StatusActionRow(
                         label = stringResource(CoreR.string.settings_ai),
                         status = if (ai.isUsable) providerLabel.ifBlank { stringResource(CoreR.string.status_connected) } else stringResource(CoreR.string.status_not_connected),

@@ -12,8 +12,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import uz.assistent.data.db.UserDao
@@ -47,10 +48,39 @@ class RoomAuthRepository @Inject constructor(
         .map { prefs -> prefs[Keys.activeUserId]?.takeIf { it > 0L } }
         .distinctUntilChanged()
 
-    override val currentUser: Flow<UserAccount?> = activeUserIdFlow
-        .flatMapLatest { userId ->
-            if (userId == null) flowOf(null) else userDao.observeById(userId).map { it?.toDomain() }
+    override val currentUser: Flow<UserAccount?> = flow {
+        val user = ensureDefaultUser()
+        emitAll(userDao.observeById(user.id).map { it?.toDomain() ?: user.toDomain() })
+    }
+
+    private suspend fun ensureDefaultUser(): UserEntity {
+        val activeId = context.authSessionStore.data.first()[Keys.activeUserId]
+        if (activeId != null && activeId > 0L) {
+            val existing = withContext(Dispatchers.IO) { userDao.findById(activeId) }
+            if (existing != null) return existing
         }
+        val found = withContext(Dispatchers.IO) { userDao.findByEmail(DEFAULT_EMAIL) }
+        val user = found ?: run {
+            val entity = UserEntity(
+                name = DEFAULT_NAME,
+                email = DEFAULT_EMAIL,
+                passwordHash = "",
+                salt = "",
+                avatarPath = null,
+                createdAt = System.currentTimeMillis(),
+            )
+            val inserted = runCatching {
+                withContext(Dispatchers.IO) { userDao.insert(entity) }
+            }.getOrNull()
+            if (inserted != null && inserted > 0L) {
+                entity.copy(id = inserted)
+            } else {
+                withContext(Dispatchers.IO) { userDao.findByEmail(DEFAULT_EMAIL) } ?: entity.copy(id = 1L)
+            }
+        }
+        if (user.id > 0L) setActiveUserId(user.id)
+        return user
+    }
 
     override val authState: Flow<AuthSessionState> = currentUser
         .map { user ->
@@ -164,4 +194,9 @@ class RoomAuthRepository @Inject constructor(
         avatarPath = avatarPath,
         createdAt = createdAt,
     )
+
+    companion object {
+        const val DEFAULT_NAME = "Komilov Temurbek"
+        const val DEFAULT_EMAIL = "local@uzassistent.app"
+    }
 }

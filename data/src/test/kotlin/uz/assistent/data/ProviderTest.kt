@@ -252,7 +252,7 @@ class ProviderTest {
     }
 
     @Test
-    fun autoTtsUsesDiscoveredTtsModelOrFallsBackToNull() = runBlocking {
+    fun autoTtsUsesGoogleSystemByDefault() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"data":[{"id":"tts-1"},{"id":"gpt-4o-mini"}]}"""))
         server.enqueue(MockResponse().setBody("MP3_BYTES"))
 
@@ -266,7 +266,8 @@ class ProviderTest {
 
         val ttsEngine = uz.assistent.data.voice.HttpVoiceSynthesisEngine(repo, OkHttpClient(), inspector)
         val bytes = ttsEngine.synthesize("Salom dunyo")
-        assertTrue(bytes != null && bytes.isNotEmpty())
+        // AUTO rejimi Google TTS (tizim) ishlatadi; neyro TTS uchun provayder ochiq tanlanadi.
+        assertEquals(null, bytes)
 
         val noTtsRepo = fakeConfig(
             ai = AiConfig(baseUrl = "https://api.groq.com/openai/v1", apiKey = "gsk", model = "llama-3.3-70b-versatile"),

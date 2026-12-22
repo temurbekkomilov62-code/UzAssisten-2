@@ -23,7 +23,7 @@ import uz.assistent.domain.model.VoiceConfig
 
 /**
  * Neyro va klon ovoz sintezi:
- * - AUTO: Asosiy AI API kalitidan (OpenAI yoki TTS qo'llovchi server) avtomatik foydalanadi, bo'lmasa tizim TTS ishlaydi
+ * - AUTO: Google TextToSpeech (tizim TTS) ishlaydi
  * - ElevenLabs (o'zbek tilini multilingual v2/flash orqali qo'llab-quvvatlaydi + Instant Voice Cloning)
  * - OpenAI-mos /audio/speech (OpenAI TTS yoki lokal XTTS-v2 / Fish Speech / Kokoro serveri)
  */
@@ -118,9 +118,10 @@ class HttpVoiceSynthesisEngine @Inject constructor(
                 modelId = cfg.modelId.ifBlank { "tts-1" },
             )
         }
-        TtsProviderType.AUTO -> resolveAutoTts(cfg)
+        TtsProviderType.AUTO -> null
     }
 
+    @Suppress("unused")
     private fun resolveAutoTts(cfg: VoiceConfig): ResolvedTts? {
         if (cfg.baseUrl.isNotBlank() && (cfg.apiKey.isNotBlank() || VoiceConfig.isLocalUrl(cfg.baseUrl))) {
             val base = cfg.baseUrl.trimEnd('/')

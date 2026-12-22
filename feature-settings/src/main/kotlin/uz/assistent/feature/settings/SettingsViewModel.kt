@@ -86,12 +86,6 @@ class SettingsViewModel @Inject constructor(
 
     private var inspectJob: Job? = null
 
-    init {
-        if (config.ai.value.isUsable && !inspector.capabilities.value.tested) {
-            inspectJob = viewModelScope.launch { inspector.inspect(config.ai.value) }
-        }
-    }
-
     fun detectProviderForKey(apiKey: String): DetectedProvider? = inspector.detectByKey(apiKey)
 
     fun providerDisplayName(baseUrl: String): String = inspector.displayNameForUrl(baseUrl)
@@ -150,10 +144,6 @@ class SettingsViewModel @Inject constructor(
     fun saveAi(baseUrl: String, model: String, apiKey: String) {
         val next = AiConfig(baseUrl.trim(), apiKey.trim(), model.trim())
         config.saveAi(next)
-        if (next.isUsable) {
-            inspectJob?.cancel()
-            inspectJob = viewModelScope.launch { inspector.inspect(next) }
-        }
     }
 
     fun detectCapabilities(baseUrl: String, model: String, apiKey: String) {
@@ -174,12 +164,7 @@ class SettingsViewModel @Inject constructor(
         val cleanId = modelId.trim()
         if (cleanId.isEmpty()) return
         val current = config.ai.value
-        val updated = current.copy(model = cleanId)
-        config.saveAi(updated)
-        if (updated.isUsable) {
-            inspectJob?.cancel()
-            inspectJob = viewModelScope.launch { inspector.inspect(updated) }
-        }
+        config.saveAi(current.copy(model = cleanId))
     }
 
     fun saveModelProfile(

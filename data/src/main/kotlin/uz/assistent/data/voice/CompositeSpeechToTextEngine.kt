@@ -9,6 +9,12 @@ import uz.assistent.domain.ai.SttEngineStatus
 import uz.assistent.domain.ai.SttEngineType
 import uz.assistent.domain.model.SttMode
 
+/**
+ * Ovozni tanish:
+ * - AUTO va SYSTEM: Google SpeechRecognizer (asosiy).
+ * - CLOUD_WHISPER: Whisper bulut xizmati (zaxira).
+ * - VOSK: Vosk oflayn dvigateli (zaxira).
+ */
 @Singleton
 class CompositeSpeechToTextEngine @Inject constructor(
     private val config: ConfigRepository,
@@ -22,21 +28,21 @@ class CompositeSpeechToTextEngine @Inject constructor(
     override val type: SttEngineType
         get() = when (config.stt.value.mode) {
             SttMode.VOSK -> SttEngineType.VOSK_OFFLINE
-            SttMode.SYSTEM -> SttEngineType.ANDROID_SYSTEM
-            SttMode.CLOUD_WHISPER, SttMode.AUTO -> SttEngineType.CLOUD_WHISPER
+            SttMode.SYSTEM, SttMode.AUTO -> SttEngineType.ANDROID_SYSTEM
+            SttMode.CLOUD_WHISPER -> SttEngineType.CLOUD_WHISPER
         }
 
     override val displayName: String
         get() = when (config.stt.value.mode) {
             SttMode.VOSK -> voskStt.displayName
-            SttMode.SYSTEM -> androidStt.displayName
-            SttMode.CLOUD_WHISPER, SttMode.AUTO -> httpStt.displayName
+            SttMode.SYSTEM, SttMode.AUTO -> androidStt.displayName
+            SttMode.CLOUD_WHISPER -> httpStt.displayName
         }
 
     override fun checkStatus(): SttEngineStatus = when (config.stt.value.mode) {
         SttMode.VOSK -> voskStt.checkStatus()
-        SttMode.SYSTEM -> androidStt.checkStatus()
-        SttMode.CLOUD_WHISPER, SttMode.AUTO -> httpStt.checkStatus()
+        SttMode.SYSTEM, SttMode.AUTO -> androidStt.checkStatus()
+        SttMode.CLOUD_WHISPER -> httpStt.checkStatus()
     }
 
     override suspend fun transcribe(
@@ -45,7 +51,7 @@ class CompositeSpeechToTextEngine @Inject constructor(
         languageHint: String,
     ): Result<String> = when (config.stt.value.mode) {
         SttMode.VOSK -> voskStt.transcribe(audioBytes, fileName, languageHint)
-        SttMode.SYSTEM -> androidStt.transcribe(audioBytes, fileName, languageHint)
-        SttMode.CLOUD_WHISPER, SttMode.AUTO -> httpStt.transcribe(audioBytes, fileName, languageHint)
+        SttMode.SYSTEM, SttMode.AUTO -> androidStt.transcribe(audioBytes, fileName, languageHint)
+        SttMode.CLOUD_WHISPER -> httpStt.transcribe(audioBytes, fileName, languageHint)
     }
 }

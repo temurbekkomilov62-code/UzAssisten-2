@@ -132,7 +132,7 @@
     <string name="model_fallback_badge">Fallback</string>
     <string name="model_switch_title">Switch model</string>
     <string name="settings_stt">Speech Recognition (Whisper STT)</string>
-    <string name="stt_mode_auto">Auto (Groq/OpenAI)</string>
+    <string name="stt_mode_auto">Google (default)</string>
     <string name="stt_mode_cloud">Cloud / Local Whisper</string>
     <string name="stt_mode_system">System STT</string>
     <string name="field_stt_url">STT Base URL (optional)</string>
@@ -217,7 +217,7 @@
     <string name="cap_badge_voice">Audio</string>
     <string name="cap_badge_file">File</string>
     <string name="voice_preset_auto">Auto (from AI key)</string>
-    <string name="voice_auto_hint">In Auto mode, neural TTS is used automatically when your AI provider supports it; otherwise system TTS is used.</string>
+    <string name="voice_auto_hint">The default mode uses Google TTS. If you choose a neural voice, that voice is used instead. No voice audio is stored.</string>
     <string name="stt_auto_hint">In Auto mode, Whisper is selected automatically from Groq/OpenAI or compatible providers; otherwise system STT is used.</string>
     <string name="img_auto_hint">Image generation works automatically with OpenRouter, OpenAI, or Together — no separate key needed.</string>
     <string name="prompt_quick_code">Write clean Kotlin or Python code for: </string>
@@ -269,14 +269,14 @@
     <string name="tpl_study_title">7-Day Study Plan</string>
     <string name="tpl_study_desc">Practical day-by-day plan to master a new skill quickly</string>
     <string name="tpl_study_prompt">Build a practical 7-day plan for learning Python and data analysis from scratch.</string>
-    <string name="api_section_title">API (Fully Auto)</string>
+    <string name="api_section_title">API (Manual)</string>
     <string name="api_key_placeholder">Paste API key (sk-…, sk-apx-…, AIza…, gsk_…, sk-or-…)</string>
     <string name="api_provider_detected">Detected provider: %1$s</string>
     <string name="api_provider_detecting">Detecting provider and capabilities…</string>
     <string name="api_provider_connected">%1$s • %2$d models</string>
     <string name="api_model_active">Active model</string>
     <string name="api_model_change">Change</string>
-    <string name="api_auto_summary_hint">Enter your key and the provider name, best chat model, vision, files, and voice modules configure automatically.</string>
+    <string name="api_auto_summary_hint">Enter the API URL, model, and key manually. All modules use this single configuration.</string>
     <string name="api_advanced_url">Advanced (Local / Custom URL)</string>
     <string name="api_fallback_models_toggle">Fallback models (%1$d)</string>
     <string name="api_unknown_key_hint">Unrecognized key format — expand Advanced below for a custom URL.</string>
@@ -493,7 +493,7 @@
     <string name="stt_key_masked_summary">Saved STT key: %1$s</string>
     <string name="toggle_screen_indicator">Screen indicator</string>
     <string name="tts_key_masked_summary">Saved TTS key: %1$s</string>
-    <string name="tts_mode_auto">Auto</string>
+    <string name="tts_mode_auto">Google (default)</string>
     <string name="tts_mode_elevenlabs">ElevenLabs</string>
     <string name="tts_mode_openai_compat">OpenAI-compatible TTS</string>
     <string name="tts_mode_system">Google TTS</string>
