@@ -1,0 +1,8 @@
+{
+  "name": "UzAssistent",
+  "description": "Multi-AI Agent Platformasi — Aqlli veb-qidiruv, real vaqtda ovozli muloqot, shaxsiy Spaces va AI agent asboblari.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ]
+}
