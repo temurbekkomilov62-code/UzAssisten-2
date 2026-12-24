@@ -826,7 +826,7 @@ internal fun VoiceAndSttSettingsCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             ChipRow(
-                items = SttMode.entries,
+                items = SttMode.entries.filter { it != SttMode.VOSK },
                 selected = selectedStt,
                 label = { mode ->
                     stringResource(

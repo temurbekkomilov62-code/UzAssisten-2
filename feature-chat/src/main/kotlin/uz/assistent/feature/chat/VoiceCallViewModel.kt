@@ -641,7 +641,9 @@ class VoiceCallViewModel @Inject constructor(
             val currentSettings = settingsRepository.settings.first()
             val accountSummary = settingsRepository.accountProfile.first().toPromptSummary()
             val installedApps = runCatching { phoneAppsGateway.listInstalledApps() }.getOrDefault(emptyList())
-            val connectedList = installedApps.filter { it.packageName in currentSettings.connectedApps }
+            // Telefondagi ilovalar avtomatik ulangan hisoblanadi (bloklanganlaridan tashqari).
+            val connectedList = installedApps.filter { it.packageName !in currentSettings.blockedApps }
+                .ifEmpty { installedApps }
             val appsSummary = buildString {
                 if (connectedList.isNotEmpty()) {
                     appendLine("Ulangan ilovalar (${connectedList.size}):")

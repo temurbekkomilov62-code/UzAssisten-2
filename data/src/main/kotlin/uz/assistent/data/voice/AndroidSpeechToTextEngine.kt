@@ -44,8 +44,10 @@ class AndroidSpeechToTextEngine @Inject constructor(
         val status = checkStatus()
         val locale = languageHint.ifBlank { GoogleSpeechPolicy.PRIMARY_STT_LOCALE }
         return if (status.isAvailable) {
-            // Android SpeechRecognizer operates on live mic streams without saving audio to disk.
-            Result.success("Google SpeechRecognizer tayyor ($locale)")
+            // Google SpeechRecognizer faqat jonli mikrofon oqimi bilan ishlaydi.
+            Result.failure(
+                IllegalStateException("Google nutq tanish jonli mikrofon orqali ishlaydi ($locale)"),
+            )
         } else {
             Result.failure(IllegalStateException(status.missingReason ?: "Google STT mavjud emas"))
         }

@@ -11,47 +11,43 @@ import uz.assistent.domain.model.SttMode
 
 /**
  * Ovozni tanish:
- * - AUTO va SYSTEM: Google SpeechRecognizer (asosiy).
- * - CLOUD_WHISPER: Whisper bulut xizmati (zaxira).
- * - VOSK: Vosk oflayn dvigateli (zaxira).
+ * - SYSTEM: Google SpeechRecognizer (jonli mikrofon).
+ * - CLOUD_WHISPER: tashqi Whisper API (OpenAI / Groq yoki lokal server).
+ * - AUTO: tashqi API sozlangan bo'lsa Whisper, aks holda Google.
  */
 @Singleton
 class CompositeSpeechToTextEngine @Inject constructor(
     private val config: ConfigRepository,
     private val androidStt: AndroidSpeechToTextEngine,
-    private val voskStt: VoskSpeechToTextEngine,
     private val httpStt: HttpSpeechTranscriptionEngine,
 ) : SpeechToTextEngine, SpeechTranscriptionEngine {
 
     override fun isCloudAvailable(): Boolean = httpStt.isCloudAvailable()
 
+    private fun useCloud(): Boolean = when (config.stt.value.mode) {
+        SttMode.CLOUD_WHISPER -> true
+        SttMode.SYSTEM -> false
+        SttMode.AUTO -> httpStt.isCloudAvailable()
+        SttMode.VOSK -> false
+    }
+
     override val type: SttEngineType
-        get() = when (config.stt.value.mode) {
-            SttMode.VOSK -> SttEngineType.VOSK_OFFLINE
-            SttMode.SYSTEM, SttMode.AUTO -> SttEngineType.ANDROID_SYSTEM
-            SttMode.CLOUD_WHISPER -> SttEngineType.CLOUD_WHISPER
-        }
+        get() = if (useCloud()) SttEngineType.CLOUD_WHISPER else SttEngineType.ANDROID_SYSTEM
 
     override val displayName: String
-        get() = when (config.stt.value.mode) {
-            SttMode.VOSK -> voskStt.displayName
-            SttMode.SYSTEM, SttMode.AUTO -> androidStt.displayName
-            SttMode.CLOUD_WHISPER -> httpStt.displayName
-        }
+        get() = if (useCloud()) httpStt.displayName else androidStt.displayName
 
-    override fun checkStatus(): SttEngineStatus = when (config.stt.value.mode) {
-        SttMode.VOSK -> voskStt.checkStatus()
-        SttMode.SYSTEM, SttMode.AUTO -> androidStt.checkStatus()
-        SttMode.CLOUD_WHISPER -> httpStt.checkStatus()
-    }
+    override fun checkStatus(): SttEngineStatus =
+        if (useCloud()) httpStt.checkStatus() else androidStt.checkStatus()
 
     override suspend fun transcribe(
         audioBytes: ByteArray,
         fileName: String,
         languageHint: String,
-    ): Result<String> = when (config.stt.value.mode) {
-        SttMode.VOSK -> voskStt.transcribe(audioBytes, fileName, languageHint)
-        SttMode.SYSTEM, SttMode.AUTO -> androidStt.transcribe(audioBytes, fileName, languageHint)
-        SttMode.CLOUD_WHISPER -> httpStt.transcribe(audioBytes, fileName, languageHint)
-    }
+    ): Result<String> =
+        if (useCloud()) {
+            httpStt.transcribe(audioBytes, fileName, languageHint)
+        } else {
+            androidStt.transcribe(audioBytes, fileName, languageHint)
+        }
 }

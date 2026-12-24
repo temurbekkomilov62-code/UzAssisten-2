@@ -155,12 +155,8 @@ fun HomeScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val model by viewModel.providerModel.collectAsStateWithLifecycle()
-    val providerName by viewModel.providerName.collectAsStateWithLifecycle()
-    val capabilities by viewModel.capabilities.collectAsStateWithLifecycle()
     val tokenUsage by viewModel.tokenUsage.collectAsStateWithLifecycle()
     val isScreenAgentEnabled by viewModel.isScreenAgentEnabled.collectAsStateWithLifecycle()
-    val jarvisWakeStatus by viewModel.jarvisWakeStatus.collectAsStateWithLifecycle()
-    val isRealtimeVoice by viewModel.isRealtimeVoice.collectAsStateWithLifecycle()
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -177,8 +173,6 @@ fun HomeScreen(
     var mode by rememberSaveable { mutableStateOf(SearchMode.QUICK) }
     var focus by rememberSaveable { mutableStateOf(Focus.ALL) }
     val attachments = remember { mutableStateListOf<Attachment>() }
-    var showModeSheet by remember { mutableStateOf(false) }
-    var showModelSheet by remember { mutableStateOf(false) }
     var showAttachMenu by remember { mutableStateOf(false) }
     var showMicRationale by remember { mutableStateOf(false) }
     var startVoiceAfterPerm by remember { mutableStateOf(false) }
@@ -232,7 +226,6 @@ fun HomeScreen(
     val fallbackAttachmentPrompt = stringResource(CoreR.string.prompt_analyze_attachment)
     val createFilePrefix = stringResource(CoreR.string.prompt_create_file_prefix)
     val aiImagePrefix = stringResource(CoreR.string.prompt_ai_image_prefix)
-    val deepResearchPrefix = stringResource(CoreR.string.prompt_deep_research_prefix)
     val quickCodePrompt = stringResource(CoreR.string.prompt_quick_code)
     val quickReminderPrompt = stringResource(CoreR.string.prompt_quick_reminder)
 
@@ -469,110 +462,6 @@ fun HomeScreen(
                 }
             }
 
-            // Model cards strip — real models of the active provider (mockup style)
-            val chatModelCards = remember(capabilities.models) {
-                capabilities.models
-                    .filter { !it.isAudioStt && !it.isAudioTts && !it.supportsImageOutput }
-                    .ifEmpty { capabilities.models }
-                    .take(8)
-            }
-            if (chatModelCards.isNotEmpty()) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 14.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    chatModelCards.forEach { m ->
-                        val selected = m.id.equals(model, ignoreCase = true)
-                        val cardShape = RoundedCornerShape(16.dp)
-                        Surface(
-                            shape = cardShape,
-                            color = if (selected) UzAccents.ObsidianCard else MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(
-                                1.dp,
-                                if (selected) UzAccents.Violet.copy(alpha = 0.85f) else MaterialTheme.colorScheme.outlineVariant,
-                            ),
-                            modifier = Modifier
-                                .height(60.dp)
-                                .widthIn(max = 176.dp)
-                                .clip(cardShape)
-                                .testTag(if (selected) "provider_status_chip" else "home_model_card")
-                                .clickable {
-                                    if (selected) showModelSheet = true else viewModel.selectModel(m.id)
-                                },
-                        ) {
-                            Column(
-                                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Box(
-                                        Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(if (selected) UzAccents.Cyan else MaterialTheme.colorScheme.onSurfaceVariant),
-                                    )
-                                    Text(
-                                        m.name,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onBackground,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false),
-                                    )
-                                }
-                                Text(
-                                    if (selected) {
-                                        stringResource(CoreR.string.model_active)
-                                    } else {
-                                        providerName.ifBlank { stringResource(CoreR.string.provider_none) }
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (selected) UzAccents.Cyan else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                    val allShape = RoundedCornerShape(16.dp)
-                    Surface(
-                        shape = allShape,
-                        color = Color.Transparent,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier
-                            .height(60.dp)
-                            .clip(allShape)
-                            .clickable { showModelSheet = true }
-                            .testTag("home_all_models_chip"),
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                Icons.Default.Tune,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(15.dp),
-                            )
-                            Text(
-                                stringResource(CoreR.string.home_models_all),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-            }
-
             // Top JARVIS status indicators (Wake word, Mic button, Screen agent, Voice mode)
             Row(
                 Modifier
@@ -582,18 +471,6 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val (wakeLabel, wakeColor) = when (jarvisWakeStatus) {
-                    JarvisWakeStatus.ACTIVE -> stringResource(CoreR.string.jarvis_status_wake_active) to JarvisColors.Success
-                    JarvisWakeStatus.NEEDS_KEY -> stringResource(CoreR.string.jarvis_status_wake_needs_key) to JarvisColors.Warning
-                    JarvisWakeStatus.MISSING_MODEL -> stringResource(CoreR.string.jarvis_status_wake_missing_model) to JarvisColors.Warning
-                    JarvisWakeStatus.DISABLED -> stringResource(CoreR.string.jarvis_status_wake_off) to JarvisColors.Warning
-                }
-                JarvisStatusPill(
-                    label = wakeLabel,
-                    dotColor = wakeColor,
-                    onClick = onOpenSettings,
-                    modifier = Modifier.testTag("home_wake_status_pill"),
-                )
                 JarvisStatusPill(
                     label = stringResource(CoreR.string.jarvis_status_mic_ready),
                     dotColor = JarvisColors.Success,
@@ -611,11 +488,9 @@ fun HomeScreen(
                 JarvisStatusPill(
                     label = stringResource(
                         CoreR.string.home_mode_prefix,
-                        stringResource(
-                            if (isRealtimeVoice) CoreR.string.jarvis_voice_mode_realtime else CoreR.string.jarvis_voice_mode_standard,
-                        ),
+                        stringResource(CoreR.string.jarvis_voice_mode_google),
                     ),
-                    dotColor = if (isRealtimeVoice) JarvisColors.Accent else JarvisColors.Warning,
+                    dotColor = JarvisColors.Success,
                     onClick = onOpenVoiceCall,
                     modifier = Modifier.testTag("home_voice_mode_pill"),
                 )
@@ -798,15 +673,6 @@ fun HomeScreen(
                             onClick = { query = quickCodePrompt },
                         )
                         SuggestionChipPill(
-                            icon = Icons.Default.Public,
-                            label = stringResource(CoreR.string.mode_deep),
-                            onClick = {
-                                mode = SearchMode.DEEP
-                                focus = Focus.ACADEMIC
-                                query = deepResearchPrefix
-                            },
-                        )
-                        SuggestionChipPill(
                             icon = Icons.Default.NotificationsActive,
                             label = stringResource(CoreR.string.quick_cap_tools),
                             onClick = { query = quickReminderPrompt },
@@ -911,8 +777,10 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
                                         .height(34.dp)
+                                        .widthIn(max = 150.dp)
                                         .clip(CircleShape)
-                                        .clickable { showModeSheet = true },
+                                        .testTag("home_model_chip")
+                                        .clickable { onOpenSettings() },
                                 ) {
                                     Row(
                                         Modifier.padding(horizontal = 10.dp),
@@ -926,9 +794,13 @@ fun HomeScreen(
                                             modifier = Modifier.size(13.dp),
                                         )
                                         Text(
-                                            stringResource(mode.labelRes()),
+                                            model?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+                                                ?: stringResource(CoreR.string.model_switch_title),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onBackground,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
                                         )
                                         Icon(
                                             Icons.Default.ExpandMore,
@@ -1003,128 +875,6 @@ fun HomeScreen(
                             }
                         }
                     }
-                }
-            }
-        }
-    }
-
-    if (showModeSheet) {
-        ModalBottomSheet(
-            containerColor = MaterialTheme.colorScheme.surface,
-            onDismissRequest = { showModeSheet = false },
-        ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Text(stringResource(CoreR.string.mode_and_focus), style = MaterialTheme.typography.titleLarge)
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SearchMode.entries.forEach { m ->
-                        FilterChip(
-                            selected = mode == m,
-                            onClick = { mode = m },
-                            label = { Text(stringResource(m.labelRes())) },
-                        )
-                    }
-                }
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Focus.entries.forEach { f ->
-                        FilterChip(
-                            selected = focus == f,
-                            onClick = { focus = f },
-                            label = { Text(stringResource(f.labelRes())) },
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    if (showModelSheet) {
-        ModalBottomSheet(
-            containerColor = MaterialTheme.colorScheme.surface,
-            onDismissRequest = { showModelSheet = false },
-        ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    stringResource(CoreR.string.model_switch_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                val chatModels = remember(capabilities.models) {
-                    capabilities.models.filter { !it.isAudioStt && !it.isAudioTts && !it.supportsImageOutput }
-                        .ifEmpty { capabilities.models }
-                }
-                LazyColumn(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 300.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    items(chatModels, key = { it.id }) { m ->
-                        val selected = m.id.equals(model, ignoreCase = true)
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    viewModel.selectModel(m.id)
-                                    showModelSheet = false
-                                },
-                        ) {
-                            Row(
-                                Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    m.name,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (selected) {
-                                    Icon(
-                                        Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                OutlinedButton(
-                    onClick = {
-                        showModelSheet = false
-                        onOpenSettings()
-                    },
-                    shape = CircleShape,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                ) {
-                    Text(stringResource(CoreR.string.drawer_api_settings))
                 }
             }
         }
@@ -1211,19 +961,3 @@ private fun formatHomeTokens(tokens: Long): String = when {
     else -> tokens.toString()
 }
 
-@StringRes
-private fun SearchMode.labelRes(): Int = when (this) {
-    SearchMode.QUICK -> CoreR.string.mode_quick
-    SearchMode.PRO -> CoreR.string.mode_pro
-    SearchMode.DEEP -> CoreR.string.mode_deep
-}
-
-@StringRes
-private fun Focus.labelRes(): Int = when (this) {
-    Focus.ALL -> CoreR.string.focus_all
-    Focus.ACADEMIC -> CoreR.string.focus_academic
-    Focus.NEWS -> CoreR.string.focus_news
-    Focus.FINANCE -> CoreR.string.focus_finance
-    Focus.VIDEO -> CoreR.string.focus_video
-    Focus.SOCIAL -> CoreR.string.focus_social
-}

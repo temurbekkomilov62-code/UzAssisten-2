@@ -102,16 +102,6 @@ class HomeViewModel @Inject constructor(
         .map { it == JarvisWakeStatus.ACTIVE }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
-    val isRealtimeVoice: StateFlow<Boolean> = config.ai
-        .map { ApiConfigPolicy.supportsRealtimeVoice(it.model, it.baseUrl) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
-
-    init {
-        if (config.ai.value.isUsable && !inspector.capabilities.value.tested) {
-            viewModelScope.launch { inspector.inspect(config.ai.value) }
-        }
-    }
-
     fun refreshSystemStatus() {
         screenAgentPoll.value = screenAgentController.isEnabled()
         keywordAssetPoll.value = wakeWordController.isKeywordAssetPresent()
@@ -122,9 +112,6 @@ class HomeViewModel @Inject constructor(
         if (clean.isEmpty()) return
         val next = config.ai.value.copy(model = clean)
         config.saveAi(next)
-        if (next.isUsable) {
-            viewModelScope.launch { inspector.inspect(next) }
-        }
     }
 
     fun prepareLaunch(attachments: List<Attachment>, focus: Focus) {

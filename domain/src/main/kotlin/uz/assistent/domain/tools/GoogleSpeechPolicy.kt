@@ -13,9 +13,9 @@ object GoogleSpeechPolicy {
     const val ERROR_LANGUAGE_UNAVAILABLE = 13
 
     val GOOGLE_RECOGNITION_PACKAGES: List<String> = listOf(
-        "com.google.android.tts",
-        "com.google.android.as",
         "com.google.android.googlequicksearchbox",
+        "com.google.android.as",
+        "com.google.android.tts",
     )
 
     val TTS_LOCALE_PRIORITY: List<String> = listOf(

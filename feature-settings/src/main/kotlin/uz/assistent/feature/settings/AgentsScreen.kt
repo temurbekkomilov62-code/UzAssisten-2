@@ -83,15 +83,6 @@ fun AgentsScreen(
             onAction = onOpenVoiceCall,
         )
 
-        AgentCard(
-            icon = Icons.Outlined.Apps,
-            title = androidx.compose.ui.res.stringResource(CoreR.string.agent_apps_title),
-            description = androidx.compose.ui.res.stringResource(CoreR.string.agent_apps_desc),
-            status = null,
-            statusColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            actionLabel = androidx.compose.ui.res.stringResource(CoreR.string.agent_open),
-            onAction = onOpenConnectedApps,
-        )
     }
 }
 

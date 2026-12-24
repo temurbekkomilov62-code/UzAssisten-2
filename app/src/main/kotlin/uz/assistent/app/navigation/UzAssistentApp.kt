@@ -184,10 +184,6 @@ fun UzAssistentApp(
                 val drawerState = rememberDrawerState(DrawerValue.Closed)
                 val scope = rememberCoroutineScope()
 
-                LaunchedEffect(Unit) {
-                    shellViewModel.syncWakeWordOnStart()
-                }
-
                 LaunchedEffect(currentRoute) {
                     shellViewModel.onVoiceCallVisibilityChanged(currentRoute == Routes.VOICE_CALL)
                 }
@@ -479,13 +475,6 @@ private fun AppDrawerSheet(
                 modifier = Modifier.testTag("drawer_voice_button"),
             )
             DrawerNavItem(
-                icon = Icons.Outlined.Explore,
-                label = stringResource(CoreR.string.drawer_studio),
-                selected = currentRoute == TopDestination.DISCOVER.route,
-                onClick = { onNavigateTop(TopDestination.DISCOVER.route) },
-                modifier = Modifier.testTag("nav_tab_discover"),
-            )
-            DrawerNavItem(
                 icon = Icons.Outlined.Layers,
                 label = stringResource(CoreR.string.nav_spaces),
                 selected = currentRoute == TopDestination.SPACES.route,
@@ -498,13 +487,6 @@ private fun AppDrawerSheet(
                 selected = currentRoute == Routes.SETTINGS,
                 onClick = onOpenSettings,
                 modifier = Modifier.testTag("drawer_api_tokens_button"),
-            )
-            DrawerNavItem(
-                icon = Icons.Default.Apps,
-                label = stringResource(CoreR.string.nav_connected_apps),
-                selected = currentRoute == Routes.APPS,
-                onClick = onOpenConnectedApps,
-                modifier = Modifier.testTag("drawer_connected_apps_button"),
             )
 
             HorizontalDivider(
@@ -782,7 +764,6 @@ private fun AppBottomBar(
     val tabs = listOf(
         Triple(TopDestination.HOME.route, CoreR.string.tab_room, Icons.Outlined.AutoAwesome),
         Triple(TopDestination.LIBRARY.route, CoreR.string.tab_chats, Icons.Outlined.ChatBubbleOutline),
-        Triple(TopDestination.DISCOVER.route, CoreR.string.tab_studio, Icons.Outlined.Explore),
     )
     Surface(
         color = MaterialTheme.colorScheme.surface,

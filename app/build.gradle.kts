@@ -91,9 +91,6 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.hilt.android)
     implementation(libs.hilt.navigation.compose)
-    implementation(libs.picovoice.porcupine)
-    implementation("com.alphacephei:vosk-android:${libs.versions.vosk.get()}")
-    implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
     ksp(libs.hilt.compiler)
 
     debugImplementation(libs.compose.ui.tooling)

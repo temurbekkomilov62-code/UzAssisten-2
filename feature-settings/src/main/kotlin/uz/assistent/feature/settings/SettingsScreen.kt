@@ -473,90 +473,8 @@ fun SettingsScreen(
                         )
                     }
 
-                    val canDetect = baseUrl.isNotBlank() &&
-                        (effectiveApiKey.isNotBlank() || VoiceConfig.isLocalUrl(baseUrl))
-
-                    ProviderCapabilitiesCard(
-                        capabilities = capabilities,
-                        providerLabel = providerLabel,
-                        activeModel = model.ifBlank { ai.model },
-                        activeBaseUrl = baseUrl.ifBlank { ai.baseUrl },
-                        activeProviderName = activeProviderName,
-                        isUsingFallback = isUsingFallback,
-                        isConfigured = canDetect,
-                        onDetect = {
-                            viewModel.saveAi(baseUrl, model, effectiveApiKey)
-                            apiKey = ""
-                            viewModel.detectCapabilities(baseUrl, model, effectiveApiKey)
-                        },
-                        onOpenPicker = { showModelPickerDialog = true },
-                    )
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { showFallbacks = !showFallbacks }
-                            .padding(vertical = 4.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            stringResource(CoreR.string.api_fallback_models_toggle, modelProfiles.size),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Icon(
-                            if (showFallbacks) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-
-                    AnimatedVisibility(visible = showFallbacks) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            modelProfiles.forEach { profile ->
-                                val isActive = profile.baseUrl == ai.baseUrl && profile.model == ai.model
-                                ModelProfileCard(
-                                    profile = profile,
-                                    isActive = isActive,
-                                    onActivate = { viewModel.activateModelProfile(profile.id) },
-                                    onToggleFallback = { viewModel.toggleProfileFallback(profile) },
-                                    onDelete = { viewModel.deleteModelProfile(profile.id) },
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = { showAddModelDialog = true },
-                                shape = CircleShape,
-                                modifier = Modifier.testTag("add_extra_model_button"),
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = null)
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(CoreR.string.model_add))
-                            }
-                        }
-                    }
                 }
             }
-
-            WakeWordSettingsCard(
-                engineType = wakeWordConfig.engineType,
-                accessKeyStored = wakeWordConfig.accessKey,
-                sensitivity = wakeWordConfig.sensitivity,
-                wakeWordEnabled = s.wakeWordEnabled,
-                isListening = isWakeWordListening,
-                isLoading = isWakeWordLoading,
-                isAssetPresent = wakeWordAssetPresent,
-                isBatteryOptimizationIgnored = batteryOptimizationIgnored,
-                lastError = wakeWordError,
-                onSelectEngine = viewModel::saveWakeWordEngine,
-                onSaveKey = viewModel::saveWakeWordKey,
-                onSaveSensitivity = viewModel::saveWakeWordSensitivity,
-                onToggleEnabled = viewModel::setWakeWordEnabled,
-                onRefreshStatus = viewModel::refreshWakeWordStatus,
-            )
 
             VoiceAndSttSettingsCard(
                 voiceConfig = voiceConfig,
@@ -568,72 +486,6 @@ fun SettingsScreen(
                 onSaveStt = viewModel::saveSttConfig,
                 onClearSttKey = viewModel::clearSttApiKey,
             )
-
-            // 4. AI MEMORY SECTION
-            SectionCard(
-                title = stringResource(CoreR.string.settings_memory),
-                statusColor = if (memories.isNotEmpty()) JarvisColors.Success else JarvisColors.Warning,
-                statusLabel = "${memories.size}",
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedTextField(
-                            value = newMemory,
-                            onValueChange = { newMemory = it },
-                            modifier = Modifier.weight(1f),
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            label = { Text(stringResource(CoreR.string.memory_hint)) },
-                        )
-                        IconButton(
-                            onClick = {
-                                viewModel.addMemory(newMemory)
-                                newMemory = ""
-                            },
-                            enabled = newMemory.isNotBlank(),
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = stringResource(CoreR.string.memory_add))
-                        }
-                    }
-                    if (memories.isEmpty()) {
-                        Text(
-                            stringResource(CoreR.string.memory_empty),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        memories.forEach { fact ->
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        fact.fact,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    IconButton(onClick = { viewModel.deleteMemory(fact.id) }) {
-                                        Icon(
-                                            Icons.Default.Delete,
-                                            contentDescription = stringResource(CoreR.string.delete),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
 
             SettingsGroupHeader(stringResource(CoreR.string.settings_group_security))
 
@@ -650,119 +502,13 @@ fun SettingsScreen(
                 )
             }
 
-            // Ulanish va ruxsatlar holati
-            SectionCard(
-                title = stringResource(CoreR.string.permissions_status_title),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatusActionRow(
-                        label = stringResource(CoreR.string.screen_agent_title),
-                        status = stringResource(if (isScreenAgentEnabled) CoreR.string.screen_agent_active else CoreR.string.screen_agent_inactive),
-                        isActive = isScreenAgentEnabled,
-                        onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    },
-                                )
-                            }.onFailure {
-                                Toast.makeText(
-                                    context,
-                                    context.getString(CoreR.string.screen_agent_open_failed),
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                            }
-                        },
-                    )
-                    if (!isScreenAgentEnabled) {
-                        Text(
-                            stringResource(CoreR.string.screen_agent_instruction),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(horizontal = 4.dp),
-                        )
-                    }
-                }
-            }
-
-            PhonePermissionsCard()
-
             SettingsGroupHeader(stringResource(CoreR.string.settings_group_app))
 
-            // 3. CONNECTED PHONE APPS SECTION
-            SectionCard(
-                title = stringResource(CoreR.string.nav_connected_apps),
-            ) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onOpenConnectedApps)
-                        .testTag("settings_connected_apps_card"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(42.dp),
-                    ) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Default.Apps,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                        }
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            stringResource(CoreR.string.settings_connected_apps_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            stringResource(CoreR.string.settings_connected_apps_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ) {
-                        Text(
-                            stringResource(CoreR.string.connected_apps_count_badge, s.connectedApps.size),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
-                    }
-                    Icon(
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            // 4. LANGUAGE & SYSTEM TOGGLES (No Theme / Dark Mode clutter)
+            // 4. SYSTEM TOGGLES (No Theme / Dark Mode clutter)
             SectionCard(
                 title = stringResource(CoreR.string.settings_general_title),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        stringResource(CoreR.string.settings_language),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    ChipRow(AppLanguage.entries, s.language, { it.label() }, viewModel::setLanguage)
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     ToggleRow(
                         label = stringResource(CoreR.string.toggle_agent_tools),
                         checked = s.agentToolsEnabled,
@@ -893,16 +639,6 @@ fun SettingsScreen(
     }
 
 
-    if (showAddModelDialog) {
-        AddModelProfileDialog(
-            onDismiss = { showAddModelDialog = false },
-            onSave = { pName, pUrl, pModel, pKey, pFallback ->
-                viewModel.saveModelProfile(pName, pUrl, pModel, pKey, pFallback)
-                showAddModelDialog = false
-            },
-        )
-    }
-
     if (showDeleteKeyDialog) {
         AlertDialog(
             containerColor = MaterialTheme.colorScheme.surface,
@@ -941,17 +677,4 @@ fun SettingsScreen(
         )
     }
 
-    if (showModelPickerDialog) {
-        DiscoveredModelPickerDialog(
-            models = capabilities.models,
-            currentModel = ai.model.ifBlank { model },
-            onSelect = { picked ->
-                model = picked.id
-                savedToast = false
-                showModelPickerDialog = false
-                viewModel.selectModel(picked.id)
-            },
-            onDismiss = { showModelPickerDialog = false },
-        )
-    }
 }

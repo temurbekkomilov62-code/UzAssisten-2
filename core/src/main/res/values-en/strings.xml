@@ -434,6 +434,7 @@
     <string name="jarvis_voice_mode_standard">Oddiy</string>
     <string name="jarvis_voice_mode_http_fallback">Oddiy (HTTP zaxira)</string>
     <string name="jarvis_voice_mode_realtime">Realtime</string>
+    <string name="jarvis_voice_mode_google">Google voice</string>
     <string name="jarvis_stop_label">STOP</string>
     <string name="api_key_masked_summary">Saved key: %1$s</string>
     <string name="api_key_delete_button">Kalitni o\'chirish</string>
