@@ -46,6 +46,7 @@ export async function runAskPipeline(params: {
     );
 
   const tools = useTools ? getAgentTools() : [];
+  const toolImages: Attachment[] = [];
   const hasImages = attachments.some((a) => a.mimeType.startsWith('image/') && a.base64Data);
 
   if (tools.length > 0 && !hasImages && !isConversational) {
@@ -124,6 +125,7 @@ export async function runAskPipeline(params: {
       });
 
       toolSteps.push(step);
+      if (res.attachedImage) toolImages.push(res.attachedImage);
       callbacks.onToolStep(step);
       scratch.push(`[Qadam ${stepNum}] ${tool.name}: ${res.output.slice(0, 900)}`);
 
@@ -224,7 +226,7 @@ export async function runAskPipeline(params: {
       createdAt: Date.now(),
       sources: [],
       related: [],
-      attachments,
+      attachments: [...attachments, ...toolImages],
       toolSteps: [],
     },
   ];

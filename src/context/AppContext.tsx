@@ -1,6 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { ApiConfigPolicy } from '../domain/apiConfigPolicy';
 import { createTranslator, resolveLanguageTag } from '../i18n/useTranslation';
+import { refreshOAuthStatus } from '../services/connectorsService';
+import { DeviceWorkspaceService } from '../services/deviceWorkspace';
+import { initGoogleWorkspaceAuth } from '../services/googleWorkspace';
 import { StorageService, subscribeStore } from '../services/storage';
 import type {
   AiConfig,
@@ -27,6 +30,8 @@ export type RouteName =
   | 'voice_call'
   | 'settings'
   | 'connected_apps'
+  | 'device_files'
+  | 'connectors'
   | 'agents';
 
 export interface ChatLaunchParams {
@@ -72,6 +77,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const refreshStore = useCallback(() => setTick((x) => x + 1), []);
 
   useEffect(() => subscribeStore(refreshStore), [refreshStore]);
+
+  useEffect(() => {
+    const cfg = StorageService.getAiConfig();
+    if (ApiConfigPolicy.isConfigUsable(cfg) && !StorageService.getAiTraining()) {
+      StorageService.refreshAiTraining(cfg);
+    }
+    initGoogleWorkspaceAuth();
+    void refreshOAuthStatus();
+    void DeviceWorkspaceService.initAutoRestore();
+  }, []);
 
   // Read reactive snapshots from StorageService
   void tick;

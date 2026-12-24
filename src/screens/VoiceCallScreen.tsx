@@ -14,6 +14,9 @@ import { JarvisOrb } from '../components/JarvisOrb';
 import { useApp } from '../context/AppContext';
 import { ApiConfigPolicy } from '../domain/apiConfigPolicy';
 import { runAskPipeline } from '../domain/askPipeline';
+import { buildConnectorsSummary } from '../services/connectorsService';
+import { DeviceWorkspaceService } from '../services/deviceWorkspace';
+import { executeWebAppAction } from '../services/phoneAppsCatalog';
 import {
   isSpeechRecognitionSupported,
   speakText,
@@ -21,7 +24,8 @@ import {
   startSpeechRecognition,
   stopSpeaking,
 } from '../services/speechService';
-import type { Attachment, ChatMessage, JarvisOrbState } from '../types/models';
+import { StorageService } from '../services/storage';
+import type { Attachment, ChatMessage, JarvisOrbState, PromptLang } from '../types/models';
 
 export const VoiceCallScreen: React.FC = () => {
   const { t, lang, goBack, navigate, aiConfig, settings, memoryFacts, accountProfile } = useApp();
@@ -107,6 +111,13 @@ export const VoiceCallScreen: React.FC = () => {
     abortRef.current = controller;
     const attachments = captureCameraFrame();
 
+    const callLang: PromptLang = voiceLang.startsWith('ru')
+      ? 'RU'
+      : voiceLang.startsWith('en')
+        ? 'EN'
+        : 'UZ';
+    const liveFilesSummary = await DeviceWorkspaceService.buildLiveFilesSummary();
+
     try {
       let fullReply = '';
       await runAskPipeline({
@@ -116,10 +127,15 @@ export const VoiceCallScreen: React.FC = () => {
         ctx: {
           date: new Date().toISOString().slice(0, 10),
           location: 'Tashkent',
-          language: voiceLang.startsWith('ru') ? 'RU' : voiceLang.startsWith('en') ? 'EN' : 'UZ',
+          language: callLang,
           focus: 'ALL',
           memory: memoryFacts.map((m) => `- ${m.content}`).join('\n'),
           spaceInstructions: 'Ovozli muloqot: qisqa, tabiiy va aniq 1-3 gapda javob ber.',
+          workspaceCapabilities: StorageService.buildWorkspaceBriefing(
+            callLang,
+            liveFilesSummary,
+            buildConnectorsSummary(),
+          ),
           fileContext: '',
           accountSummary: accountProfile.displayName || '',
           connectedAppsSummary: settings.connectedApps.join(', '),
@@ -131,7 +147,26 @@ export const VoiceCallScreen: React.FC = () => {
         signal: controller.signal,
         callbacks: {
           onStatus: () => {},
-          onToolStep: () => {},
+          onToolStep: (step) => {
+            if (!step.isBlocked && !step.isDangerous && step.actionPayload) {
+              if (
+                settings.autoRunAppActions &&
+                (step.actionType === 'OPEN_APP' || step.actionType === 'APP_ACTION')
+              ) {
+                try {
+                  executeWebAppAction(JSON.parse(step.actionPayload), settings.blockedApps);
+                } catch {
+                  // ignore
+                }
+              } else if (step.actionType === 'OPEN_URL') {
+                const a = document.createElement('a');
+                a.href = step.actionPayload;
+                a.target = '_blank';
+                a.rel = 'noopener noreferrer';
+                a.click();
+              }
+            }
+          },
           onSources: () => {},
           onToken: (chunk) => {
             fullReply += chunk;

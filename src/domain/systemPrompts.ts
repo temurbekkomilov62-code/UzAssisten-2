@@ -17,6 +17,7 @@ interface LangTexts {
   focus: Partial<Record<Focus, string>>;
   headMemory: string;
   headSpace: string;
+  headWorkspace: string;
   headFile: string;
   headTools: string;
   headSources: string;
@@ -60,6 +61,7 @@ Foydalanuvchi savoliga {search_results} ichidagi manbalarga tayanib javob ber. M
   },
   headMemory: 'Xotira (foydalanuvchi faktlari)',
   headSpace: "Space ko'rsatmalari",
+  headWorkspace: 'Ilova imkoniyatlari, rollar va fayl/rasm saqlanish manzili',
   headFile: 'Fayl matni',
   headTools: 'Bajarilgan asbob natijalari',
   headSources: 'Manbalar',
@@ -101,6 +103,7 @@ const RU: LangTexts = {
   },
   headMemory: 'Память (факты о пользователе)',
   headSpace: 'Инструкции пространства',
+  headWorkspace: 'Возможности приложения, роли и места сохранения файлов/картинок',
   headFile: 'Текст файла',
   headTools: 'Результаты инструментов',
   headSources: 'Источники',
@@ -141,6 +144,7 @@ Answer the user's question based on {search_results}. Do not invent facts. If in
   },
   headMemory: 'Memory (facts about the user)',
   headSpace: 'Space instructions',
+  headWorkspace: 'Workspace capabilities & file/image output locations',
   headFile: 'File text',
   headTools: 'Tool execution results',
   headSources: 'Sources',
@@ -197,6 +201,8 @@ export const SystemPrompts = {
     if (ctx.connectedAppsSummary.trim())
       out += `\n\n# Connected Apps\n${ctx.connectedAppsSummary.trim()}`;
     if (ctx.screenAgentSummary.trim()) out += `\n\n# Agent Status\n${ctx.screenAgentSummary.trim()}`;
+    if (ctx.workspaceCapabilities.trim())
+      out += `\n\n# ${t.headWorkspace}\n${ctx.workspaceCapabilities.trim()}`;
     if (ctx.spaceInstructions.trim())
       out += `\n\n# ${t.headSpace}\n${ctx.spaceInstructions.trim()}`;
     if (ctx.fileContext.trim()) out += `\n\n# ${t.headFile}\n${ctx.fileContext.trim()}`;
@@ -227,6 +233,8 @@ export const SystemPrompts = {
     if (ctx?.accountSummary.trim()) extras.push(`Profil: ${ctx.accountSummary.trim()}`);
     if (ctx?.connectedAppsSummary.trim())
       extras.push(`Ulangan ilovalar:\n${ctx.connectedAppsSummary.trim()}`);
+    if (ctx?.workspaceCapabilities.trim())
+      extras.push(`Ish maydoni va natija manzillari:\n${ctx.workspaceCapabilities.trim()}`);
     const extraBlock = extras.length ? `\n\nKontekst:\n${extras.join('\n')}` : '';
 
     if (lang === 'RU') {
@@ -235,7 +243,7 @@ export const SystemPrompts = {
 ${toolList}
 
 ВЫСШИЙ ПРИОРИТЕТ БЕЗОПАСНОСТИ: Опасные действия (SMS, звонки, отправка email/сообщений) требуют подтверждения в UI.
-Для вызова инструмента верни ТОЛЬКО JSON:
+Если нужно просмотреть/открыть/изменить файлы или картинки на устройстве, запустить/настроить приложения, создать файл/картинку или выполнить расчёт — верни ТОЛЬКО JSON:
 {"action":"tool","tool":"ИМЯ","args":{"ключ":"значение"}}
 Когда всё выполнено или инструменты не нужны, верни ТОЛЬКО:
 {"action":"final"}`;
@@ -246,7 +254,7 @@ Available tools:
 ${toolList}
 
 HIGHEST PRIORITY SAFETY: Dangerous actions (SMS, phone calls, sending email/messages) require confirmation in UI.
-To invoke a tool, return ONLY JSON:
+To inspect, open, or edit device files/images, inspect/run phone apps, create files/images, or run tools, return ONLY JSON:
 {"action":"tool","tool":"TOOL_NAME","args":{"key":"value"}}
 When done or for regular conversation, return ONLY:
 {"action":"final"}`;
@@ -256,7 +264,7 @@ Mavjud asboblar:
 ${toolList}
 
 ENG USTUVOR XAVFSIZLIK QOIDASI: SMS yuborish, qo'ng'iroq qilish, email/xabar yuborish kabi xavfli amallar UI da "Yuboraymi, janob?" tasdig'idan o'tadi.
-Agar hisob-kitob, fayl yaratish (.pdf/.csv/.md/.txt/.html), rasm generatsiya, aqlli eslatma, xotira, URL, GitHub yoki ilova ochish/boshqarish kerak bo'lsa FAQAT JSON qaytar:
+Agar qurilmadagi fayl/rasmlarni ko'rish, o'qish, ochish yoki tahrirlash, o'rnatilgan ilovalarni ko'rish/ochish/vazifa bajarish, hisob-kitob, fayl yaratish (.pdf/.csv/.md/.txt/.html), rasm generatsiya, eslatma, xotira yoki URL kerak bo'lsa FAQAT JSON qaytar:
 {"action":"tool","tool":"ASBOB_NOMI","args":{"kalit":"qiymat"}}
 Oddiy savol yoki asboblar bajarilib bo'lganda FAQAT qaytar:
 {"action":"final"}`;

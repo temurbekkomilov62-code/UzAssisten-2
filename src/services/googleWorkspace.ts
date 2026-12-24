@@ -1,0 +1,478 @@
+import {
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import { firebaseAuth } from './firebaseClient';
+
+export const WORKSPACE_SCOPES = [
+  'https://www.googleapis.com/auth/drive.readonly',
+  'https://www.googleapis.com/auth/drive.file',
+  'https://www.googleapis.com/auth/gmail.readonly',
+  'https://www.googleapis.com/auth/gmail.send',
+  'https://www.googleapis.com/auth/calendar.readonly',
+  'https://www.googleapis.com/auth/calendar.events',
+  'https://www.googleapis.com/auth/documents',
+  'https://www.googleapis.com/auth/spreadsheets',
+] as const;
+
+const provider = new GoogleAuthProvider();
+WORKSPACE_SCOPES.forEach((s) => provider.addScope(s));
+provider.setCustomParameters({ prompt: 'consent' });
+
+// Security rule: keep access token strictly in memory (never localStorage/sessionStorage)
+let isSigningIn = false;
+let cachedAccessToken: string | null = null;
+let currentGoogleUser: User | null = null;
+
+type Listener = () => void;
+const listeners = new Set<Listener>();
+
+function notify() {
+  listeners.forEach((fn) => fn());
+}
+
+export function subscribeGoogleWorkspace(listener: Listener): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+let initialized = false;
+export function initGoogleWorkspaceAuth(): void {
+  if (initialized) return;
+  initialized = true;
+  onAuthStateChanged(firebaseAuth, (user) => {
+    currentGoogleUser = user;
+    if (!user && !isSigningIn) {
+      cachedAccessToken = null;
+    }
+    notify();
+  });
+}
+
+export async function signInWithGoogleWorkspace(): Promise<{ user: User; accessToken: string }> {
+  isSigningIn = true;
+  try {
+    const result = await signInWithPopup(firebaseAuth, provider);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    if (!credential?.accessToken) {
+      throw new Error('Google kirish ruxsat kaliti olinmadi. Qayta urinib ko‘ring.');
+    }
+    cachedAccessToken = credential.accessToken;
+    currentGoogleUser = result.user;
+    notify();
+    return { user: result.user, accessToken: cachedAccessToken };
+  } finally {
+    isSigningIn = false;
+  }
+}
+
+export async function signOutGoogleWorkspace(): Promise<void> {
+  cachedAccessToken = null;
+  currentGoogleUser = null;
+  await signOut(firebaseAuth);
+  notify();
+}
+
+export function getGoogleWorkspaceState(): {
+  user: User | null;
+  hasToken: boolean;
+  email: string;
+  displayName: string;
+  photoUrl: string;
+} {
+  return {
+    user: currentGoogleUser,
+    hasToken: Boolean(cachedAccessToken),
+    email: currentGoogleUser?.email || '',
+    displayName: currentGoogleUser?.displayName || '',
+    photoUrl: currentGoogleUser?.photoURL || '',
+  };
+}
+
+export function requireGoogleAccessToken(): string {
+  if (!cachedAccessToken) {
+    throw new Error('Google hisobiga ulanish yoki qayta kirish kerak (Connectors -> Google).');
+  }
+  return cachedAccessToken;
+}
+
+async function googleApiFetch<T>(url: string, init: RequestInit = {}): Promise<T> {
+  const token = requireGoogleAccessToken();
+  const res = await fetch(url, {
+    ...init,
+    headers: {
+      ...(init.headers || {}),
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  if (res.status === 401) {
+    cachedAccessToken = null;
+    notify();
+    throw new Error('Google sessiyasi muddati tugadi (401). Connectors bo‘limidan qayta kiring.');
+  }
+  if (!res.ok) {
+    const txt = await res.text().catch(() => '');
+    throw new Error(`Google API xatosi (HTTP ${res.status}): ${txt.slice(0, 180)}`);
+  }
+  if (res.status === 204) return {} as T;
+  return (await res.json()) as T;
+}
+
+// ---------- GOOGLE DRIVE ----------
+export interface DriveFileItem {
+  id: string;
+  name: string;
+  mimeType: string;
+  modifiedTime?: string;
+  size?: string;
+  webViewLink?: string;
+}
+
+export async function listDriveFiles(queryText = '', pageSize = 15): Promise<DriveFileItem[]> {
+  const parts = ['trashed = false'];
+  if (queryText.trim()) {
+    const escaped = queryText.trim().replace(/'/g, "\\'");
+    parts.push(`name contains '${escaped}'`);
+  }
+  const params = new URLSearchParams({
+    q: parts.join(' and '),
+    pageSize: String(pageSize),
+    orderBy: 'modifiedTime desc',
+    fields: 'files(id,name,mimeType,modifiedTime,size,webViewLink)',
+  });
+  const data = await googleApiFetch<{ files?: DriveFileItem[] }>(
+    `https://www.googleapis.com/drive/v3/files?${params.toString()}`,
+  );
+  return data.files || [];
+}
+
+export async function readDriveFileText(fileId: string, mimeType = ''): Promise<string> {
+  const token = requireGoogleAccessToken();
+  const isGoogleDoc = mimeType === 'application/vnd.google-apps.document';
+  const isGoogleSheet = mimeType === 'application/vnd.google-apps.spreadsheet';
+  const url = isGoogleDoc
+    ? `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}/export?mimeType=text/plain`
+    : isGoogleSheet
+      ? `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}/export?mimeType=text/csv`
+      : `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`;
+
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  if (res.status === 401) {
+    cachedAccessToken = null;
+    notify();
+    throw new Error('Google sessiyasi muddati tugadi (401). Qayta kiring.');
+  }
+  if (!res.ok) {
+    const txt = await res.text().catch(() => '');
+    throw new Error(`Drive fayl o‘qilmadi (HTTP ${res.status}): ${txt.slice(0, 140)}`);
+  }
+  const txt = await res.text();
+  return txt.slice(0, 8000);
+}
+
+export async function createDriveFile(
+  name: string,
+  content: string,
+  mimeType = 'text/plain',
+  existingFileId?: string,
+): Promise<DriveFileItem> {
+  const token = requireGoogleAccessToken();
+  const boundary = `uzassistent_${Date.now()}`;
+  const metadata = JSON.stringify({ name, mimeType });
+  const body =
+    `--${boundary}\r\n` +
+    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+    `${metadata}\r\n` +
+    `--${boundary}\r\n` +
+    `Content-Type: ${mimeType}; charset=UTF-8\r\n\r\n` +
+    `${content}\r\n` +
+    `--${boundary}--`;
+
+  const url = existingFileId
+    ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(existingFileId)}?uploadType=multipart&fields=id,name,mimeType,modifiedTime,webViewLink`
+    : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,modifiedTime,webViewLink';
+
+  const res = await fetch(url, {
+    method: existingFileId ? 'PATCH' : 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': `multipart/related; boundary=${boundary}`,
+    },
+    body,
+  });
+  if (!res.ok) {
+    const txt = await res.text().catch(() => '');
+    throw new Error(`Drive fayl saqlanmadi (HTTP ${res.status}): ${txt.slice(0, 160)}`);
+  }
+  return (await res.json()) as DriveFileItem;
+}
+
+// ---------- GMAIL ----------
+export interface GmailMessageSummary {
+  id: string;
+  threadId: string;
+  subject: string;
+  from: string;
+  date: string;
+  snippet: string;
+}
+
+function decodeBase64Url(str: string): string {
+  try {
+    const b64 = str.replace(/-/g, '+').replace(/_/g, '/');
+    const bin = atob(b64);
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    return new TextDecoder().decode(bytes);
+  } catch {
+    return '';
+  }
+}
+
+export async function listGmailMessages(queryText = '', maxResults = 8): Promise<GmailMessageSummary[]> {
+  const params = new URLSearchParams({ maxResults: String(maxResults) });
+  if (queryText.trim()) params.set('q', queryText.trim());
+  const listData = await googleApiFetch<{ messages?: Array<{ id: string; threadId: string }> }>(
+    `https://gmail.googleapis.com/gmail/v1/users/me/messages?${params.toString()}`,
+  );
+  const items = listData.messages || [];
+  if (items.length === 0) return [];
+
+  const details = await Promise.all(
+    items.slice(0, maxResults).map(async (item) => {
+      const msg = await googleApiFetch<{
+        id: string;
+        threadId: string;
+        snippet?: string;
+        payload?: { headers?: Array<{ name: string; value: string }> };
+      }>(
+        `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(item.id)}?format=metadata&metadataHeaders=Subject&metadataHeaders=From&metadataHeaders=Date`,
+      );
+      const headers = msg.payload?.headers || [];
+      const h = (name: string) => headers.find((x) => x.name.toLowerCase() === name)?.value || '';
+      return {
+        id: msg.id,
+        threadId: msg.threadId,
+        subject: h('subject') || '(Mavzusiz)',
+        from: h('from') || 'Noma’lum',
+        date: h('date') || '',
+        snippet: msg.snippet || '',
+      };
+    }),
+  );
+  return details;
+}
+
+export async function readGmailMessage(messageId: string): Promise<{
+  subject: string;
+  from: string;
+  date: string;
+  body: string;
+}> {
+  const msg = await googleApiFetch<{
+    snippet?: string;
+    payload?: {
+      headers?: Array<{ name: string; value: string }>;
+      body?: { data?: string };
+      parts?: Array<{ mimeType?: string; body?: { data?: string } }>;
+    };
+  }>(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(messageId)}?format=full`);
+  const headers = msg.payload?.headers || [];
+  const h = (name: string) => headers.find((x) => x.name.toLowerCase() === name)?.value || '';
+  const textPart =
+    msg.payload?.parts?.find((p) => p.mimeType === 'text/plain')?.body?.data ||
+    msg.payload?.body?.data ||
+    msg.payload?.parts?.[0]?.body?.data ||
+    '';
+  const body = (textPart ? decodeBase64Url(textPart) : msg.snippet || '').slice(0, 6000);
+  return {
+    subject: h('subject') || '(Mavzusiz)',
+    from: h('from') || '',
+    date: h('date') || '',
+    body,
+  };
+}
+
+export async function sendGmailMessage(to: string, subject: string, body: string): Promise<{ id: string }> {
+  const utf8Mime = [
+    `To: ${to}`,
+    `Subject: =?UTF-8?B?${btoa(unescape(encodeURIComponent(subject)))}?=`,
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset=UTF-8',
+    '',
+    body,
+  ].join('\r\n');
+  const bytes = new TextEncoder().encode(utf8Mime);
+  let bin = '';
+  bytes.forEach((b) => {
+    bin += String.fromCharCode(b);
+  });
+  const raw = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return googleApiFetch<{ id: string }>('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ raw }),
+  });
+}
+
+// ---------- GOOGLE CALENDAR ----------
+export interface CalendarEventItem {
+  id: string;
+  summary: string;
+  start: string;
+  end: string;
+  location?: string;
+  htmlLink?: string;
+}
+
+export async function listCalendarEvents(maxResults = 10): Promise<CalendarEventItem[]> {
+  const params = new URLSearchParams({
+    timeMin: new Date().toISOString(),
+    maxResults: String(maxResults),
+    singleEvents: 'true',
+    orderBy: 'startTime',
+  });
+  const data = await googleApiFetch<{
+    items?: Array<{
+      id: string;
+      summary?: string;
+      location?: string;
+      htmlLink?: string;
+      start?: { dateTime?: string; date?: string };
+      end?: { dateTime?: string; date?: string };
+    }>;
+  }>(`https://www.googleapis.com/calendar/v3/calendars/primary/events?${params.toString()}`);
+
+  return (data.items || []).map((ev) => ({
+    id: ev.id,
+    summary: ev.summary || '(Nomsiz tadbir)',
+    start: ev.start?.dateTime || ev.start?.date || '',
+    end: ev.end?.dateTime || ev.end?.date || '',
+    location: ev.location,
+    htmlLink: ev.htmlLink,
+  }));
+}
+
+export async function createCalendarEvent(input: {
+  summary: string;
+  startIso: string;
+  endIso?: string;
+  description?: string;
+}): Promise<CalendarEventItem> {
+  const startDt = new Date(input.startIso);
+  const startIso = Number.isNaN(startDt.getTime()) ? new Date(Date.now() + 3_600_000).toISOString() : startDt.toISOString();
+  const endIso =
+    input.endIso && !Number.isNaN(new Date(input.endIso).getTime())
+      ? new Date(input.endIso).toISOString()
+      : new Date(new Date(startIso).getTime() + 3_600_000).toISOString();
+
+  const created = await googleApiFetch<{
+    id: string;
+    summary?: string;
+    htmlLink?: string;
+    start?: { dateTime?: string };
+    end?: { dateTime?: string };
+  }>('https://www.googleapis.com/calendar/v3/calendars/primary/events', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      summary: input.summary,
+      description: input.description || '',
+      start: { dateTime: startIso },
+      end: { dateTime: endIso },
+    }),
+  });
+  return {
+    id: created.id,
+    summary: created.summary || input.summary,
+    start: created.start?.dateTime || startIso,
+    end: created.end?.dateTime || endIso,
+    htmlLink: created.htmlLink,
+  };
+}
+
+// ---------- GOOGLE DOCS ----------
+export async function readGoogleDoc(documentId: string): Promise<{ title: string; text: string }> {
+  const doc = await googleApiFetch<{
+    title?: string;
+    body?: {
+      content?: Array<{
+        paragraph?: { elements?: Array<{ textRun?: { content?: string } }> };
+      }>;
+    };
+  }>(`https://docs.googleapis.com/v1/documents/${encodeURIComponent(documentId)}`);
+  const text = (doc.body?.content || [])
+    .flatMap((c) => c.paragraph?.elements || [])
+    .map((e) => e.textRun?.content || '')
+    .join('')
+    .slice(0, 8000);
+  return { title: doc.title || 'Google Doc', text };
+}
+
+export async function createGoogleDoc(title: string, bodyText: string): Promise<{ documentId: string; title: string }> {
+  const created = await googleApiFetch<{ documentId: string; title?: string }>(
+    'https://docs.googleapis.com/v1/documents',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title }),
+    },
+  );
+  if (bodyText.trim()) {
+    await googleApiFetch(
+      `https://docs.googleapis.com/v1/documents/${encodeURIComponent(created.documentId)}:batchUpdate`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requests: [{ insertText: { location: { index: 1 }, text: bodyText } }],
+        }),
+      },
+    );
+  }
+  return { documentId: created.documentId, title: created.title || title };
+}
+
+// ---------- GOOGLE SHEETS ----------
+export async function readGoogleSheet(
+  spreadsheetId: string,
+  range = '',
+): Promise<{ title: string; sheetName: string; values: string[][] }> {
+  const meta = await googleApiFetch<{
+    properties?: { title?: string };
+    sheets?: Array<{ properties?: { title?: string } }>;
+  }>(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}?fields=properties.title,sheets.properties.title`);
+  const firstSheet = meta.sheets?.[0]?.properties?.title || 'Sheet1';
+  const targetRange = range.trim() || `${firstSheet}!A1:Z50`;
+  const data = await googleApiFetch<{ values?: string[][] }>(
+    `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(targetRange)}`,
+  );
+  return {
+    title: meta.properties?.title || 'Google Sheet',
+    sheetName: firstSheet,
+    values: data.values || [],
+  };
+}
+
+export async function appendGoogleSheetRow(
+  spreadsheetId: string,
+  values: string[],
+  range = '',
+): Promise<{ updatedRows: number }> {
+  const meta = await googleApiFetch<{ sheets?: Array<{ properties?: { title?: string } }> }>(
+    `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}?fields=sheets.properties.title`,
+  );
+  const firstSheet = meta.sheets?.[0]?.properties?.title || 'Sheet1';
+  const targetRange = range.trim() || `${firstSheet}!A1`;
+  const resp = await googleApiFetch<{ updates?: { updatedRows?: number } }>(
+    `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(targetRange)}:append?valueInputOption=USER_ENTERED`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ values: [values] }),
+    },
+  );
+  return { updatedRows: resp.updates?.updatedRows ?? 1 };
+}

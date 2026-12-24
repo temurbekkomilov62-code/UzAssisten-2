@@ -1,11 +1,11 @@
 import React from 'react';
 import {
   AudioLines,
-  Compass,
   Database,
   KeyRound,
   Layers,
   MessageSquare,
+  Plug,
   Plus,
   Settings,
   Sparkles,
@@ -20,7 +20,7 @@ interface AppShellProps {
   children: React.ReactNode;
 }
 
-const TOP_ROUTES: RouteName[] = ['home', 'discover', 'library', 'spaces', 'agents'];
+const TOP_ROUTES: RouteName[] = ['home', 'library', 'agents'];
 
 function formatRelativeTime(ts: number, t: (k: string, ...a: Array<string | number>) => string): string {
   const diff = Math.max(0, Date.now() - ts);
@@ -122,16 +122,16 @@ export const AppShell: React.FC<AppShellProps> = ({
             onClick={() => go('voice_call')}
           />
           <DrawerNavItem
-            icon={<Compass className="w-5 h-5" />}
-            label={t('nav_discover')}
-            selected={route === 'discover'}
-            onClick={() => go('discover')}
-          />
-          <DrawerNavItem
             icon={<Layers className="w-5 h-5" />}
             label={t('nav_spaces')}
             selected={route === 'spaces'}
             onClick={() => go('spaces')}
+          />
+          <DrawerNavItem
+            icon={<Plug className="w-5 h-5" />}
+            label="Connectors"
+            selected={route === 'connectors'}
+            onClick={() => go('connectors')}
           />
           <DrawerNavItem
             icon={<KeyRound className="w-5 h-5" />}
@@ -227,10 +227,10 @@ export const AppShell: React.FC<AppShellProps> = ({
       <div className="flex-1 flex flex-col min-w-0 h-full">
         <main className="flex-1 min-h-0 overflow-hidden flex flex-col">{children}</main>
 
-        {/* Bottom Tab Bar (matching AppBottomBar) */}
+        {/* Bottom Tab Bar (clean 2-tab layout: Xona & Suhbatlar) */}
         {showBottomBar && (
           <div className="w-full bg-[var(--surface)] border-t border-[var(--outline-variant)] rounded-t-3xl px-3 py-1.5 shrink-0">
-            <div className="max-w-2xl mx-auto grid grid-cols-4 gap-1.5">
+            <div className="max-w-md mx-auto grid grid-cols-2 gap-2">
               <BottomTabButton
                 icon={<Sparkles className="w-5 h-5" />}
                 label={t('tab_room')}
@@ -238,22 +238,10 @@ export const AppShell: React.FC<AppShellProps> = ({
                 onClick={() => navigate('home')}
               />
               <BottomTabButton
-                icon={<Compass className="w-5 h-5" />}
-                label={t('nav_discover')}
-                selected={route === 'discover'}
-                onClick={() => navigate('discover')}
-              />
-              <BottomTabButton
                 icon={<MessageSquare className="w-5 h-5" />}
                 label={t('tab_chats')}
                 selected={route === 'library'}
                 onClick={() => navigate('library')}
-              />
-              <BottomTabButton
-                icon={<Layers className="w-5 h-5" />}
-                label={t('nav_spaces')}
-                selected={route === 'spaces'}
-                onClick={() => navigate('spaces')}
               />
             </div>
           </div>

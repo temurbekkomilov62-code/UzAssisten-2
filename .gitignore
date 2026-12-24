@@ -1,3 +1,15 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+tsconfig.tsbuildinfo
+
+# Local secrets & environment files
+.env
+.env.local
+.env.*.local
+
+# Generated Capacitor / Android build files
+android/
 *.iml
 .gradle/
 /local.properties
@@ -11,7 +23,8 @@ build/
 *.keystore
 *.apk
 *.aab
-/public/
+
+# AI Studio & temp outputs
 /output/
 /.build-outputs/
 /.aistudio/

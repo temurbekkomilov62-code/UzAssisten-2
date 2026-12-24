@@ -1,9 +1,20 @@
-import React from 'react';
-import { AudioLines, ArrowRight, Menu, MonitorSmartphone, Settings } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AudioLines, ArrowRight, FolderOpen, Menu, MonitorSmartphone, Plug, Settings } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { DeviceWorkspaceService, subscribeDeviceWorkspace } from '../services/deviceWorkspace';
 
 export const AgentsScreen: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu }) => {
   const { t, navigate, settings } = useApp();
+  const [filesCount, setFilesCount] = useState(0);
+  const folderName = DeviceWorkspaceService.getConnectedFolderName();
+
+  useEffect(() => {
+    const refresh = () => {
+      DeviceWorkspaceService.listEntries().then((list) => setFilesCount(list.length));
+    };
+    refresh();
+    return subscribeDeviceWorkspace(refresh);
+  }, []);
 
   return (
     <div className="flex flex-col h-full w-full bg-[var(--bg)]">
@@ -59,6 +70,54 @@ export const AgentsScreen: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu 
           <button
             type="button"
             onClick={() => navigate('connected_apps')}
+            className="h-9 px-4 rounded-full border border-[var(--outline)] bg-[var(--surface-low)] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 hover:border-[var(--accent)] cursor-pointer"
+          >
+            <span>{t('agent_open')}</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* Connectors Hub Card */}
+        <div className="rounded-2xl uz-soft-border p-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-2xl bg-[#8B7CFF]/15 border border-[#8B7CFF]/40 flex items-center justify-center text-[#8B7CFF] shrink-0">
+              <Plug className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="font-display font-semibold text-base">Connectors (Bulut, Git & AI)</div>
+              <div className="text-xs text-[var(--text-secondary)] truncate">
+                Google Drive, Gmail, Calendar, GitHub, Notion, Slack, Spotify va Webhooklar
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('connectors')}
+            className="h-9 px-4 rounded-full border border-[var(--outline)] bg-[var(--surface-low)] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 hover:border-[var(--accent)] cursor-pointer"
+          >
+            <span>{t('agent_open')}</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* Device Files & Images Bridge Card */}
+        <div className="rounded-2xl uz-soft-border p-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-2xl bg-[#2DD4BF]/15 border border-[#2DD4BF]/40 flex items-center justify-center text-[#2DD4BF] shrink-0">
+              <FolderOpen className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="font-display font-semibold text-base">Qurilma fayllari va rasmlar</div>
+              <div className="text-xs text-[var(--text-secondary)] truncate">
+                {folderName
+                  ? `Ulangan jild: ${folderName} • ${filesCount} ta fayl`
+                  : `Ko‘rish, ochish va tahrirlash (${filesCount} ta fayl/rasm)`}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('device_files')}
             className="h-9 px-4 rounded-full border border-[var(--outline)] bg-[var(--surface-low)] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 hover:border-[var(--accent)] cursor-pointer"
           >
             <span>{t('agent_open')}</span>

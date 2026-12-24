@@ -14,150 +14,34 @@ import {
   Subtitles,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import type { Focus, SearchMode } from '../types/models';
+import {
+  DISCOVER_CATEGORIES,
+  DISCOVER_TEMPLATES,
+  type DiscoverCategory,
+} from '../domain/discoverTemplates';
 
-type DiscoverCategory =
-  | 'ALL'
-  | 'AGENT'
-  | 'CREATIVE'
-  | 'CODE'
-  | 'RESEARCH'
-  | 'TEXT'
-  | 'FINANCE'
-  | 'EDU';
-
-interface DiscoverTemplate {
-  id: string;
-  category: DiscoverCategory;
-  titleKey: string;
-  descKey: string;
-  promptKey: string;
-  mode: SearchMode;
-  focus: Focus;
-  icon: React.ReactNode;
-}
-
-const CATEGORIES: Array<{ id: DiscoverCategory; labelKey: string }> = [
-  { id: 'ALL', labelKey: 'cat_all' },
-  { id: 'AGENT', labelKey: 'cat_agent' },
-  { id: 'CREATIVE', labelKey: 'cat_creative' },
-  { id: 'CODE', labelKey: 'cat_code' },
-  { id: 'RESEARCH', labelKey: 'cat_research' },
-  { id: 'TEXT', labelKey: 'cat_text' },
-  { id: 'FINANCE', labelKey: 'cat_finance' },
-  { id: 'EDU', labelKey: 'cat_edu' },
-];
-
-const TEMPLATES: DiscoverTemplate[] = [
-  {
-    id: 'file_creator',
-    category: 'AGENT',
-    titleKey: 'tpl_file_title',
-    descKey: 'tpl_file_desc',
-    promptKey: 'tpl_file_prompt',
-    mode: 'QUICK',
-    focus: 'ALL',
-    icon: <FilePlus2 className="w-5 h-5" />,
-  },
-  {
-    id: 'image_gen',
-    category: 'CREATIVE',
-    titleKey: 'tpl_img_title',
-    descKey: 'tpl_img_desc',
-    promptKey: 'tpl_img_prompt',
-    mode: 'QUICK',
-    focus: 'ALL',
-    icon: <Sparkles className="w-5 h-5" />,
-  },
-  {
-    id: 'reminder_planner',
-    category: 'AGENT',
-    titleKey: 'tpl_rem_title',
-    descKey: 'tpl_rem_desc',
-    promptKey: 'tpl_rem_prompt',
-    mode: 'QUICK',
-    focus: 'ALL',
-    icon: <BellRing className="w-5 h-5" />,
-  },
-  {
-    id: 'code_arch',
-    category: 'CODE',
-    titleKey: 'tpl_code_title',
-    descKey: 'tpl_code_desc',
-    promptKey: 'tpl_code_prompt',
-    mode: 'PRO',
-    focus: 'ALL',
-    icon: <Code2 className="w-5 h-5" />,
-  },
-  {
-    id: 'deep_research',
-    category: 'RESEARCH',
-    titleKey: 'tpl_deep_title',
-    descKey: 'tpl_deep_desc',
-    promptKey: 'tpl_deep_prompt',
-    mode: 'DEEP',
-    focus: 'ACADEMIC',
-    icon: <Globe className="w-5 h-5" />,
-  },
-  {
-    id: 'web_reader',
-    category: 'RESEARCH',
-    titleKey: 'tpl_url_title',
-    descKey: 'tpl_url_desc',
-    promptKey: 'tpl_url_prompt',
-    mode: 'QUICK',
-    focus: 'ALL',
-    icon: <Subtitles className="w-5 h-5" />,
-  },
-  {
-    id: 'phone_agent',
-    category: 'AGENT',
-    titleKey: 'tpl_phone_title',
-    descKey: 'tpl_phone_desc',
-    promptKey: 'tpl_phone_prompt',
-    mode: 'QUICK',
-    focus: 'ALL',
-    icon: <AlarmClock className="w-5 h-5" />,
-  },
-  {
-    id: 'translator',
-    category: 'TEXT',
-    titleKey: 'tpl_trans_title',
-    descKey: 'tpl_trans_desc',
-    promptKey: 'tpl_trans_prompt',
-    mode: 'QUICK',
-    focus: 'ALL',
-    icon: <Languages className="w-5 h-5" />,
-  },
-  {
-    id: 'finance',
-    category: 'FINANCE',
-    titleKey: 'tpl_fin_title',
-    descKey: 'tpl_fin_desc',
-    promptKey: 'tpl_fin_prompt',
-    mode: 'PRO',
-    focus: 'FINANCE',
-    icon: <BarChart3 className="w-5 h-5" />,
-  },
-  {
-    id: 'study',
-    category: 'EDU',
-    titleKey: 'tpl_study_title',
-    descKey: 'tpl_study_desc',
-    promptKey: 'tpl_study_prompt',
-    mode: 'PRO',
-    focus: 'ACADEMIC',
-    icon: <GraduationCap className="w-5 h-5" />,
-  },
-];
+const TEMPLATE_ICONS: Record<string, React.ReactNode> = {
+  file_creator: <FilePlus2 className="w-5 h-5" />,
+  image_gen: <Sparkles className="w-5 h-5" />,
+  reminder_planner: <BellRing className="w-5 h-5" />,
+  code_arch: <Code2 className="w-5 h-5" />,
+  deep_research: <Globe className="w-5 h-5" />,
+  web_reader: <Subtitles className="w-5 h-5" />,
+  phone_agent: <AlarmClock className="w-5 h-5" />,
+  translator: <Languages className="w-5 h-5" />,
+  finance: <BarChart3 className="w-5 h-5" />,
+  study: <GraduationCap className="w-5 h-5" />,
+};
 
 export const DiscoverScreen: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu }) => {
   const { t, navigate } = useApp();
   const [selectedCat, setSelectedCat] = useState<DiscoverCategory>('ALL');
 
   const filtered =
-    selectedCat === 'ALL' ? TEMPLATES : TEMPLATES.filter((item) => item.category === selectedCat);
-  const spotlight = TEMPLATES[0];
+    selectedCat === 'ALL'
+      ? DISCOVER_TEMPLATES
+      : DISCOVER_TEMPLATES.filter((item) => item.category === selectedCat);
+  const spotlight = DISCOVER_TEMPLATES[0];
 
   return (
     <div className="flex flex-col h-full w-full bg-[var(--bg)]">
@@ -179,7 +63,7 @@ export const DiscoverScreen: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMen
 
         {/* Category Pills */}
         <div className="flex items-center gap-2 overflow-x-auto px-5 py-2 shrink-0">
-          {CATEGORIES.map((cat) => {
+          {DISCOVER_CATEGORIES.map((cat) => {
             const active = selectedCat === cat.id;
             return (
               <button
@@ -231,7 +115,7 @@ export const DiscoverScreen: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMen
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {filtered.map((item) => {
               const catLabel = t(
-                CATEGORIES.find((c) => c.id === item.category)?.labelKey || 'cat_all',
+                DISCOVER_CATEGORIES.find((c) => c.id === item.category)?.labelKey || 'cat_all',
               );
               return (
                 <button
@@ -248,7 +132,7 @@ export const DiscoverScreen: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMen
                 >
                   <div className="flex items-center justify-between w-full">
                     <div className="w-9 h-9 rounded-xl bg-[var(--surface-low)] flex items-center justify-center text-[var(--text-primary)]">
-                      {item.icon}
+                      {TEMPLATE_ICONS[item.id] ?? <Sparkles className="w-5 h-5" />}
                     </div>
                     <span className="font-mono-code text-[10px] uppercase text-[var(--text-secondary)]">
                       {catLabel}

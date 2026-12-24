@@ -4,10 +4,12 @@ import {
   Check,
   Grid,
   Play,
+  Plus,
   Search,
   Send,
   ShieldAlert,
   Sparkles,
+  Trash2,
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -16,7 +18,7 @@ import { DangerousActionPolicy } from '../domain/dangerousActionPolicy';
 import {
   AppActionPayload,
   executeWebAppAction,
-  PHONE_APPS_CATALOG,
+  getAllPhoneApps,
 } from '../services/phoneAppsCatalog';
 import { StorageService } from '../services/storage';
 import type { PhoneAppActionKind, PhoneAppEntry } from '../types/models';
@@ -33,10 +35,15 @@ export const ConnectedAppsScreen: React.FC = () => {
   const [text, setText] = useState('');
   const [toastMsg, setToastMsg] = useState('');
   const [pendingDanger, setPendingDanger] = useState<AppActionPayload | null>(null);
+  const [showAddCustom, setShowAddCustom] = useState(false);
+  const [customLabel, setCustomLabel] = useState('');
+  const [customUrl, setCustomUrl] = useState('');
+  const [customPkg, setCustomPkg] = useState('');
 
+  const allApps = getAllPhoneApps();
   const connectedSet = new Set(settings.connectedApps);
 
-  const filtered = PHONE_APPS_CATALOG.filter((app) => {
+  const filtered = allApps.filter((app) => {
     const matchesSearch =
       !search.trim() ||
       app.label.toLowerCase().includes(search.toLowerCase()) ||
@@ -147,7 +154,7 @@ export const ConnectedAppsScreen: React.FC = () => {
                   : 'bg-[var(--surface-low)] border-[var(--outline-variant)]'
               }`}
             >
-              {t('connected_apps_filter_all', PHONE_APPS_CATALOG.length)}
+              {t('connected_apps_filter_all', allApps.length)}
             </button>
             <button
               type="button"
@@ -159,6 +166,14 @@ export const ConnectedAppsScreen: React.FC = () => {
               }`}
             >
               {t('connected_apps_filter_connected', settings.connectedApps.length)}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAddCustom(true)}
+              className="ml-auto px-3.5 py-1.5 rounded-full border border-[#38D3D8]/50 bg-[#38D3D8]/10 text-[#38D3D8] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Ilova qo‘shish</span>
             </button>
           </div>
         </div>
@@ -223,20 +238,37 @@ export const ConnectedAppsScreen: React.FC = () => {
                       </span>
                     ))}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTaskApp(app);
-                      setSelectedAction(app.supportedActions[0] || 'open');
-                      setTarget('');
-                      setTitle('');
-                      setText('');
-                    }}
-                    className="h-8 px-3 rounded-full text-xs font-medium text-[var(--primary)] hover:bg-[var(--primary)]/10 inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Play className="w-3.5 h-3.5" />
-                    <span>{t('connected_apps_run_task')}</span>
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    {app.isCustom && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          StorageService.deleteCustomApp(app.packageName);
+                          updateSettings({
+                            connectedApps: settings.connectedApps.filter((x) => x !== app.packageName),
+                          });
+                        }}
+                        className="p-1.5 rounded-lg hover:bg-[var(--surface-mid)] text-[var(--text-secondary)] hover:text-[#FF5A67] cursor-pointer"
+                        title={t('delete')}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTaskApp(app);
+                        setSelectedAction(app.supportedActions[0] || 'open');
+                        setTarget('');
+                        setTitle('');
+                        setText('');
+                      }}
+                      className="h-8 px-3 rounded-full text-xs font-medium text-[var(--primary)] hover:bg-[var(--primary)]/10 inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Play className="w-3.5 h-3.5" />
+                      <span>{t('connected_apps_run_task')}</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             );
@@ -386,6 +418,85 @@ export const ConnectedAppsScreen: React.FC = () => {
                 className="px-4 py-2 rounded-full bg-[#2DD4BF] text-[#042F2E] text-xs font-semibold cursor-pointer"
               >
                 {t('confirm_yes')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Add Custom Phone App Modal */}
+      {showAddCustom && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+          onClick={() => setShowAddCustom(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl bg-[var(--surface)] border border-[var(--outline)] p-5 space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display font-semibold text-base">Telefondagi ilovani qo‘shish</h3>
+              <button
+                type="button"
+                onClick={() => setShowAddCustom(false)}
+                className="p-1 rounded-lg hover:bg-[var(--surface-mid)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <input
+              type="text"
+              value={customLabel}
+              onChange={(e) => setCustomLabel(e.target.value)}
+              placeholder="Ilova nomi (masalan: Notion, OLX, MyGov)"
+              className="w-full h-10 px-3 rounded-xl bg-[var(--surface-low)] border border-[var(--outline)] text-sm focus:outline-none"
+            />
+            <input
+              type="text"
+              value={customUrl}
+              onChange={(e) => setCustomUrl(e.target.value)}
+              placeholder="Veb-manzil yoki URL (masalan: https://notion.so)"
+              className="w-full h-10 px-3 rounded-xl bg-[var(--surface-low)] border border-[var(--outline)] font-mono-code text-xs focus:outline-none"
+            />
+            <input
+              type="text"
+              value={customPkg}
+              onChange={(e) => setCustomPkg(e.target.value)}
+              placeholder="Paket nomi (ixtiyoriy, masalan: notion.id)"
+              className="w-full h-10 px-3 rounded-xl bg-[var(--surface-low)] border border-[var(--outline)] font-mono-code text-xs focus:outline-none"
+            />
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowAddCustom(false)}
+                className="px-4 py-2 rounded-full text-sm cursor-pointer"
+              >
+                {t('cancel')}
+              </button>
+              <button
+                type="button"
+                disabled={!customLabel.trim() || !customUrl.trim()}
+                onClick={() => {
+                  const rawUrl = customUrl.trim();
+                  const webUrl = rawUrl.includes('://') || rawUrl.includes(':') ? rawUrl : `https://${rawUrl}`;
+                  const created = StorageService.saveCustomApp({
+                    packageName: customPkg.trim(),
+                    label: customLabel.trim(),
+                    category: 'Custom',
+                    webUrl,
+                    supportedActions: ['open', 'search', 'share'],
+                  });
+                  if (!settings.connectedApps.includes(created.packageName)) {
+                    updateSettings({ connectedApps: [created.packageName, ...settings.connectedApps] });
+                  }
+                  setCustomLabel('');
+                  setCustomUrl('');
+                  setCustomPkg('');
+                  setShowAddCustom(false);
+                  showToast(`${created.label} qo‘shildi va ulandi.`);
+                }}
+                className="px-4 py-2 rounded-full uz-primary-cta text-sm font-semibold cursor-pointer"
+              >
+                {t('save')}
               </button>
             </div>
           </div>

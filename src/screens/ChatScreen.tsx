@@ -37,13 +37,29 @@ import { ApiConfigPolicy } from '../domain/apiConfigPolicy';
 import { PipelineStepStatus, runAskPipeline } from '../domain/askPipeline';
 import { DangerousActionPolicy } from '../domain/dangerousActionPolicy';
 import { buildDocumentRagContext } from '../domain/documentRag';
+import {
+  buildConnectorsSummary,
+  runCustomWebhookConnector,
+  sendSlackMessage,
+  sendTelegramMessage,
+} from '../services/connectorsService';
+import { DeviceWorkspaceService } from '../services/deviceWorkspace';
+import {
+  appendGoogleSheetRow,
+  createCalendarEvent,
+  createDriveFile,
+  createGoogleDoc,
+  sendGmailMessage,
+} from '../services/googleWorkspace';
 import { executeWebAppAction } from '../services/phoneAppsCatalog';
 import {
+  createStreamingSpeechQueue,
   isSpeechRecognitionSupported,
   speakText,
   SpeechRecognizerHandle,
   startSpeechRecognition,
   stopSpeaking,
+  type StreamingSpeechQueue,
 } from '../services/speechService';
 import { nextId, StorageService } from '../services/storage';
 import type {
@@ -64,6 +80,7 @@ export const ChatScreen: React.FC = () => {
     goBack,
     navigate,
     settings,
+    updateSettings,
     aiConfig,
     tokenUsage,
     memoryFacts,
@@ -92,12 +109,24 @@ export const ChatScreen: React.FC = () => {
   const [showModelSheet, setShowModelSheet] = useState(false);
   const [canvasData, setCanvasData] = useState<{ title: string; code: string; lang: string } | null>(null);
   const [isListening, setIsListening] = useState(false);
+  const [voiceInterim, setVoiceInterim] = useState('');
+  const [autoSendVoice, setAutoSendVoice] = useState(true);
+  const [isAutoSpeaking, setIsAutoSpeaking] = useState(false);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const listEndRef = useRef<HTMLDivElement | null>(null);
   const recognizerRef = useRef<SpeechRecognizerHandle | null>(null);
+  const speechQueueRef = useRef<StreamingSpeechQueue | null>(null);
+  const autoSendVoiceRef = useRef(true);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const devicePickInputRef = useRef<HTMLInputElement | null>(null);
   const autoSentNonceRef = useRef<number | undefined>(undefined);
+  const pendingRetryPromptRef = useRef<string>('');
+
+  useEffect(() => {
+    autoSendVoiceRef.current = autoSendVoice;
+  }, [autoSendVoice]);
 
   const activeSpace = chatParams.spaceId ? spaces.find((s) => s.id === chatParams.spaceId) : undefined;
   const activeConv = conversationId ? StorageService.getConversation(conversationId) : undefined;
@@ -139,6 +168,7 @@ export const ChatScreen: React.FC = () => {
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
+      speechQueueRef.current?.stop();
       stopSpeaking();
     };
   }, []);
@@ -169,8 +199,15 @@ export const ChatScreen: React.FC = () => {
     setChatError(null);
     setPendingDanger(null);
     abortRef.current?.abort();
+    speechQueueRef.current?.stop();
+    speechQueueRef.current = null;
     const controller = new AbortController();
     abortRef.current = controller;
+
+    const speechLang = lang === 'RU' ? 'ru-RU' : lang === 'EN' ? 'en-US' : 'uz-UZ';
+    if (settings.autoSpeakReplies) {
+      speechQueueRef.current = createStreamingSpeechQueue(speechLang, setIsAutoSpeaking);
+    }
 
     let cid = explicitConvId;
     if (!cid) {
@@ -216,6 +253,7 @@ export const ChatScreen: React.FC = () => {
     setIsStreaming(true);
 
     const ragContext = buildDocumentRagContext(extraAttachments, cleanText);
+    const liveFilesSummary = await DeviceWorkspaceService.buildLiveFilesSummary();
     const ctx = {
       date: new Date().toISOString().slice(0, 10),
       location: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Tashkent',
@@ -223,6 +261,11 @@ export const ChatScreen: React.FC = () => {
       focus,
       memory: memoryFacts.map((m) => `- ${m.content}`).join('\n'),
       spaceInstructions: activeSpace?.systemInstructions || '',
+      workspaceCapabilities: StorageService.buildWorkspaceBriefing(
+        lang,
+        liveFilesSummary,
+        buildConnectorsSummary(),
+      ),
       fileContext: ragContext,
       accountSummary: accountProfile.displayName
         ? `${accountProfile.displayName} (${accountProfile.roleOrBio})`
@@ -236,6 +279,13 @@ export const ChatScreen: React.FC = () => {
       runningList = runningList.map((m) => (m.id === assistantMsgId ? updater(m) : m));
       setMessages(runningList);
     };
+
+    const AUTO_DOWNLOAD_TOOLS = new Set([
+      'create_file',
+      'generate_image',
+      'edit_device_file',
+      'edit_device_image',
+    ]);
 
     try {
       const result = await runAskPipeline({
@@ -259,14 +309,32 @@ export const ChatScreen: React.FC = () => {
                 detail: step.outputSummary,
                 targetName: step.toolName,
               });
+            } else if (!step.isBlocked && step.actionPayload) {
+              if (
+                AUTO_DOWNLOAD_TOOLS.has(step.toolName) &&
+                (step.actionType === 'OPEN_FILE' || step.actionType === 'GENERATED_IMAGE')
+              ) {
+                handleRunToolAction(step);
+              } else if (
+                settings.autoRunAppActions &&
+                (step.actionType === 'OPEN_APP' ||
+                  step.actionType === 'APP_ACTION' ||
+                  step.actionType === 'OPEN_URL')
+              ) {
+                handleRunToolAction(step);
+              }
             }
           },
           onSources: (sources) => patchAssistant((m) => ({ ...m, sources })),
-          onToken: (chunk) => patchAssistant((m) => ({ ...m, content: m.content + chunk })),
+          onToken: (chunk) => {
+            patchAssistant((m) => ({ ...m, content: m.content + chunk }));
+            speechQueueRef.current?.pushChunk(chunk);
+          },
           onRelated: (related) => patchAssistant((m) => ({ ...m, related })),
         },
       });
 
+      speechQueueRef.current?.flush();
       StorageService.saveMessages(cid, runningList);
       void result;
     } catch (err) {
@@ -295,6 +363,7 @@ export const ChatScreen: React.FC = () => {
 
   const handleStop = () => {
     abortRef.current?.abort();
+    speechQueueRef.current?.stop();
     setIsStreaming(false);
     setStatusStep(null);
   };
@@ -318,7 +387,86 @@ export const ChatScreen: React.FC = () => {
       return;
     }
     if (step.actionType === 'OPEN_URL') {
-      window.open(step.actionPayload, '_blank', 'noopener,noreferrer');
+      const a = document.createElement('a');
+      a.href = step.actionPayload;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.click();
+      return;
+    }
+    if (step.actionType === 'PICK_DEVICE_FILES') {
+      const prevUser = [...messages].reverse().find((m) => m.role === 'USER');
+      pendingRetryPromptRef.current = prevUser?.content || '';
+      if (DeviceWorkspaceService.isFolderPickerSupported()) {
+        void DeviceWorkspaceService.connectDeviceFolder().then((res) => {
+          if (res.ok && pendingRetryPromptRef.current) {
+            const retry = pendingRetryPromptRef.current;
+            pendingRetryPromptRef.current = '';
+            void sendPrompt(retry);
+          } else if (!res.ok) {
+            devicePickInputRef.current?.click();
+          }
+        });
+      } else {
+        devicePickInputRef.current?.click();
+      }
+      return;
+    }
+    if (
+      step.actionType === 'GMAIL_SEND' ||
+      step.actionType === 'CALENDAR_CREATE' ||
+      step.actionType === 'DRIVE_CREATE' ||
+      step.actionType === 'DOCS_CREATE' ||
+      step.actionType === 'SHEETS_APPEND' ||
+      step.actionType === 'SLACK_SEND' ||
+      step.actionType === 'TELEGRAM_SEND' ||
+      step.actionType === 'WEBHOOK_CALL'
+    ) {
+      void (async () => {
+        try {
+          const data = JSON.parse(step.actionPayload || '{}') as Record<string, unknown>;
+          if (step.actionType === 'GMAIL_SEND') {
+            await sendGmailMessage(String(data['to'] || ''), String(data['subject'] || ''), String(data['body'] || ''));
+            setActionNotice(`Gmail xati yuborildi: ${String(data['to'] || '')}`);
+          } else if (step.actionType === 'CALENDAR_CREATE') {
+            const ev = await createCalendarEvent({
+              summary: String(data['summary'] || ''),
+              startIso: String(data['startIso'] || ''),
+              endIso: String(data['endIso'] || '') || undefined,
+              description: String(data['description'] || ''),
+            });
+            setActionNotice(`Calendar tadbiri yaratildi: ${ev.summary}`);
+          } else if (step.actionType === 'DRIVE_CREATE') {
+            const f = await createDriveFile(String(data['name'] || 'hujjat.txt'), String(data['content'] || ''), String(data['mimeType'] || 'text/plain'));
+            setActionNotice(`Google Drive’ga saqlandi: ${f.name}`);
+          } else if (step.actionType === 'DOCS_CREATE') {
+            const d = await createGoogleDoc(String(data['title'] || 'Hujjat'), String(data['content'] || ''));
+            setActionNotice(`Google Docs yaratildi: ${d.title}`);
+          } else if (step.actionType === 'SHEETS_APPEND') {
+            await appendGoogleSheetRow(
+              String(data['spreadsheetId'] || ''),
+              Array.isArray(data['values']) ? (data['values'] as string[]) : [],
+              String(data['range'] || ''),
+            );
+            setActionNotice('Google Sheets jadvaliga yangi qator qo‘shildi.');
+          } else if (step.actionType === 'SLACK_SEND') {
+            await sendSlackMessage(String(data['channel'] || ''), String(data['text'] || ''));
+            setActionNotice('Slack kanaliga xabar yuborildi.');
+          } else if (step.actionType === 'TELEGRAM_SEND') {
+            await sendTelegramMessage(String(data['chatId'] || ''), String(data['text'] || ''));
+            setActionNotice(`Telegram xabari yuborildi (${String(data['chatId'] || '')}).`);
+          } else if (step.actionType === 'WEBHOOK_CALL') {
+            const res = await runCustomWebhookConnector(String(data['name'] || ''), data['payload']);
+            setActionNotice(`${res.name} bajarildi (HTTP ${res.status}).`);
+          }
+          window.setTimeout(() => setActionNotice(null), 4000);
+        } catch (err) {
+          setChatError({
+            code: 'UNKNOWN',
+            detail: err instanceof Error ? err.message : 'Amal bajarilmadi',
+          });
+        }
+      })();
       return;
     }
     if (step.actionType === 'APP_ACTION' || step.actionType === 'OPEN_APP' || step.actionType === 'COMPOSE_EMAIL') {
@@ -351,22 +499,46 @@ export const ChatScreen: React.FC = () => {
     if (isListening) {
       recognizerRef.current?.stop();
       setIsListening(false);
+      setVoiceInterim('');
       return;
     }
-    if (!isSpeechRecognitionSupported()) return;
+    if (!isSpeechRecognitionSupported()) {
+      setActionNotice('Brauzer ovoz yozishni qo‘llamaydi — o‘ng tarafdagi Ovozli qo‘ng‘iroq tugmasini bosing.');
+      window.setTimeout(() => setActionNotice(null), 4000);
+      return;
+    }
+    speechQueueRef.current?.stop();
+    stopSpeaking();
     setIsListening(true);
+    setVoiceInterim('');
     const speechLang = lang === 'RU' ? 'ru-RU' : lang === 'EN' ? 'en-US' : 'uz-UZ';
     recognizerRef.current = startSpeechRecognition({
       lang: speechLang,
-      onInterim: (txt) => setInput(txt),
-      onFinal: (txt) => setInput((prev) => (prev ? `${prev} ${txt}` : txt).trim()),
-      onError: () => setIsListening(false),
-      onEnd: () => setIsListening(false),
+      onInterim: (txt) => setVoiceInterim(txt),
+      onFinal: (txt) => {
+        setVoiceInterim('');
+        const clean = txt.trim();
+        if (!clean) return;
+        if (autoSendVoiceRef.current && !input.trim()) {
+          void sendPrompt(clean);
+        } else {
+          setInput((prev) => (prev ? `${prev} ${clean}` : clean).trim());
+        }
+      },
+      onError: () => {
+        setIsListening(false);
+        setVoiceInterim('');
+      },
+      onEnd: () => {
+        setIsListening(false);
+        setVoiceInterim('');
+      },
     });
   };
 
   const handlePickFiles = async (files: FileList | null) => {
     if (!files) return;
+    await DeviceWorkspaceService.importFileList(files);
     const loaded: Attachment[] = [];
     for (const file of Array.from(files).slice(0, 4)) {
       if (file.type.startsWith('image/')) {
@@ -464,6 +636,44 @@ export const ChatScreen: React.FC = () => {
               <FileDown className="w-4 h-4" />
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => {
+              if (isAutoSpeaking) {
+                speechQueueRef.current?.stop();
+                stopSpeaking();
+                setIsAutoSpeaking(false);
+                return;
+              }
+              const nextVal = !settings.autoSpeakReplies;
+              updateSettings({ autoSpeakReplies: nextVal });
+              if (!nextVal) {
+                speechQueueRef.current?.stop();
+                stopSpeaking();
+              }
+            }}
+            className={`p-2 rounded-xl cursor-pointer transition ${
+              isAutoSpeaking
+                ? 'bg-[#38D3D8]/20 text-[#38D3D8] animate-pulse'
+                : settings.autoSpeakReplies
+                  ? 'bg-[#38D3D8]/15 text-[#38D3D8]'
+                  : 'hover:bg-[var(--surface-mid)] text-[var(--text-secondary)]'
+            }`}
+            title={
+              isAutoSpeaking
+                ? 'Ovozni to‘xtatish'
+                : settings.autoSpeakReplies
+                  ? 'Jonli ovozda o‘qish: Yoqilgan'
+                  : 'Jonli ovozda o‘qishni yoqish'
+            }
+          >
+            {settings.autoSpeakReplies || isAutoSpeaking ? (
+              <Volume2 className="w-4 h-4" />
+            ) : (
+              <VolumeX className="w-4 h-4" />
+            )}
+          </button>
 
           <button
             type="button"
@@ -586,6 +796,16 @@ export const ChatScreen: React.FC = () => {
                           </div>
                         )}
 
+                        {(step.actionType === 'OPEN_FILE' || step.actionType === 'GENERATED_IMAGE') && (
+                          <div className="text-[11px] text-[#38D3D8] flex items-center gap-1.5">
+                            <span>
+                              {step.actionType === 'OPEN_FILE'
+                                ? `Saqlanish joyi: Chat kartasi • Brauzer Downloads jildi (${step.actionPayload?.split('|')[0] || step.inputSummary})`
+                                : 'Saqlanish joyi: Chat kartasi • Brauzer Downloads jildi (.png)'}
+                            </span>
+                          </div>
+                        )}
+
                         {step.actionPayload && !step.isBlocked && !step.isDangerous && (
                           <button
                             type="button"
@@ -598,9 +818,11 @@ export const ChatScreen: React.FC = () => {
                               <ExternalLink className="w-3.5 h-3.5" />
                             )}
                             <span>
-                              {step.actionType === 'OPEN_FILE' || step.actionType === 'GENERATED_IMAGE'
-                                ? t('download')
-                                : t('action_run_phone')}
+                              {step.actionType === 'PICK_DEVICE_FILES'
+                                ? 'Qurilmadan fayl / rasm / jild ulash'
+                                : step.actionType === 'OPEN_FILE' || step.actionType === 'GENERATED_IMAGE'
+                                  ? t('download')
+                                  : t('action_run_phone')}
                             </span>
                           </button>
                         )}
@@ -758,6 +980,12 @@ export const ChatScreen: React.FC = () => {
             />
           )}
 
+          {actionNotice && (
+            <div className="rounded-2xl border border-[#2DD4BF]/40 bg-[#2DD4BF]/10 px-4 py-2.5 text-xs text-[#2DD4BF] font-medium">
+              {actionNotice}
+            </div>
+          )}
+
           {/* Error Banner */}
           {chatError && (
             <div className="rounded-2xl border border-[#7A2D36] bg-[#281318] p-4 text-[#FF7A85] space-y-2">
@@ -791,6 +1019,37 @@ export const ChatScreen: React.FC = () => {
 
       {/* Bottom Input Capsule */}
       <div className="px-3 sm:px-6 pb-3 pt-1 max-w-3xl w-full mx-auto shrink-0 space-y-2">
+        {isListening && (
+          <div className="rounded-2xl bg-[#FF5A67]/10 border border-[#FF5A67]/35 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#FF5A67] animate-ping shrink-0" />
+              <span className="text-[var(--text-primary)] truncate">
+                {voiceInterim || 'Eshitilmoqda... O‘zbek, rus yoki ingliz tilida gapiring'}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setAutoSendVoice((v) => !v)}
+                className={`px-2 py-1 rounded-lg border text-[11px] font-medium cursor-pointer ${
+                  autoSendVoice
+                    ? 'bg-[#38D3D8]/15 border-[#38D3D8]/40 text-[#38D3D8]'
+                    : 'bg-[var(--surface-low)] border-[var(--outline-variant)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {autoSendVoice ? 'Avto-yuborish: ON' : 'Avto-yuborish: OFF'}
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleMic}
+                className="px-2 py-1 rounded-lg bg-[#FF5A67]/20 text-[#FF5A67] font-semibold cursor-pointer"
+              >
+                To‘xtatish
+              </button>
+            </div>
+          </div>
+        )}
+
         {attachments.length > 0 && (
           <div className="flex flex-wrap gap-2">
             {attachments.map((att) => (
@@ -817,6 +1076,22 @@ export const ChatScreen: React.FC = () => {
         )}
 
         <div className="rounded-3xl uz-tri-border px-3 py-2 flex items-end gap-2">
+          <input
+            ref={devicePickInputRef}
+            type="file"
+            multiple
+            className="hidden"
+            onChange={async (e) => {
+              if (!e.target.files?.length) return;
+              await DeviceWorkspaceService.importFileList(e.target.files);
+              e.target.value = '';
+              if (pendingRetryPromptRef.current) {
+                const retry = pendingRetryPromptRef.current;
+                pendingRetryPromptRef.current = '';
+                void sendPrompt(retry);
+              }
+            }}
+          />
           <input
             ref={fileInputRef}
             type="file"

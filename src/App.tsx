@@ -4,6 +4,8 @@ import { AppProvider, useApp } from './context/AppContext';
 import { AgentsScreen } from './screens/AgentsScreen';
 import { ChatScreen } from './screens/ChatScreen';
 import { ConnectedAppsScreen } from './screens/ConnectedAppsScreen';
+import { ConnectorsScreen } from './screens/ConnectorsScreen';
+import { DeviceFilesScreen } from './screens/DeviceFilesScreen';
 import { DiscoverScreen } from './screens/DiscoverScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { LibraryScreen } from './screens/LibraryScreen';
@@ -28,6 +30,8 @@ const MainRouter: React.FC = () => {
       {route === 'voice_call' && <VoiceCallScreen />}
       {route === 'settings' && <SettingsScreen />}
       {route === 'connected_apps' && <ConnectedAppsScreen />}
+      {route === 'device_files' && <DeviceFilesScreen onOpenMenu={openMenu} />}
+      {route === 'connectors' && <ConnectorsScreen />}
     </AppShell>
   );
 };

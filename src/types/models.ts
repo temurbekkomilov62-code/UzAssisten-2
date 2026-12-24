@@ -166,6 +166,19 @@ export interface AppSettings {
   wakeWordEnabled: boolean;
   blockedApps: string[];
   screenIndicatorEnabled: boolean;
+  backendUrl: string;
+  autoSpeakReplies: boolean;
+}
+
+export interface BriefingConfig {
+  enabled: boolean;
+  hour: number;
+  minute: number;
+  city: string;
+  includeNews: boolean;
+  lastGeneratedDate: string;
+  lastSummary: string;
+  lastGeneratedAt: number;
 }
 
 export interface TokenUsageStats {
@@ -212,6 +225,7 @@ export interface PhoneAppEntry {
   category: string;
   webUrl: string;
   supportedActions: PhoneAppActionKind[];
+  isCustom?: boolean;
 }
 
 export interface AgentRoutine {
@@ -223,6 +237,14 @@ export interface AgentRoutine {
   lastResult: string;
 }
 
+export interface AiTrainingSnapshot {
+  model: string;
+  baseUrl: string;
+  trainedAt: number;
+  spacesCount: number;
+  workflowsCount: number;
+}
+
 export interface PromptContext {
   date: string;
   location: string;
@@ -230,6 +252,7 @@ export interface PromptContext {
   focus: Focus;
   memory: string;
   spaceInstructions: string;
+  workspaceCapabilities: string;
   fileContext: string;
   accountSummary: string;
   connectedAppsSummary: string;
@@ -251,3 +274,35 @@ export type ChatErrorCode =
   | 'NETWORK'
   | 'BUDGET_EXCEEDED'
   | 'UNKNOWN';
+
+export type OAuthConnectorId = 'github' | 'notion' | 'slack' | 'spotify';
+
+export interface CustomConnector {
+  id: string;
+  name: string;
+  description: string;
+  url: string;
+  method: 'GET' | 'POST';
+  authHeader: string;
+  enabled: boolean;
+  lastTestedAt?: number;
+  lastStatus?: string;
+}
+
+export interface ManualConnectorTokens {
+  notionToken: string;
+  slackToken: string;
+  spotifyToken: string;
+  telegramBotToken: string;
+  telegramDefaultChatId: string;
+  instagramToken: string;
+}
+
+export interface CloudSyncMeta {
+  lastSyncedAt: number;
+  driveFileId?: string;
+  conversationsCount: number;
+  spacesCount: number;
+  memoryCount: number;
+}
+

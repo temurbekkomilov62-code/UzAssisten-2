@@ -1,7 +1,29 @@
+import { BlockedAppsPolicy } from '../domain/blockedAppsPolicy';
 import { evaluateMathExpression } from '../domain/mathEvaluator';
-import { executeWebAppAction, resolveCatalogApp } from './phoneAppsCatalog';
+import {
+  fetchGitHubFile,
+  fetchGitHubRepos,
+  fetchInstagramProfile,
+  fetchSpotifyPlayer,
+  fetchTelegramUpdates,
+  listSlackChannels,
+  searchNotionPages,
+} from './connectorsService';
+import { DeviceWorkspaceService } from './deviceWorkspace';
+import {
+  listCalendarEvents,
+  listDriveFiles,
+  listGmailMessages,
+  readDriveFileText,
+  readGmailMessage,
+  readGoogleDoc,
+  readGoogleSheet,
+} from './googleWorkspace';
+import { scheduleAppReminder } from './nativeBridge';
+import { getAllPhoneApps, resolveCatalogApp } from './phoneAppsCatalog';
 import { StorageService } from './storage';
 import type { AgentToolMetadata } from '../domain/systemPrompts';
+import type { Attachment } from '../types/models';
 
 export interface ToolExecutionResult {
   output: string;
@@ -10,6 +32,7 @@ export interface ToolExecutionResult {
   actionType?: string;
   actionPayload?: string;
   isBlocked?: boolean;
+  attachedImage?: Attachment;
 }
 
 export interface WebAgentTool extends AgentToolMetadata {
@@ -142,7 +165,7 @@ export function getAgentTools(): WebAgentTool[] {
     },
     {
       name: 'create_file',
-      description: 'Yuklab olish mumkin bo‘lgan haqiqiy fayl yaratish: .pdf, .csv, .md, .txt, .html, .json',
+      description: 'Yuklab olish mumkin bo‘lgan haqiqiy fayl yaratish (.pdf, .csv, .md, .txt, .html, .json); natija chat kartasida chiqadi va brauzerning Downloads jildiga saqlanadi',
       parametersHint: '{"filename": "hisobot.pdf", "title": "Sarlavha", "content": "Fayl matni"}',
       async execute(args) {
         const filename = (args.filename || args.name || 'hujjat.txt').trim();
@@ -170,6 +193,12 @@ export function getAgentTools(): WebAgentTool[] {
           blob = new Blob([textBody], { type: mime });
         }
 
+        await DeviceWorkspaceService.saveGeneratedEntry({
+          name: filename,
+          mimeType: blob.type || 'text/plain',
+          blob,
+          source: 'ai',
+        });
         const dataUrl = await new Promise<string>((resolve) => {
           const reader = new FileReader();
           reader.onloadend = () => resolve(String(reader.result || ''));
@@ -177,7 +206,7 @@ export function getAgentTools(): WebAgentTool[] {
         });
         const kb = Math.max(1, Math.round(blob.size / 1024));
         return {
-          output: `Fayl yaratildi: ${filename} (${kb} KB). Foydalanuvchi chatdan yuklab olishi mumkin.`,
+          output: `Fayl yaratildi: ${filename} (${kb} KB). Chat oynasidagi fayl kartasiga va qurilma ish maydoniga joylandi; "Yuklab olish" bosilganda brauzerning Yuklab olishlar (Downloads) jildiga '${filename}' nomi bilan tushadi.`,
           displayInput: filename,
           displayOutput: `${kb} KB • ${ext.toUpperCase()}`,
           actionType: 'OPEN_FILE',
@@ -187,7 +216,7 @@ export function getAgentTools(): WebAgentTool[] {
     },
     {
       name: 'generate_image',
-      description: 'Matn tavsifi asosida AI rasm yaratish',
+      description: 'Matn tavsifi asosida AI rasm yaratish; rasm chat oynasida ko‘rsatiladi va brauzerning Downloads jildiga PNG sifatida yuklanadi',
       parametersHint: '{"prompt": "Detailed English image prompt", "size": "1024x1024"}',
       async execute(args) {
         const prompt = (args.prompt || Object.values(args)[0] || '').trim();
@@ -219,8 +248,19 @@ export function getAgentTools(): WebAgentTool[] {
           const url = json?.data?.[0]?.url;
           const imgSrc = b64 ? `data:image/png;base64,${b64}` : url;
           if (!imgSrc) return { output: "Rasm URL olinmadi.", displayInput: prompt.slice(0, 40), displayOutput: 'Xato' };
+          try {
+            const imgBlob = await (await fetch(imgSrc)).blob();
+            await DeviceWorkspaceService.saveGeneratedEntry({
+              name: `ai_${Date.now()}.png`,
+              mimeType: 'image/png',
+              blob: imgBlob,
+              source: 'ai',
+            });
+          } catch {
+            // ignore CORS save if external URL blocks fetch
+          }
           return {
-            output: 'Rasm muvaffaqiyatli yaratildi va chatga joylandi.',
+            output: 'Rasm muvaffaqiyatli yaratildi. Chat oynasidagi rasm kartasiga joylandi; "Yuklab olish" tugmasi orqali brauzerning Yuklab olishlar (Downloads) jildiga PNG sifatida tushadi.',
             displayInput: prompt.slice(0, 50),
             displayOutput: 'Yaratildi',
             actionType: 'GENERATED_IMAGE',
@@ -246,14 +286,21 @@ export function getAgentTools(): WebAgentTool[] {
         const triggerAt = Date.now() + delayMin * 60_000;
         const formatted = new Date(triggerAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-          window.setTimeout(() => {
-            new Notification(title, { body: message });
-          }, Math.min(delayMin * 60_000, 2_147_483_647));
-        }
+        const res = await scheduleAppReminder({
+          title,
+          body: message,
+          triggerAtMs: triggerAt,
+        });
+
+        const viaLabel =
+          res.via === 'capacitor'
+            ? 'Android bildirishnomasi'
+            : res.via === 'web'
+              ? 'brauzer bildirishnomasi'
+              : 'eslatma taymeri';
 
         return {
-          output: `Eslatma tayyorlandi: "${title}" — ${formatted} (${delayMin} daqiqadan so'ng).`,
+          output: `Eslatma tayyorlandi (${viaLabel}): "${title}" — ${formatted} (${delayMin} daqiqadan so'ng).`,
           displayInput: `${title} • ${formatted}`,
           displayOutput: formatted,
           actionType: 'SET_REMINDER',
@@ -360,21 +407,263 @@ export function getAgentTools(): WebAgentTool[] {
       },
     },
     {
-      name: 'connected_apps',
-      description: "Ulangan ilovalar ro'yxatini ko'rish",
-      parametersHint: '{"filter": "connected|all"}',
-      async execute() {
-        const settings = StorageService.getSettings();
+      name: 'list_device_files',
+      description: 'Qurilmadagi ulangan jild va ish maydonidagi fayl hamda rasmlar ro‘yxatini ko‘rish',
+      parametersHint: '{"query": "ixtiyoriy qidiruv", "kind": "all|image|document"}',
+      async execute(args) {
+        const kind = (args.kind === 'image' || args.kind === 'document' ? args.kind : 'all') as
+          | 'all'
+          | 'image'
+          | 'document';
+        const list = await DeviceWorkspaceService.listEntries({ query: args.query, kind });
+        const folder = DeviceWorkspaceService.getConnectedFolderName();
+        if (list.length === 0) {
+          return {
+            output: folder
+              ? `"${folder}" jildida mos fayl topilmadi.`
+              : "Qurilma ish maydonida hali fayl yoki rasm yo‘q. Chatga biriktiring yoki Agentlar -> Qurilma fayllari bo‘limidan jild/fayl tanlang.",
+            displayInput: args.query || kind,
+            displayOutput: "Bo'sh",
+          };
+        }
+        const summary = list
+          .slice(0, 30)
+          .map(
+            (f) =>
+              `- ${f.path} [${f.isImage ? 'RASM' : 'FAYL'}, ${Math.max(1, Math.round(f.sizeBytes / 1024))} KB${
+                f.width && f.height ? `, ${f.width}x${f.height}` : ''
+              }]`,
+          )
+          .join('\n');
         return {
-          output: `Ulangan ilovalar (${settings.connectedApps.length} ta): ${settings.connectedApps.join(', ')}`,
-          displayInput: 'Ulangan ilovalar',
-          displayOutput: `${settings.connectedApps.length} ta`,
+          output: `${folder ? `Ulangan jild: ${folder}\n` : ''}Topilgan fayl va rasmlar (${list.length} ta):\n${summary}`,
+          displayInput: args.query || kind,
+          displayOutput: `${list.length} ta`,
+        };
+      },
+    },
+    {
+      name: 'read_device_file',
+      description: 'Qurilma yoki ulangan jilddagi matn/kod/JSON/CSV/MD faylini o‘qish va mazmunini ko‘rish',
+      parametersHint: '{"filename": "notes.txt"}',
+      async execute(args) {
+        const filename = (args.filename || args.name || args.path || Object.values(args)[0] || '').trim();
+        if (!filename) return { output: 'Fayl nomi kiritilmagan.', displayInput: '', displayOutput: 'Xato' };
+        const res = await DeviceWorkspaceService.readTextFile(filename);
+        if (!res.found || !res.entry) {
+          return {
+            output: `${res.error || `"${filename}" topilmadi.`} Foydalanuvchi chatdagi tugma orqali faylni ulashi mumkin.`,
+            displayInput: filename,
+            displayOutput: 'Tanlash kerak',
+            actionType: 'PICK_DEVICE_FILES',
+            actionPayload: filename,
+          };
+        }
+        if (res.error) {
+          return { output: res.error, displayInput: res.entry.name, displayOutput: 'Rasm fayli' };
+        }
+        return {
+          output: `Fayl: ${res.entry.path} (${res.entry.sizeBytes} bayt)\n\n${res.content || "(bo'sh)"}`,
+          displayInput: res.entry.name,
+          displayOutput: `${Math.max(1, Math.round(res.entry.sizeBytes / 1024))} KB`,
+          actionType: 'OPEN_FILE',
+          actionPayload: res.dataUrl ? `${res.entry.name}|${res.dataUrl}` : undefined,
+        };
+      },
+    },
+    {
+      name: 'inspect_image',
+      description: 'Qurilmadagi rasmni ochish, o‘lchamlarini olish va AI orqali ko‘rib tahlil qilish',
+      parametersHint: '{"filename": "photo.png"}',
+      async execute(args) {
+        const filename = (args.filename || args.name || args.path || Object.values(args)[0] || '').trim();
+        if (!filename) return { output: 'Rasm nomi kiritilmagan.', displayInput: '', displayOutput: 'Xato' };
+        const res = await DeviceWorkspaceService.readImageData(filename);
+        if (!res.found || !res.entry || !res.dataUrl) {
+          return {
+            output: `${res.error || `"${filename}" topilmadi.`} Foydalanuvchi chatdagi tugma orqali rasmni ulashi mumkin.`,
+            displayInput: filename,
+            displayOutput: 'Tanlash kerak',
+            actionType: 'PICK_DEVICE_FILES',
+            actionPayload: filename,
+          };
+        }
+        return {
+          output: `Rasm ochildi: ${res.entry.name} (${res.width || '?'}x${res.height || '?'}, ${Math.max(1, Math.round(res.entry.sizeBytes / 1024))} KB). Rasm tahlil uchun tayyorlandi.`,
+          displayInput: res.entry.name,
+          displayOutput: `${res.width || '?'}x${res.height || '?'}`,
+          actionType: 'GENERATED_IMAGE',
+          actionPayload: `${res.dataUrl}|${res.entry.name}`,
+          attachedImage: res.base64Data
+            ? {
+                id: crypto.randomUUID(),
+                name: res.entry.name,
+                mimeType: res.entry.mimeType || 'image/png',
+                uri: res.dataUrl,
+                sizeBytes: res.entry.sizeBytes,
+                base64Data: res.base64Data,
+              }
+            : undefined,
+        };
+      },
+    },
+    {
+      name: 'open_device_file',
+      description: 'Qurilmadagi fayl yoki rasmni chatda ochish va yuklab olish/ko‘rish kartasini chiqarish',
+      parametersHint: '{"filename": "hisobot.pdf"}',
+      async execute(args) {
+        const filename = (args.filename || args.name || args.path || Object.values(args)[0] || '').trim();
+        if (!filename) return { output: 'Fayl nomi kerak.', displayInput: '', displayOutput: 'Xato' };
+        const found = await DeviceWorkspaceService.getBlobAndEntry(filename);
+        if (!found) {
+          return {
+            output: `"${filename}" topilmadi. Foydalanuvchi chatdagi tugma orqali tanlashi mumkin.`,
+            displayInput: filename,
+            displayOutput: 'Tanlash kerak',
+            actionType: 'PICK_DEVICE_FILES',
+            actionPayload: filename,
+          };
+        }
+        const dataUrl = await new Promise<string>((resolve) => {
+          const r = new FileReader();
+          r.onloadend = () => resolve(String(r.result || ''));
+          r.readAsDataURL(found.blob);
+        });
+        const kb = Math.max(1, Math.round(found.entry.sizeBytes / 1024));
+        if (found.entry.isImage) {
+          return {
+            output: `Rasm ochildi: ${found.entry.name} (${kb} KB).`,
+            displayInput: found.entry.name,
+            displayOutput: `${kb} KB`,
+            actionType: 'GENERATED_IMAGE',
+            actionPayload: `${dataUrl}|${found.entry.name}`,
+          };
+        }
+        return {
+          output: `Fayl ochildi: ${found.entry.name} (${kb} KB).`,
+          displayInput: found.entry.name,
+          displayOutput: `${kb} KB`,
+          actionType: 'OPEN_FILE',
+          actionPayload: `${found.entry.name}|${dataUrl}`,
+        };
+      },
+    },
+    {
+      name: 'edit_device_file',
+      description: 'Qurilma yoki ish maydonidagi matn/kod/MD/JSON/CSV faylni tahrirlash va saqlash (overwrite, append, prepend, replace)',
+      parametersHint: '{"filename": "notes.txt", "mode": "replace|append|prepend|overwrite", "find": "eski", "replaceWith": "yangi", "content": "matn"}',
+      async execute(args) {
+        const filename = (args.filename || args.name || '').trim();
+        if (!filename) return { output: 'filename kerak.', displayInput: '', displayOutput: 'Xato' };
+        const modeRaw = (args.mode || (args.find ? 'replace' : 'overwrite')).toLowerCase();
+        const mode =
+          modeRaw === 'append' || modeRaw === 'prepend' || modeRaw === 'replace'
+            ? modeRaw
+            : 'overwrite';
+        const res = await DeviceWorkspaceService.editTextFile({
+          filename,
+          mode,
+          content: args.content ?? args.text ?? args.body,
+          find: args.find,
+          replaceWith: args.replaceWith ?? args.replace_with ?? '',
+        });
+        if (!res.ok || !res.entry) {
+          const isMissing = res.summary.includes('topilmadi');
+          return {
+            output: res.summary,
+            displayInput: filename,
+            displayOutput: isMissing ? 'Tanlash kerak' : 'Xato',
+            actionType: isMissing ? 'PICK_DEVICE_FILES' : undefined,
+            actionPayload: isMissing ? filename : undefined,
+          };
+        }
+        return {
+          output: res.summary,
+          displayInput: `${res.entry.name} (${mode})`,
+          displayOutput: 'Saqlandi',
+          actionType: 'OPEN_FILE',
+          actionPayload: res.dataUrl ? `${res.entry.name}|${res.dataUrl}` : undefined,
+        };
+      },
+    },
+    {
+      name: 'edit_device_image',
+      description: 'Qurilmadagi rasmni tahrirlash (rotate, resize, grayscale, invert, sepia, brightness, crop_square, caption) va saqlash',
+      parametersHint: '{"filename": "photo.png", "operation": "rotate|resize|grayscale|sepia|invert|brightness|crop_square|caption", "value": "90|800x600|130|Matn", "outputFilename": "edited.png"}',
+      async execute(args) {
+        const filename = (args.filename || args.name || '').trim();
+        if (!filename) return { output: 'Rasm filename kerak.', displayInput: '', displayOutput: 'Xato' };
+        const opRaw = (args.operation || 'rotate').toLowerCase();
+        const allowed = ['rotate', 'grayscale', 'invert', 'sepia', 'resize', 'brightness', 'crop_square', 'caption'] as const;
+        const operation = (allowed.find((x) => x === opRaw) || 'grayscale');
+        const res = await DeviceWorkspaceService.editImageFile({
+          filename,
+          operation,
+          value: args.value,
+          outputFilename: args.outputFilename || args.output_filename,
+        });
+        if (!res.ok || !res.entry || !res.dataUrl) {
+          const isMissing = res.summary.includes('topilmadi');
+          return {
+            output: res.summary,
+            displayInput: filename,
+            displayOutput: isMissing ? 'Tanlash kerak' : 'Xato',
+            actionType: isMissing ? 'PICK_DEVICE_FILES' : undefined,
+            actionPayload: isMissing ? filename : undefined,
+          };
+        }
+        return {
+          output: res.summary,
+          displayInput: `${res.entry.name} (${operation})`,
+          displayOutput: `${res.width}x${res.height}`,
+          actionType: 'GENERATED_IMAGE',
+          actionPayload: `${res.dataUrl}|${res.entry.name}`,
+          attachedImage: res.base64Data
+            ? {
+                id: crypto.randomUUID(),
+                name: res.entry.name,
+                mimeType: 'image/png',
+                uri: res.dataUrl,
+                sizeBytes: res.entry.sizeBytes,
+                base64Data: res.base64Data,
+              }
+            : undefined,
+        };
+      },
+    },
+    {
+      name: 'connected_apps',
+      description: "Telefondagi o'rnatilgan va ulangan ilovalar hamda ularning amallarini ko'rish",
+      parametersHint: '{"filter": "connected|all"}',
+      async execute(args) {
+        const settings = StorageService.getSettings();
+        const connectedSet = new Set(settings.connectedApps);
+        const blockedSet = new Set(settings.blockedApps);
+        const all = getAllPhoneApps();
+        const filter = (args.filter || 'all').toLowerCase();
+        const visible = filter === 'connected' ? all.filter((a) => connectedSet.has(a.packageName)) : all;
+        const lines = visible
+          .map((a) => {
+            const flags = [
+              connectedSet.has(a.packageName) ? 'ULANGAN' : 'Mavjud',
+              blockedSet.has(a.packageName) ? 'BLOKLANGAN' : '',
+              a.isCustom ? 'Maxsus' : '',
+            ]
+              .filter(Boolean)
+              .join(', ');
+            return `- ${a.label} (${a.packageName}) [${flags}] • Amallar: ${a.supportedActions.join(', ')}`;
+          })
+          .join('\n');
+        return {
+          output: `Ilovalar ro'yxati (${visible.length} ta, ulangan: ${settings.connectedApps.length} ta):\n${lines}`,
+          displayInput: 'Ilovalar',
+          displayOutput: `${visible.length} ta`,
         };
       },
     },
     {
       name: 'open_app',
-      description: 'Ilova yoki veb-servisni ochish (Telegram, YouTube, Gmail, Maps, GitHub)',
+      description: 'Ilova yoki veb-servisni avtomatik ochish (Telegram, YouTube, Gmail, Maps, GitHub va boshqalar)',
       parametersHint: '{"app": "Telegram"}',
       async execute(args) {
         const raw = (args.app || Object.values(args)[0] || '').trim();
@@ -382,20 +671,20 @@ export function getAgentTools(): WebAgentTool[] {
         const label = resolved?.label || raw;
         const pkg = resolved?.packageName || raw;
         const blocked = StorageService.getSettings().blockedApps;
-        const payload = { packageName: pkg, appLabel: label, action: 'open', target: '', text: '', title: '' };
-        const res = executeWebAppAction(payload, blocked);
-        if (!res.ok) {
+        const blockCheck = BlockedAppsPolicy.checkAction(pkg, label, '', blocked);
+        if (blockCheck.blocked) {
           return {
-            output: res.message,
+            output: blockCheck.reason || BlockedAppsPolicy.BLOCKED_MESSAGE_UZ,
             displayInput: label,
             displayOutput: 'Bloklandi',
             isBlocked: true,
           };
         }
+        const payload = { packageName: pkg, appLabel: label, action: 'open', target: '', text: '', title: '' };
         return {
-          output: res.message,
+          output: `${label} ilovasi avtomatik ochilishga yuborildi.`,
           displayInput: label,
-          displayOutput: res.openedUrl || pkg,
+          displayOutput: resolved?.webUrl || pkg,
           actionType: 'OPEN_APP',
           actionPayload: JSON.stringify(payload),
         };
@@ -403,17 +692,29 @@ export function getAgentTools(): WebAgentTool[] {
     },
     {
       name: 'run_app_action',
-      description: 'Ilovada amal bajarish (open, message, search, navigate, email, calendar, call, sms)',
-      parametersHint: '{"app": "Telegram", "action": "message|search|navigate|email|call|sms|open", "target": "@username", "text": "Salom"}',
+      description: 'Ilovada avtomatik amal bajarish (open, message, search, navigate, email, calendar, call, sms, share)',
+      parametersHint: '{"app": "Telegram", "action": "message|search|navigate|email|call|sms|open|share", "target": "@username", "text": "Salom"}',
       async execute(args) {
         const appQuery = (args.app || args.name || '').trim();
         const resolved = resolveCatalogApp(appQuery);
         const appLabel = resolved?.label || appQuery || 'Ilova';
+        const pkg = resolved?.packageName || appQuery;
+        const target = (args.target || args.to || '').trim();
+        const blocked = StorageService.getSettings().blockedApps;
+        const blockCheck = BlockedAppsPolicy.checkAction(pkg, appLabel, target, blocked);
+        if (blockCheck.blocked) {
+          return {
+            output: blockCheck.reason || BlockedAppsPolicy.BLOCKED_MESSAGE_UZ,
+            displayInput: appLabel,
+            displayOutput: 'Bloklandi',
+            isBlocked: true,
+          };
+        }
         const payload = {
-          packageName: resolved?.packageName || '',
+          packageName: pkg,
           appLabel,
           action: (args.action || 'open').toLowerCase(),
-          target: (args.target || args.to || '').trim(),
+          target,
           text: (args.text || args.message || args.query || '').trim(),
           title: (args.title || args.subject || '').trim(),
         };
@@ -445,24 +746,28 @@ export function getAgentTools(): WebAgentTool[] {
     },
     {
       name: 'github_repos',
-      description: "GitHub repozitoriyalar ro'yxatini olish",
+      description: "GitHub repozitoriyalar ro'yxatini olish (OAuth yoki token orqali)",
       parametersHint: '{"username": "ixtiyoriy"}',
       async execute(args) {
-        const gh = StorageService.getGitHubConfig();
-        const user = (args.username || gh.defaultUsername || '').trim();
-        const url = gh.token && !user
-          ? 'https://api.github.com/user/repos?sort=updated&per_page=10'
-          : user
-            ? `https://api.github.com/users/${encodeURIComponent(user)}/repos?sort=updated&per_page=10`
-            : '';
-        if (!url) return { output: 'GitHub username yoki token Sozlamalarda kiritilmagan.', displayInput: 'GitHub', displayOutput: 'Sozlanmagan' };
-        const headers: Record<string, string> = { Accept: 'application/vnd.github+json' };
-        if (gh.token) headers.Authorization = `Bearer ${gh.token}`;
-        const resp = await fetch(url, { headers });
-        if (!resp.ok) return { output: `GitHub HTTP ${resp.status}`, displayInput: user, displayOutput: `HTTP ${resp.status}` };
-        const arr = (await resp.json()) as Array<Record<string, unknown>>;
-        const text = arr.slice(0, 10).map((r) => `- ${r.full_name} (${r.language || '-'}): ${r.description || ''}`).join('\n');
-        return { output: text || 'Repo topilmadi', displayInput: user || 'My repos', displayOutput: `${arr.length} ta` };
+        const user = (args.username || '').trim();
+        try {
+          const arr = await fetchGitHubRepos(user);
+          const text = arr
+            .slice(0, 12)
+            .map((r) => `- ${r.full_name} (${r.language || '-'}): ${r.description || ''}`)
+            .join('\n');
+          return {
+            output: text || 'Repo topilmadi',
+            displayInput: user || 'GitHub repos',
+            displayOutput: `${arr.length} ta`,
+          };
+        } catch (err) {
+          return {
+            output: err instanceof Error ? err.message : 'GitHub xatosi',
+            displayInput: user || 'GitHub',
+            displayOutput: 'Ulanmagan',
+          };
+        }
       },
     },
     {
@@ -471,16 +776,399 @@ export function getAgentTools(): WebAgentTool[] {
       parametersHint: '{"repo": "owner/repo", "path": "README.md"}',
       async execute(args) {
         const repo = (args.repo || '').trim();
-        const path = (args.path || '').trim().replace(/^\/+/, '');
-        if (!repo || !path) return { output: 'repo va path kerak', displayInput: '', displayOutput: 'Xato' };
-        const gh = StorageService.getGitHubConfig();
-        const headers: Record<string, string> = { Accept: 'application/vnd.github+json' };
-        if (gh.token) headers.Authorization = `Bearer ${gh.token}`;
-        const resp = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, { headers });
-        if (!resp.ok) return { output: `GitHub HTTP ${resp.status}`, displayInput: `${repo}/${path}`, displayOutput: `HTTP ${resp.status}` };
-        const data = await resp.json();
-        const decoded = data.content ? atob(String(data.content).replace(/\n/g, '')).slice(0, 4000) : '';
-        return { output: decoded || "Bo'sh", displayInput: `${repo}/${path}`, displayOutput: `${decoded.length} belgi` };
+        const filePath = (args.path || '').trim().replace(/^\/+/, '');
+        if (!repo || !filePath) return { output: 'repo va path kerak', displayInput: '', displayOutput: 'Xato' };
+        try {
+          const decoded = await fetchGitHubFile(repo, filePath);
+          return {
+            output: decoded || "Bo'sh",
+            displayInput: `${repo}/${filePath}`,
+            displayOutput: `${decoded.length} belgi`,
+          };
+        } catch (err) {
+          return {
+            output: err instanceof Error ? err.message : 'GitHub xatosi',
+            displayInput: `${repo}/${filePath}`,
+            displayOutput: 'Xato',
+          };
+        }
+      },
+    },
+    {
+      name: 'google_drive_list',
+      description: 'Google Drive fayllari ro‘yxatini ko‘rish yoki qidirish',
+      parametersHint: '{"query": "ixtiyoriy fayl nomi"}',
+      async execute(args) {
+        try {
+          const files = await listDriveFiles(args.query || '');
+          if (!files.length) return { output: 'Google Drive’da mos fayl topilmadi.', displayInput: args.query || 'Drive', displayOutput: "Bo'sh" };
+          return {
+            output: files.map((f) => `- ${f.name} [id: ${f.id}, tur: ${f.mimeType}]`).join('\n'),
+            displayInput: args.query || 'Google Drive',
+            displayOutput: `${files.length} ta fayl`,
+          };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'Drive xatosi', displayInput: 'Google Drive', displayOutput: 'Ulanmagan' };
+        }
+      },
+    },
+    {
+      name: 'google_drive_read',
+      description: 'Google Drive faylini id bo‘yicha o‘qish',
+      parametersHint: '{"fileId": "drive_file_id", "mimeType": "ixtiyoriy"}',
+      async execute(args) {
+        const fileId = (args.fileId || args.id || '').trim();
+        if (!fileId) return { output: 'fileId kerak', displayInput: '', displayOutput: 'Xato' };
+        try {
+          const text = await readDriveFileText(fileId, args.mimeType || '');
+          return { output: text || "(bo'sh)", displayInput: fileId, displayOutput: `${text.length} belgi` };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'Drive o‘qish xatosi', displayInput: fileId, displayOutput: 'Xato' };
+        }
+      },
+    },
+    {
+      name: 'google_drive_create',
+      description: 'Google Drive’ga yangi matn/hujjat fayl yaratish (tasdiq talab qiladi)',
+      parametersHint: '{"name": "eslatma.txt", "content": "Matn"}',
+      async execute(args) {
+        const name = (args.name || args.filename || 'UzAssistent_eslatma.txt').trim();
+        const content = (args.content || args.text || '').trim();
+        if (!content) return { output: 'content bo‘sh', displayInput: name, displayOutput: 'Xato' };
+        return {
+          output: `Google Drive’ga "${name}" faylini saqlash tasdiqni kutmoqda.`,
+          displayInput: name,
+          displayOutput: 'Tasdiq kerak',
+          actionType: 'DRIVE_CREATE',
+          actionPayload: JSON.stringify({ name, content, mimeType: 'text/plain' }),
+        };
+      },
+    },
+    {
+      name: 'gmail_list',
+      description: 'Gmail pochta xatlarini ko‘rish yoki qidirish',
+      parametersHint: '{"query": "ixtiyoriy qidiruv"}',
+      async execute(args) {
+        try {
+          const list = await listGmailMessages(args.query || '', 8);
+          if (!list.length) return { output: 'Mos xatlar topilmadi.', displayInput: args.query || 'Gmail', displayOutput: "Bo'sh" };
+          return {
+            output: list.map((m) => `- [${m.id}] ${m.subject} | Kimdan: ${m.from}\n  ${m.snippet}`).join('\n'),
+            displayInput: args.query || 'Gmail',
+            displayOutput: `${list.length} ta xat`,
+          };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'Gmail xatosi', displayInput: 'Gmail', displayOutput: 'Ulanmagan' };
+        }
+      },
+    },
+    {
+      name: 'gmail_read',
+      description: 'Gmail xatini id bo‘yicha to‘liq o‘qish',
+      parametersHint: '{"messageId": "gmail_message_id"}',
+      async execute(args) {
+        const id = (args.messageId || args.id || '').trim();
+        if (!id) return { output: 'messageId kerak', displayInput: '', displayOutput: 'Xato' };
+        try {
+          const m = await readGmailMessage(id);
+          return {
+            output: `Mavzu: ${m.subject}\nKimdan: ${m.from}\nSana: ${m.date}\n\n${m.body}`,
+            displayInput: m.subject,
+            displayOutput: 'O‘qildi',
+          };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'Gmail xatosi', displayInput: id, displayOutput: 'Xato' };
+        }
+      },
+    },
+    {
+      name: 'gmail_send',
+      description: 'Gmail orqali to‘g‘ridan-to‘g‘ri xat yuborish (tasdiq talab qiladi)',
+      parametersHint: '{"to": "mail@example.com", "subject": "Mavzu", "body": "Matn"}',
+      async execute(args) {
+        const to = (args.to || '').trim();
+        const subject = (args.subject || 'UzAssistent xabari').trim();
+        const body = (args.body || args.text || '').trim();
+        if (!to || !body) return { output: 'to va body kerak', displayInput: to, displayOutput: 'Xato' };
+        return {
+          output: `Gmail xati tayyorlandi (${to}): "${subject}". Yuborish uchun tasdiq kutilmoqda.`,
+          displayInput: to,
+          displayOutput: 'Tasdiq kerak',
+          actionType: 'GMAIL_SEND',
+          actionPayload: JSON.stringify({ to, subject, body }),
+        };
+      },
+    },
+    {
+      name: 'calendar_list_events',
+      description: 'Google Calendar’dagi yaqin tadbirlarni ko‘rish',
+      parametersHint: '{"limit": "10"}',
+      async execute(args) {
+        try {
+          const events = await listCalendarEvents(Number(args.limit || 10));
+          if (!events.length) return { output: 'Yaqin orada tadbirlar yo‘q.', displayInput: 'Calendar', displayOutput: "Bo'sh" };
+          return {
+            output: events.map((e) => `- ${e.summary} (${e.start}${e.location ? `, ${e.location}` : ''})`).join('\n'),
+            displayInput: 'Calendar',
+            displayOutput: `${events.length} ta tadbir`,
+          };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'Calendar xatosi', displayInput: 'Calendar', displayOutput: 'Ulanmagan' };
+        }
+      },
+    },
+    {
+      name: 'calendar_create_event',
+      description: 'Google Calendar’ga yangi tadbir qo‘shish (tasdiq talab qiladi)',
+      parametersHint: '{"summary": "Uchrashuv", "startIso": "2026-12-25T10:00:00+05:00", "description": "Izoh"}',
+      async execute(args) {
+        const summary = (args.summary || args.title || '').trim();
+        const startIso = (args.startIso || args.start || '').trim();
+        if (!summary) return { output: 'Tadbir nomi kerak', displayInput: '', displayOutput: 'Xato' };
+        return {
+          output: `Calendar tadbiri tayyorlandi: "${summary}" (${startIso || 'yaqin soat'}).`,
+          displayInput: summary,
+          displayOutput: 'Tasdiq kerak',
+          actionType: 'CALENDAR_CREATE',
+          actionPayload: JSON.stringify({
+            summary,
+            startIso: startIso || new Date(Date.now() + 3_600_000).toISOString(),
+            endIso: args.endIso || '',
+            description: args.description || '',
+          }),
+        };
+      },
+    },
+    {
+      name: 'google_docs_read',
+      description: 'Google Docs hujjatini documentId orqali o‘qish',
+      parametersHint: '{"documentId": "doc_id"}',
+      async execute(args) {
+        const id = (args.documentId || args.id || '').trim();
+        if (!id) return { output: 'documentId kerak', displayInput: '', displayOutput: 'Xato' };
+        try {
+          const doc = await readGoogleDoc(id);
+          return { output: `# ${doc.title}\n\n${doc.text}`, displayInput: doc.title, displayOutput: `${doc.text.length} belgi` };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'Docs xatosi', displayInput: id, displayOutput: 'Xato' };
+        }
+      },
+    },
+    {
+      name: 'google_docs_create',
+      description: 'Yangi Google Docs hujjati yaratish (tasdiq talab qiladi)',
+      parametersHint: '{"title": "Hujjat nomi", "content": "Matn"}',
+      async execute(args) {
+        const title = (args.title || 'Yangi hujjat').trim();
+        const content = (args.content || args.text || '').trim();
+        return {
+          output: `"${title}" nomli Google Docs hujjatini yaratish tasdiqni kutmoqda.`,
+          displayInput: title,
+          displayOutput: 'Tasdiq kerak',
+          actionType: 'DOCS_CREATE',
+          actionPayload: JSON.stringify({ title, content }),
+        };
+      },
+    },
+    {
+      name: 'google_sheets_read',
+      description: 'Google Sheets jadvalini o‘qish',
+      parametersHint: '{"spreadsheetId": "sheet_id", "range": "ixtiyoriy"}',
+      async execute(args) {
+        const id = (args.spreadsheetId || args.id || '').trim();
+        if (!id) return { output: 'spreadsheetId kerak', displayInput: '', displayOutput: 'Xato' };
+        try {
+          const sheet = await readGoogleSheet(id, args.range || '');
+          const rows = sheet.values.slice(0, 30).map((r) => r.join(' | ')).join('\n');
+          return { output: `${sheet.title} (${sheet.sheetName}):\n${rows || "(bo'sh)"}`, displayInput: sheet.title, displayOutput: `${sheet.values.length} qator` };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'Sheets xatosi', displayInput: id, displayOutput: 'Xato' };
+        }
+      },
+    },
+    {
+      name: 'google_sheets_append',
+      description: 'Google Sheets jadvaliga yangi qator qo‘shish (tasdiq talab qiladi)',
+      parametersHint: '{"spreadsheetId": "sheet_id", "values": "Qiymat1, Qiymat2"}',
+      async execute(args) {
+        const id = (args.spreadsheetId || args.id || '').trim();
+        const rawVals = (args.values || '').trim();
+        if (!id || !rawVals) return { output: 'spreadsheetId va values kerak', displayInput: '', displayOutput: 'Xato' };
+        const values = rawVals.split(',').map((s) => s.trim());
+        return {
+          output: `Google Sheets jadvaliga qator qo‘shish tayyorlandi: ${values.join(' | ')}`,
+          displayInput: values.join(', '),
+          displayOutput: 'Tasdiq kerak',
+          actionType: 'SHEETS_APPEND',
+          actionPayload: JSON.stringify({ spreadsheetId: id, values, range: args.range || '' }),
+        };
+      },
+    },
+    {
+      name: 'notion_search',
+      description: 'Ulangan Notion ish maydonidan sahifa va ma’lumotlar bazasini qidirish',
+      parametersHint: '{"query": "loyiha"}',
+      async execute(args) {
+        try {
+          const items = await searchNotionPages(args.query || '');
+          if (!items.length) return { output: 'Notion’da natija topilmadi.', displayInput: args.query || 'Notion', displayOutput: "Bo'sh" };
+          return {
+            output: items.map((i) => `- [${i.object}] ${i.title} (${i.url || i.id})`).join('\n'),
+            displayInput: args.query || 'Notion',
+            displayOutput: `${items.length} ta`,
+          };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'Notion xatosi', displayInput: 'Notion', displayOutput: 'Ulanmagan' };
+        }
+      },
+    },
+    {
+      name: 'slack_channels',
+      description: 'Ulangan Slack ish maydoni kanallari ro‘yxatini olish',
+      parametersHint: '{}',
+      async execute() {
+        try {
+          const channels = await listSlackChannels();
+          if (!channels.length) return { output: 'Slack kanallari topilmadi.', displayInput: 'Slack', displayOutput: "Bo'sh" };
+          return {
+            output: channels.map((c) => `- #${c.name} (id: ${c.id})`).join('\n'),
+            displayInput: 'Slack kanallar',
+            displayOutput: `${channels.length} ta`,
+          };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'Slack xatosi', displayInput: 'Slack', displayOutput: 'Ulanmagan' };
+        }
+      },
+    },
+    {
+      name: 'slack_send_message',
+      description: 'Slack kanaliga xabar yuborish (tasdiq talab qiladi)',
+      parametersHint: '{"channel": "C12345", "text": "Salom jamoa!"}',
+      async execute(args) {
+        const channel = (args.channel || '').trim();
+        const text = (args.text || args.message || '').trim();
+        if (!channel || !text) return { output: 'channel va text kerak', displayInput: '', displayOutput: 'Xato' };
+        return {
+          output: `Slack xabari tayyorlandi (${channel}): "${text}"`,
+          displayInput: channel,
+          displayOutput: 'Tasdiq kerak',
+          actionType: 'SLACK_SEND',
+          actionPayload: JSON.stringify({ channel, text }),
+        };
+      },
+    },
+    {
+      name: 'spotify_status',
+      description: 'Spotify’da hozir ijro etilayotgan qo‘shiq va pleylistlarni ko‘rish',
+      parametersHint: '{}',
+      async execute() {
+        try {
+          const info = await fetchSpotifyPlayer();
+          const nowStr = info.trackName
+            ? `Hozir ijro etilmoqda: ${info.trackName} — ${info.artists || ''} (${info.isPlaying ? 'O‘ynamoqda' : 'Pauzada'})`
+            : 'Hozir hech narsa ijro etilmayapti.';
+          const plStr = info.playlists.length
+            ? `\nPleylistlar:\n${info.playlists.map((p) => `- ${p.name} (${p.tracksTotal} trek)`).join('\n')}`
+            : '';
+          return { output: `${nowStr}${plStr}`, displayInput: 'Spotify', displayOutput: info.trackName || `${info.playlists.length} pleylist` };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'Spotify xatosi', displayInput: 'Spotify', displayOutput: 'Ulanmagan' };
+        }
+      },
+    },
+    {
+      name: 'custom_connector_call',
+      description: 'Foydalanuvchi qo‘shgan maxsus Webhook / REST API ulagichni ishga tushirish',
+      parametersHint: '{"name": "Ulagich nomi", "payload": "{\\"text\\": \\"salom\\"}"}',
+      async execute(args) {
+        const name = (args.name || args.connector || '').trim();
+        if (!name) return { output: 'Ulagich nomi kerak', displayInput: '', displayOutput: 'Xato' };
+        let parsedPayload: unknown = undefined;
+        if (args.payload) {
+          try {
+            parsedPayload = JSON.parse(args.payload);
+          } catch {
+            parsedPayload = { text: args.payload };
+          }
+        }
+        return {
+          output: `"${name}" ulagichini ishga tushirish tasdiqni kutmoqda.`,
+          displayInput: name,
+          displayOutput: 'Tasdiq kerak',
+          actionType: 'WEBHOOK_CALL',
+          actionPayload: JSON.stringify({ name, payload: parsedPayload }),
+        };
+      },
+    },
+    {
+      name: 'telegram_updates',
+      description: 'Ulangan Telegram Bot xabarlari va Chat ID larni o‘qish',
+      parametersHint: '{}',
+      async execute() {
+        try {
+          const data = await fetchTelegramUpdates();
+          const list = data.updates.slice(0, 8).map(
+            (u) => `- [${u.chatId}] ${u.sender}: ${u.text}`,
+          );
+          return {
+            output:
+              list.length > 0
+                ? `Bot: @${data.botUsername}\nSo‘nggi xabarlar:\n${list.join('\n')}`
+                : `Bot @${data.botUsername} faol, hozircha yangi xabar yo‘q.`,
+            displayInput: `@${data.botUsername || 'telegram'}`,
+            displayOutput: `${data.updates.length} ta xabar`,
+          };
+        } catch (err) {
+          return {
+            output: `Telegram xatosi: ${(err as Error).message}`,
+            displayInput: 'Telegram',
+            displayOutput: 'Xato',
+          };
+        }
+      },
+    },
+    {
+      name: 'telegram_send',
+      description: 'Telegram Bot orqali chat yoki kanalga xabar yuborish (tasdiqlash bilan)',
+      parametersHint: '{"chat_id": "123456789 yoki @kanal", "text": "Salom!"}',
+      async execute(args) {
+        const chatId = (args.chat_id || args.chatId || args.target || StorageService.getManualConnectorTokens().telegramDefaultChatId || '').trim();
+        const text = (args.text || args.message || '').trim();
+        if (!chatId || !text) {
+          return { output: 'chat_id va xabar matni kerak (yoki Ulagichlarda standart Chat ID kiriting).', displayInput: chatId, displayOutput: 'Xato' };
+        }
+        return {
+          output: `Telegram (${chatId}) ga xabar yuborish tasdiqni kutmoqda.`,
+          displayInput: chatId,
+          displayOutput: 'Tasdiq kerak',
+          actionType: 'TELEGRAM_SEND',
+          actionPayload: JSON.stringify({ chatId, text }),
+        };
+      },
+    },
+    {
+      name: 'instagram_profile',
+      description: 'Ulangan Instagram hisobi statistikasi va so‘nggi postlarini ko‘rish',
+      parametersHint: '{}',
+      async execute() {
+        try {
+          const ig = await fetchInstagramProfile();
+          const postsText = ig.posts
+            .slice(0, 5)
+            .map((p) => `- [${p.mediaType}] ${p.caption.slice(0, 80)} (${p.permalink})`)
+            .join('\n');
+          return {
+            output: `@${ig.username} (${ig.accountType}, ${ig.mediaCount} ta post)\n${postsText || 'Postlar topilmadi.'}`,
+            displayInput: `@${ig.username}`,
+            displayOutput: `${ig.mediaCount} ta post`,
+          };
+        } catch (err) {
+          return {
+            output: `Instagram xatosi: ${(err as Error).message}`,
+            displayInput: 'Instagram',
+            displayOutput: 'Xato',
+          };
+        }
       },
     },
     {

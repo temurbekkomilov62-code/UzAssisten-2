@@ -1,11 +1,10 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowUp,
   AudioLines,
   Bot,
   Check,
   ChevronRight,
-  Code2,
   Cpu,
   Database,
   FileText,
@@ -15,21 +14,26 @@ import {
   Mic,
   MicOff,
   Paperclip,
+  RefreshCw,
   Settings,
-  Smartphone,
-  Sparkles,
+  Sun,
   X,
 } from 'lucide-react';
 import { formatCompactTokens, UzStarLogo } from '../components/BrandWidgets';
 import { JarvisOrb } from '../components/JarvisOrb';
 import { useApp } from '../context/AppContext';
 import {
+  generateDailyBriefing,
+  shouldAutoRunMorningBriefing,
+} from '../services/dailyBriefingService';
+import { DeviceWorkspaceService } from '../services/deviceWorkspace';
+import {
   isSpeechRecognitionSupported,
   SpeechRecognizerHandle,
   startSpeechRecognition,
 } from '../services/speechService';
 import { StorageService } from '../services/storage';
-import type { Attachment, JarvisOrbState, SearchMode } from '../types/models';
+import type { Attachment, BriefingConfig, JarvisOrbState, SearchMode } from '../types/models';
 
 interface HomeScreenProps {
   onOpenMenu: () => void;
@@ -55,11 +59,36 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
   const [showAttachMenu, setShowAttachMenu] = useState(false);
   const [showModelSheet, setShowModelSheet] = useState(false);
   const [isListening, setIsListening] = useState(false);
+  const [briefing, setBriefing] = useState<BriefingConfig>(() => StorageService.getBriefingConfig());
+  const [briefingLoading, setBriefingLoading] = useState(false);
+  const [briefingExpanded, setBriefingExpanded] = useState(false);
   const recognizerRef = useRef<SpeechRecognizerHandle | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const docInputRef = useRef<HTMLInputElement | null>(null);
 
   const orbState: JarvisOrbState = isListening ? 'LISTENING' : 'IDLE';
+
+  useEffect(() => {
+    const cfg = StorageService.getBriefingConfig();
+    setBriefing(cfg);
+    if (shouldAutoRunMorningBriefing(cfg)) {
+      setBriefingLoading(true);
+      void generateDailyBriefing(lang)
+        .then((next) => setBriefing(next))
+        .finally(() => setBriefingLoading(false));
+    }
+  }, [lang]);
+
+  const handleRefreshBriefing = async () => {
+    setBriefingLoading(true);
+    try {
+      const next = await generateDailyBriefing(lang);
+      setBriefing(next);
+      setBriefingExpanded(true);
+    } finally {
+      setBriefingLoading(false);
+    }
+  };
 
   const handleToggleMic = () => {
     if (isListening) {
@@ -102,6 +131,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
 
   const handleFilePicked = async (files: FileList | null, isImage: boolean) => {
     if (!files || files.length === 0) return;
+    await DeviceWorkspaceService.importFileList(files);
     const loaded: Attachment[] = [];
     for (const file of Array.from(files).slice(0, 4)) {
       if (isImage || file.type.startsWith('image/')) {
@@ -134,29 +164,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
     setAttachments((prev) => [...prev, ...loaded]);
     setShowAttachMenu(false);
   };
-
-  const quickChips = [
-    {
-      label: t('home_chip_ai_image'),
-      prompt: t('home_prompt_ai_image'),
-      icon: <ImageIcon className="w-3.5 h-3.5 text-[#38D3D8]" />,
-    },
-    {
-      label: t('home_chip_create_file'),
-      prompt: t('home_prompt_create_file'),
-      icon: <FileText className="w-3.5 h-3.5 text-[#E09153]" />,
-    },
-    {
-      label: t('home_chip_code_debug'),
-      prompt: t('home_prompt_code_debug'),
-      icon: <Code2 className="w-3.5 h-3.5 text-[#8B7CFF]" />,
-    },
-    {
-      label: t('home_chip_phone_agent'),
-      prompt: t('home_prompt_phone_agent'),
-      icon: <Smartphone className="w-3.5 h-3.5 text-[#2DD4BF]" />,
-    },
-  ];
 
   return (
     <div className="flex flex-col h-full w-full bg-[var(--bg)] relative">
@@ -247,25 +254,78 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
             <ChevronRight className="w-4 h-4 text-[var(--text-secondary)] shrink-0" />
           </button>
         )}
+
+        {/* Daily Smart Briefing Card */}
+        {briefing.enabled && (
+          <div className="mt-4 w-full max-w-md rounded-2xl bg-[var(--surface)] border border-[var(--outline-variant)] p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setBriefingExpanded((v) => !v)}
+                className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
+              >
+                <div className="w-8 h-8 rounded-xl bg-[#E09153]/15 border border-[#E09153]/35 text-[#E09153] flex items-center justify-center shrink-0">
+                  <Sun className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                    Kunlik brifing · {String(briefing.hour).padStart(2, '0')}:{String(briefing.minute).padStart(2, '0')}
+                  </div>
+                  <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                    {briefingLoading
+                      ? 'Taqvim, xatlar va ob-havo yig‘ilmoqda...'
+                      : briefing.lastSummary
+                        ? briefing.lastSummary.split('\n')[0]
+                        : 'Bugungi reja, Gmail va ob-havo xulosasi'}
+                  </div>
+                </div>
+              </button>
+
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  disabled={briefingLoading}
+                  onClick={() => void handleRefreshBriefing()}
+                  className="h-8 px-2.5 rounded-xl bg-[var(--surface-low)] border border-[var(--outline-variant)] text-xs font-medium inline-flex items-center gap-1 hover:border-[var(--accent)] cursor-pointer disabled:opacity-50"
+                  title="Brifingni yangilash"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${briefingLoading ? 'animate-spin' : ''}`} />
+                  <span>{briefing.lastSummary ? 'Yangilash' : 'Tayyorlash'}</span>
+                </button>
+              </div>
+            </div>
+
+            {briefingExpanded && briefing.lastSummary && (
+              <div className="pt-2 border-t border-[var(--outline-variant)] space-y-2">
+                <div className="text-xs text-[var(--text-secondary)] whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto">
+                  {briefing.lastSummary}
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => navigate('settings')}
+                    className="text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    Vaqtni sozlash
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleSubmit(`Mana mening bugungi kunlik brifingim:\n\n${briefing.lastSummary}\n\nBugungi kunimni samarali rejalashga yordam ber.`)
+                    }
+                    className="text-xs font-semibold text-[#38D3D8] hover:underline cursor-pointer"
+                  >
+                    Chatda muhokama →
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Bottom Floating Input Capsule & Quick Suggestion Chips */}
+      {/* Bottom Floating Input Capsule */}
       <div className="px-4 pb-4 pt-2 max-w-2xl w-full mx-auto shrink-0 space-y-2.5">
-        {/* Suggestion Chips */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-          {quickChips.map((chip) => (
-            <button
-              key={chip.label}
-              type="button"
-              onClick={() => handleSubmit(chip.prompt)}
-              className="shrink-0 h-8 px-3 rounded-full bg-[var(--surface-low)] border border-[var(--outline-variant)] hover:border-[var(--outline)] inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)] transition cursor-pointer"
-            >
-              {chip.icon}
-              <span>{chip.label}</span>
-            </button>
-          ))}
-        </div>
-
         {/* Attached files preview */}
         {attachments.length > 0 && (
           <div className="flex flex-wrap gap-2">

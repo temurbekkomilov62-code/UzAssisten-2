@@ -1,0 +1,87 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies & build web bundle
+        run: |
+          npm install
+          npm run build
+
+      - name: Generate Android Capacitor project
+        run: |
+          npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/local-notifications@7
+          npx cap add android
+          npx cap sync android
+
+      - name: Configure Android permissions & app icon
+        run: |
+          node -e '
+          const fs = require("node:fs");
+          const manifestPath = "android/app/src/main/AndroidManifest.xml";
+          let text = fs.readFileSync(manifestPath, "utf8");
+          const perms = [
+            "android.permission.INTERNET",
+            "android.permission.RECORD_AUDIO",
+            "android.permission.CAMERA",
+            "android.permission.MODIFY_AUDIO_SETTINGS",
+            "android.permission.POST_NOTIFICATIONS",
+            "android.permission.SCHEDULE_EXACT_ALARM",
+            "android.permission.RECEIVE_BOOT_COMPLETED",
+            "android.permission.VIBRATE",
+          ];
+          const inject = perms
+            .filter((p) => !text.includes(p))
+            .map((p) => `    <uses-permission android:name="${p}" />`)
+            .join("\n");
+          if (inject) {
+            text = text.replace("<application", `${inject}\n\n    <application`);
+            fs.writeFileSync(manifestPath, text, "utf8");
+          }
+          '
+          if [ -f "public/assets/uz_assistent_logo.png" ]; then
+            for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
+              mkdir -p "android/app/src/main/res/$dir"
+              cp "public/assets/uz_assistent_logo.png" "android/app/src/main/res/$dir/ic_launcher.png"
+              cp "public/assets/uz_assistent_logo.png" "android/app/src/main/res/$dir/ic_launcher_round.png"
+            done
+          fi
+
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: UzAssistent-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

@@ -1,14 +1,23 @@
+import { ApiConfigPolicy } from '../domain/apiConfigPolicy';
 import { BlockedAppsPolicy } from '../domain/blockedAppsPolicy';
+import { DISCOVER_TEMPLATES } from '../domain/discoverTemplates';
 import type {
   AgentRoutine,
   AiConfig,
+  AiTrainingSnapshot,
   AppSettings,
+  BriefingConfig,
   ChatMessage,
+  CloudSyncMeta,
   Conversation,
+  CustomConnector,
   DiscoveredModel,
   GitHubConfig,
+  ManualConnectorTokens,
   MemoryFact,
   ModelProfile,
+  PhoneAppEntry,
+  PromptLang,
   SearchConfig,
   Space,
   SttConfig,
@@ -21,6 +30,8 @@ import type {
 
 const KEYS = {
   AI_CONFIG: 'uz_ai_config',
+  AI_TRAINING: 'uz_ai_training',
+  CUSTOM_APPS: 'uz_custom_apps',
   EXTRA_MODELS: 'uz_extra_models',
   DISCOVERED_MODELS: 'uz_discovered_models',
   VOICE_CONFIG: 'uz_voice_config',
@@ -38,6 +49,10 @@ const KEYS = {
   MEMORY: 'uz_memory_facts',
   TOOL_LOGS: 'uz_tool_logs',
   ROUTINES: 'uz_routines',
+  CUSTOM_CONNECTORS: 'uz_custom_connectors',
+  MANUAL_CONNECTOR_TOKENS: 'uz_manual_connector_tokens',
+  CLOUD_SYNC_META: 'uz_cloud_sync_meta',
+  BRIEFING_CONFIG: 'uz_briefing_config',
   NEXT_ID: 'uz_next_id',
 };
 
@@ -177,11 +192,37 @@ export const defaultSettings: AppSettings = {
   agentToolsEnabled: true,
   webSearchFallbackEnabled: true,
   streamAnimationsEnabled: true,
-  connectedApps: ['org.telegram.messenger', 'com.google.android.youtube', 'com.google.android.gm', 'com.google.android.apps.maps'],
+  connectedApps: [
+    'org.telegram.messenger',
+    'com.whatsapp',
+    'com.google.android.youtube',
+    'com.google.android.gm',
+    'com.google.android.apps.maps',
+    'com.instagram.android',
+    'com.github.android',
+    'com.google.android.calendar',
+    'com.android.chrome',
+    'com.android.dialer',
+    'com.android.mms',
+    'com.spotify.music',
+  ],
   autoRunAppActions: true,
   wakeWordEnabled: false,
   blockedApps: [...BlockedAppsPolicy.DEFAULT_BLOCKED_PACKAGES],
   screenIndicatorEnabled: true,
+  backendUrl: '',
+  autoSpeakReplies: false,
+};
+
+export const defaultBriefingConfig: BriefingConfig = {
+  enabled: true,
+  hour: 8,
+  minute: 0,
+  city: 'Tashkent',
+  includeNews: true,
+  lastGeneratedDate: '',
+  lastSummary: '',
+  lastGeneratedAt: 0,
 };
 
 export const defaultTokenUsage: TokenUsageStats = {
@@ -197,7 +238,111 @@ export const defaultTokenUsage: TokenUsageStats = {
 
 export const StorageService = {
   getAiConfig: (): AiConfig => ({ ...defaultAiConfig, ...readJson<Partial<AiConfig>>(KEYS.AI_CONFIG, {}) }),
-  saveAiConfig: (cfg: AiConfig) => writeJson(KEYS.AI_CONFIG, cfg),
+  saveAiConfig: (cfg: AiConfig) => {
+    writeJson(KEYS.AI_CONFIG, cfg);
+    StorageService.refreshAiTraining(cfg);
+  },
+
+  getAiTraining: (): AiTrainingSnapshot | null => readJson<AiTrainingSnapshot | null>(KEYS.AI_TRAINING, null),
+  refreshAiTraining: (cfgOverride?: AiConfig): AiTrainingSnapshot | null => {
+    const cfg = cfgOverride ?? StorageService.getAiConfig();
+    if (!ApiConfigPolicy.isConfigUsable(cfg)) {
+      try {
+        localStorage.removeItem(KEYS.AI_TRAINING);
+        emitUpdate();
+      } catch {
+        // ignore
+      }
+      return null;
+    }
+    const snapshot: AiTrainingSnapshot = {
+      model: cfg.model.trim(),
+      baseUrl: cfg.baseUrl.trim(),
+      trainedAt: Date.now(),
+      spacesCount: StorageService.getSpaces().length,
+      workflowsCount: DISCOVER_TEMPLATES.length,
+    };
+    writeJson(KEYS.AI_TRAINING, snapshot);
+    return snapshot;
+  },
+
+  buildWorkspaceBriefing: (
+    lang: PromptLang,
+    liveFilesSummary = '',
+    connectorsSummary = '',
+  ): string => {
+    const spaces = StorageService.getSpaces();
+    const spaceLines = spaces
+      .map((s) => `- ${s.name} (${s.defaultFocus}): ${s.description}. Qoidasi: ${s.systemInstructions}`)
+      .join('\n');
+
+    const discoverLines = DISCOVER_TEMPLATES.map((tpl) => {
+      const cap =
+        lang === 'RU' ? tpl.capabilityRu : lang === 'EN' ? tpl.capabilityEn : tpl.capabilityUz;
+      return `- ${cap}`;
+    }).join('\n');
+
+    const settings = StorageService.getSettings();
+    const customApps = StorageService.getCustomApps();
+    const customAppsNote = customApps.length
+      ? customApps.map((a) => `${a.label} (${a.webUrl})`).join(', ')
+      : '';
+    const liveFilesNote = liveFilesSummary.trim()
+      ? `\n${liveFilesSummary.trim()}`
+      : '';
+    const connectorsNote = connectorsSummary.trim()
+      ? `\n5) ULANGAN CONNECTORS (Bulut, Git, AI va Tashqi Xizmatlar):\n${connectorsSummary.trim()}`
+      : '';
+
+    if (lang === 'RU') {
+      return `Авто-обучение рабочего пространства UzAssistent:
+1) Доступные роли Spaces (используй автоматически по запросу пользователя):
+${spaceLines}
+
+2) Доступные сценарии Discover и быстрые инструменты (AI Картинка / Создать файл):
+${discoverLines}
+
+3) УСТАНОВЛЕННЫЕ ПРИЛОЖЕНИЯ, ФАЙЛЫ И КАРТИНКИ НА УСТРОЙСТВЕ (АВТО-РЕЖИМ):
+- Подключённые и пользовательские приложения (${settings.connectedApps.length} шт.${customAppsNote ? `; пользовательские: ${customAppsNote}` : ''}): автоматически используй connected_apps, open_app, run_app_action, compose_email без лишних вопросов (безопасные открытия, поиск, навигация выполняются автоматически; только перед отправкой SMS/звонков/сообщений/email проси «Yuboraymi, janob?»).
+- Файлы и картинки устройства (list_device_files, read_device_file, inspect_image, open_device_file, edit_device_file, edit_device_image): читай, просматривай, открывай и редактируй автоматически.${liveFilesNote}
+
+4) ТОЧНЫЕ МЕСТА СОХРАНЕНИЯ ФАЙЛОВ И КАРТИНОК:
+- Картинки (generate_image / edit_device_image): готовое PNG-изображение появляется прямо в карточке ответа в чате и автоматически сохраняется в папку Downloads браузера и рабочее пространство.
+- Файлы (create_file / edit_device_file): файл появляется в карточке ответа в чате (OPEN_FILE), обновляет подключённую папку и автоматически скачивается в папку Downloads браузера.${connectorsNote}`;
+    }
+
+    if (lang === 'EN') {
+      return `UzAssistent Auto-Trained Workspace Knowledge:
+1) Specialist Spaces (apply these personas automatically whenever relevant):
+${spaceLines}
+
+2) Discover Workflows & Chat Tools (AI Image / Create File):
+${discoverLines}
+
+3) INSTALLED APPS, DEVICE FILES & IMAGES (AUTO MODE):
+- Connected & custom apps (${settings.connectedApps.length} active${customAppsNote ? `; custom: ${customAppsNote}` : ''}): automatically call connected_apps, open_app, run_app_action, compose_email to open, search, navigate, or run tasks immediately (only ask "Yuboraymi, janob?" before sending calls/SMS/messages/emails).
+- Device Files & Images (list_device_files, read_device_file, inspect_image, open_device_file, edit_device_file, edit_device_image): automatically inspect, read, open, and edit files & images.${liveFilesNote}
+
+4) EXACT OUTPUT DESTINATIONS FOR GENERATED IMAGES & CREATED FILES:
+- Images (generate_image / edit_device_image): lands directly inside the chat card (GENERATED_IMAGE), saves to Device Workspace, and auto-downloads to browser Downloads folder.
+- Files (create_file / edit_device_file): lands inside the chat card (OPEN_FILE), updates the connected folder if active, and auto-downloads to browser Downloads folder.${connectorsNote}`;
+    }
+
+    return `UzAssistent avto-o'qitilgan ish maydoni bilimlari (API modeli ulanganda avtomatik yuklanadi):
+1) Mavjud Spaces mutaxassis rollari (foydalanuvchi so'roviga ko'ra avtomatik shu rolda javob ber):
+${spaceLines}
+
+2) Mavjud Discover yo'nalishlari va tezkor imkoniyatlar (AI Rasm / Fayl yaratish):
+${discoverLines}
+
+3) TELEFONDAGI ILOVALAR, FAYLLAR VA RASMLAR BILAN AVTO ISHLASH:
+- O'rnatilgan va ulangan ilovalar (${settings.connectedApps.length} ta faol${customAppsNote ? `; qo'shilganlar: ${customAppsNote}` : ''}): foydalanuvchi ilova ochish, qidirish, yo'l ko'rsatish yoki vazifa bajarishni so'rasa connected_apps / open_app / run_app_action asboblarini avtomatik ishga tushir — UI xavfsiz amallarni darhol avtomatik bajaradi (faqat SMS/qo'ng'iroq/xabar/email yuborishdan oldin "Yuboraymi, janob?" deb so'ra).
+- Qurilmadagi fayl va rasmlar (list_device_files, read_device_file, inspect_image, open_device_file, edit_device_file, edit_device_image): matn/kod fayllarini o'qi, rasmlarni ko'rib tahlil qil, och va tahrirlab saqla.${liveFilesNote}
+
+4) YARATILGAN YOKI TAHRIRLANGAN RASM VA FAYLLAR QAYERGA TUSHISHI:
+- AI Rasm (generate_image / edit_device_image): natija darhol chatdagi rasm kartasiga (GENERATED_IMAGE) chiqadi, qurilma ish maydoniga saqlanadi va avtomatik brauzerning Downloads jildiga tushadi.
+- Fayl (create_file / edit_device_file): natija darhol chatdagi fayl kartasiga (OPEN_FILE) chiqadi, ulangan jild bo'lsa to'g'ridan-to'g'ri yangilanadi va avtomatik brauzerning Downloads jildiga tushadi.${connectorsNote}`;
+  },
 
   getExtraModels: (): ModelProfile[] => readJson<ModelProfile[]>(KEYS.EXTRA_MODELS, []),
   saveExtraModels: (models: ModelProfile[]) => writeJson(KEYS.EXTRA_MODELS, models),
@@ -219,6 +364,21 @@ export const StorageService = {
 
   getSettings: (): AppSettings => ({ ...defaultSettings, ...readJson<Partial<AppSettings>>(KEYS.SETTINGS, {}) }),
   saveSettings: (s: AppSettings) => writeJson(KEYS.SETTINGS, s),
+
+  getCustomApps: (): PhoneAppEntry[] => readJson<PhoneAppEntry[]>(KEYS.CUSTOM_APPS, []),
+  saveCustomApp: (app: PhoneAppEntry) => {
+    const cleanPkg = app.packageName.trim() || `custom.${app.label.toLowerCase().replace(/[^a-z0-9]+/g, '.')}`;
+    const entry: PhoneAppEntry = { ...app, packageName: cleanPkg, isCustom: true };
+    const list = StorageService.getCustomApps().filter((a) => a.packageName !== cleanPkg);
+    writeJson(KEYS.CUSTOM_APPS, [entry, ...list]);
+    return entry;
+  },
+  deleteCustomApp: (packageName: string) => {
+    writeJson(
+      KEYS.CUSTOM_APPS,
+      StorageService.getCustomApps().filter((a) => a.packageName !== packageName),
+    );
+  },
 
   getTokenUsage: (): TokenUsageStats => ({ ...defaultTokenUsage, ...readJson<Partial<TokenUsageStats>>(KEYS.TOKEN_USAGE, {}) }),
   recordTokens(prompt: number, completion: number) {
@@ -363,6 +523,7 @@ export const StorageService = {
         return s;
       });
       writeJson(KEYS.SPACES, next);
+      StorageService.refreshAiTraining();
       return updatedItem!;
     }
     const created: Space = {
@@ -372,11 +533,13 @@ export const StorageService = {
       isBuiltIn: false,
     };
     writeJson(KEYS.SPACES, [created, ...list]);
+    StorageService.refreshAiTraining();
     return created;
   },
   deleteSpace(id: number) {
     const list = StorageService.getSpaces().filter((s) => s.id !== id || s.isBuiltIn);
     writeJson(KEYS.SPACES, list);
+    StorageService.refreshAiTraining();
   },
 
   // Memory
@@ -429,5 +592,120 @@ export const StorageService = {
   },
   clearRoutines() {
     writeJson(KEYS.ROUTINES, []);
+  },
+
+  // Custom Webhook / REST Connectors
+  getCustomConnectors: (): CustomConnector[] => readJson<CustomConnector[]>(KEYS.CUSTOM_CONNECTORS, []),
+  saveCustomConnector(conn: CustomConnector) {
+    const list = StorageService.getCustomConnectors().filter((c) => c.id !== conn.id);
+    writeJson(KEYS.CUSTOM_CONNECTORS, [conn, ...list]);
+  },
+  deleteCustomConnector(id: string) {
+    writeJson(
+      KEYS.CUSTOM_CONNECTORS,
+      StorageService.getCustomConnectors().filter((c) => c.id !== id),
+    );
+  },
+
+  // Manual 3P Connector Tokens (optional fallback when OAuth secrets aren't set)
+  getManualConnectorTokens: (): ManualConnectorTokens => ({
+    notionToken: '',
+    slackToken: '',
+    spotifyToken: '',
+    telegramBotToken: '',
+    telegramDefaultChatId: '',
+    instagramToken: '',
+    ...readJson<Partial<ManualConnectorTokens>>(KEYS.MANUAL_CONNECTOR_TOKENS, {}),
+  }),
+  saveManualConnectorTokens(tokens: ManualConnectorTokens) {
+    writeJson(KEYS.MANUAL_CONNECTOR_TOKENS, tokens);
+  },
+
+  // Google Drive Cloud Sync Metadata & Snapshot
+  getCloudSyncMeta: (): CloudSyncMeta | null =>
+    readJson<CloudSyncMeta | null>(KEYS.CLOUD_SYNC_META, null),
+  saveCloudSyncMeta(meta: CloudSyncMeta) {
+    writeJson(KEYS.CLOUD_SYNC_META, meta);
+  },
+
+  // Daily Smart Briefing
+  getBriefingConfig: (): BriefingConfig => ({
+    ...defaultBriefingConfig,
+    ...readJson<Partial<BriefingConfig>>(KEYS.BRIEFING_CONFIG, {}),
+  }),
+  saveBriefingConfig(cfg: BriefingConfig) {
+    writeJson(KEYS.BRIEFING_CONFIG, cfg);
+  },
+
+  exportWorkspaceSnapshotJson(): { json: string; meta: Omit<CloudSyncMeta, 'lastSyncedAt' | 'driveFileId'> } {
+    const conversations = StorageService.getConversations();
+    const messages = readJson<Record<string, ChatMessage[]>>(KEYS.MESSAGES, {});
+    const spaces = StorageService.getSpaces();
+    const memoryFacts = StorageService.getMemoryFacts();
+    const settings = StorageService.getSettings();
+    const routines = StorageService.getRoutines();
+    const customApps = StorageService.getCustomApps();
+    const customConnectors = StorageService.getCustomConnectors().map((c) => ({
+      ...c,
+      authHeader: '', // never back up secrets into Drive JSON
+    }));
+    const payload = {
+      version: 1,
+      exportedAt: Date.now(),
+      conversations,
+      messages,
+      spaces,
+      memoryFacts,
+      settings,
+      routines,
+      customApps,
+      customConnectors,
+    };
+    return {
+      json: JSON.stringify(payload, null, 2),
+      meta: {
+        conversationsCount: conversations.length,
+        spacesCount: spaces.length,
+        memoryCount: memoryFacts.length,
+      },
+    };
+  },
+
+  importWorkspaceSnapshotJson(rawJson: string): Omit<CloudSyncMeta, 'lastSyncedAt' | 'driveFileId'> {
+    const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+    if (Array.isArray(parsed['conversations'])) {
+      writeJson(KEYS.CONVERSATIONS, parsed['conversations']);
+    }
+    if (parsed['messages'] && typeof parsed['messages'] === 'object') {
+      writeJson(KEYS.MESSAGES, parsed['messages']);
+    }
+    if (Array.isArray(parsed['spaces'])) {
+      writeJson(KEYS.SPACES, parsed['spaces']);
+    }
+    if (Array.isArray(parsed['memoryFacts'])) {
+      writeJson(KEYS.MEMORY, parsed['memoryFacts']);
+    }
+    if (parsed['settings'] && typeof parsed['settings'] === 'object') {
+      writeJson(KEYS.SETTINGS, { ...defaultSettings, ...(parsed['settings'] as Partial<AppSettings>) });
+    }
+    if (Array.isArray(parsed['routines'])) {
+      writeJson(KEYS.ROUTINES, parsed['routines']);
+    }
+    if (Array.isArray(parsed['customApps'])) {
+      writeJson(KEYS.CUSTOM_APPS, parsed['customApps']);
+    }
+    if (Array.isArray(parsed['customConnectors'])) {
+      const existing = StorageService.getCustomConnectors();
+      const merged = (parsed['customConnectors'] as CustomConnector[]).map((c) => {
+        const match = existing.find((e) => e.id === c.id);
+        return { ...c, authHeader: match?.authHeader || c.authHeader || '' };
+      });
+      writeJson(KEYS.CUSTOM_CONNECTORS, merged);
+    }
+    return {
+      conversationsCount: Array.isArray(parsed['conversations']) ? parsed['conversations'].length : 0,
+      spacesCount: Array.isArray(parsed['spaces']) ? parsed['spaces'].length : 0,
+      memoryCount: Array.isArray(parsed['memoryFacts']) ? parsed['memoryFacts'].length : 0,
+    };
   },
 };

@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   ArrowLeft,
+  BellRing,
   Brain,
   Check,
   ChevronRight,
@@ -12,8 +13,10 @@ import {
   MonitorSmartphone,
   Plus,
   RotateCcw,
+  Server,
   ShieldBan,
   Sparkles,
+  Sun,
   Trash2,
   Upload,
   Volume2,
@@ -24,9 +27,15 @@ import { useApp } from '../context/AppContext';
 import { ApiConfigPolicy } from '../domain/apiConfigPolicy';
 import { BlockedAppsPolicy } from '../domain/blockedAppsPolicy';
 import { AiClient } from '../services/aiClient';
+import {
+  generateDailyBriefing,
+  syncMorningBriefingNotification,
+} from '../services/dailyBriefingService';
+import { requestAppNotificationPermission } from '../services/nativeBridge';
 import { StorageService } from '../services/storage';
 import type {
   AppLanguage,
+  BriefingConfig,
   DarkMode,
   SttEngineMode,
   ThemeStyle,
@@ -92,6 +101,11 @@ export const SettingsScreen: React.FC = () => {
   const [profileAvatar, setProfileAvatar] = useState<string | undefined>(currentUser.avatarPath);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
 
+  // APK Backend Bridge & Daily Briefing
+  const [backendUrlDraft, setBackendUrlDraft] = useState(settings.backendUrl || '');
+  const [briefingCfg, setBriefingCfg] = useState<BriefingConfig>(() => StorageService.getBriefingConfig());
+  const [briefingRunning, setBriefingRunning] = useState(false);
+
   const [savedBanner, setSavedBanner] = useState('');
 
   const flashSaved = (msg: string) => {
@@ -99,14 +113,23 @@ export const SettingsScreen: React.FC = () => {
     window.setTimeout(() => setSavedBanner(''), 2500);
   };
 
+  const aiTraining = StorageService.getAiTraining();
+
   const handleSaveAi = () => {
-    StorageService.saveAiConfig({
+    const nextCfg = {
       baseUrl: baseUrl.trim(),
       apiKey: apiKeyDraft.trim() ? apiKeyDraft.trim() : aiConfig.apiKey,
       model: model.trim(),
-    });
+    };
+    StorageService.saveAiConfig(nextCfg);
     setApiKeyDraft('');
-    flashSaved(t('status_saved'));
+    if (ApiConfigPolicy.isConfigUsable(nextCfg)) {
+      flashSaved(
+        `${t('status_saved')} — ${nextCfg.model} Discover, Spaces, Rasm va Fayl manzillariga avto-o‘qitildi`,
+      );
+    } else {
+      flashSaved(t('status_saved'));
+    }
   };
 
   const handleTestAi = async () => {
@@ -118,6 +141,10 @@ export const SettingsScreen: React.FC = () => {
       model: model.trim(),
     };
     const res = await AiClient.testAndDiscoverModels(effective);
+    if (res.ok && ApiConfigPolicy.isConfigUsable(effective)) {
+      StorageService.saveAiConfig(effective);
+      setApiKeyDraft('');
+    }
     setTestResult({ ok: res.ok, msg: res.message });
     setIsTesting(false);
   };
@@ -305,6 +332,21 @@ export const SettingsScreen: React.FC = () => {
                 }`}
               >
                 {testResult.msg}
+              </div>
+            )}
+
+            {aiTraining && (
+              <div className="rounded-2xl bg-[#38D3D8]/10 border border-[#38D3D8]/30 px-3.5 py-2.5 text-xs space-y-1">
+                <div className="flex items-center justify-between gap-2 font-semibold text-[#38D3D8]">
+                  <span>Avto-o‘qitilgan model: {aiTraining.model}</span>
+                  <span className="font-mono-code text-[10px]">
+                    {aiTraining.workflowsCount} Discover • {aiTraining.spacesCount} Spaces
+                  </span>
+                </div>
+                <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                  Discover yo‘nalishlari, Spaces rollari hamda chat tepasidagi AI Rasm va Fayl yaratish
+                  natijalari qayerga tushishi (Chat kartasi + brauzer Downloads jildi) avtomatik o‘rgatildi.
+                </p>
               </div>
             )}
 
@@ -729,6 +771,11 @@ export const SettingsScreen: React.FC = () => {
               checked={settings.streamAnimationsEnabled}
               onChange={(v) => updateSettings({ streamAnimationsEnabled: v })}
             />
+            <ToggleRow
+              label="Chatda javoblarni jumlama-jumla ovozda o‘qish"
+              checked={settings.autoSpeakReplies}
+              onChange={(v) => updateSettings({ autoSpeakReplies: v })}
+            />
 
             <button
               type="button"
@@ -741,6 +788,141 @@ export const SettingsScreen: React.FC = () => {
               </span>
               <ChevronRight className="w-4 h-4" />
             </button>
+          </section>
+
+          {/* Morning Smart Briefing Card */}
+          <section className="rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)] p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sun className="w-4 h-4 text-[#E09153]" />
+                <h2 className="font-display font-semibold text-base">Ertalabki Aqlli Brifing</h2>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  const granted = await requestAppNotificationPermission();
+                  await syncMorningBriefingNotification(briefingCfg);
+                  flashSaved(granted ? 'Bildirishnomalar yoqildi' : 'Sozlandi');
+                }}
+                className="h-8 px-3 rounded-xl bg-[var(--surface-low)] border border-[var(--outline-variant)] text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <BellRing className="w-3.5 h-3.5 text-[#38D3D8]" />
+                <span>Bildirishnoma</span>
+              </button>
+            </div>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Har kuni ertalab Google Calendar, Gmail, rejalar va ob-havodan qisqa xulosa tayyorlaydi.
+            </p>
+            <ToggleRow
+              label="Ertalabki brifingni yoqish"
+              checked={briefingCfg.enabled}
+              onChange={(v) => {
+                const next = { ...briefingCfg, enabled: v };
+                setBriefingCfg(next);
+                StorageService.saveBriefingConfig(next);
+                void syncMorningBriefingNotification(next);
+              }}
+            />
+            <ToggleRow
+              label="Qisqa yangiliklar qo‘shish"
+              checked={briefingCfg.includeNews}
+              onChange={(v) => {
+                const next = { ...briefingCfg, includeNews: v };
+                setBriefingCfg(next);
+                StorageService.saveBriefingConfig(next);
+              }}
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Vaqt (HH:MM)</label>
+                <input
+                  type="time"
+                  value={`${String(briefingCfg.hour).padStart(2, '0')}:${String(briefingCfg.minute).padStart(2, '0')}`}
+                  onChange={(e) => {
+                    const [h, m] = e.target.value.split(':').map(Number);
+                    if (Number.isFinite(h) && Number.isFinite(m)) {
+                      const next = { ...briefingCfg, hour: h, minute: m };
+                      setBriefingCfg(next);
+                      StorageService.saveBriefingConfig(next);
+                      void syncMorningBriefingNotification(next);
+                    }
+                  }}
+                  className="w-full h-10 px-3 rounded-xl bg-[var(--surface-low)] border border-[var(--outline-variant)] text-xs font-mono-code"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Shahar (ob-havo)</label>
+                <input
+                  type="text"
+                  value={briefingCfg.city}
+                  onChange={(e) => {
+                    const next = { ...briefingCfg, city: e.target.value };
+                    setBriefingCfg(next);
+                    StorageService.saveBriefingConfig(next);
+                  }}
+                  placeholder="Tashkent"
+                  className="w-full h-10 px-3 rounded-xl bg-[var(--surface-low)] border border-[var(--outline-variant)] text-xs"
+                />
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={briefingRunning}
+              onClick={async () => {
+                setBriefingRunning(true);
+                try {
+                  const res = await generateDailyBriefing(
+                    settings.language === 'RU' ? 'RU' : settings.language === 'EN' ? 'EN' : 'UZ',
+                  );
+                  setBriefingCfg(res);
+                  flashSaved('Kunlik brifing yangilandi');
+                } finally {
+                  setBriefingRunning(false);
+                }
+              }}
+              className="h-9 px-4 rounded-full border border-[var(--outline)] text-xs font-semibold hover:bg-[var(--surface-mid)] cursor-pointer disabled:opacity-50"
+            >
+              {briefingRunning ? 'Tayyorlanmoqda...' : 'Hozir brifing tuzish'}
+            </button>
+          </section>
+
+          {/* APK Backend Server Bridge Card */}
+          <section className="rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)] p-4 space-y-3">
+            <div className="flex items-center gap-2">
+              <Server className="w-4 h-4 text-[#38D3D8]" />
+              <h2 className="font-display font-semibold text-base">APK Backend Server URL</h2>
+            </div>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Telefonga o‘rnatilgan Android APK ichida GitHub, Notion, Slack, Spotify OAuth va Webhooklar ishlashi uchun server manzilingizni kiriting (vebda bo‘sh qolishi mumkin).
+            </p>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="url"
+                value={backendUrlDraft}
+                onChange={(e) => setBackendUrlDraft(e.target.value)}
+                placeholder="https://...run.app"
+                className="flex-1 h-10 px-3 rounded-xl bg-[var(--surface-low)] border border-[var(--outline-variant)] text-xs font-mono-code"
+              />
+              {typeof window !== 'undefined' && window.location.protocol === 'https:' && window.location.hostname !== 'localhost' && (
+                <button
+                  type="button"
+                  onClick={() => setBackendUrlDraft(window.location.origin)}
+                  className="h-10 px-3 rounded-xl bg-[var(--surface-low)] border border-[var(--outline-variant)] text-xs cursor-pointer shrink-0"
+                >
+                  Joriy server
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  updateSettings({ backendUrl: backendUrlDraft.trim().replace(/\/+$/, '') });
+                  flashSaved(t('status_saved'));
+                }}
+                className="h-10 px-4 rounded-xl uz-primary-cta text-xs font-semibold cursor-pointer shrink-0"
+              >
+                {t('save')}
+              </button>
+            </div>
           </section>
 
           {/* Blocked Banking Apps Policy Card */}
