@@ -1,0 +1,1094 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowUp,
+  AudioLines,
+  Check,
+  Copy,
+  Cpu,
+  Database,
+  Download,
+  Edit3,
+  ExternalLink,
+  FileDown,
+  FileText,
+  Globe,
+  Image as ImageIcon,
+  Layers,
+  Mic,
+  MicOff,
+  Paperclip,
+  RefreshCw,
+  SlidersHorizontal,
+  Square,
+  Trash2,
+  Volume2,
+  VolumeX,
+  Wrench,
+  X,
+} from 'lucide-react';
+import {
+  DangerousActionSheetCard,
+  formatCompactTokens,
+} from '../components/BrandWidgets';
+import { MarkdownRenderer } from '../components/MarkdownRenderer';
+import { useApp } from '../context/AppContext';
+import { ApiConfigPolicy } from '../domain/apiConfigPolicy';
+import { PipelineStepStatus, runAskPipeline } from '../domain/askPipeline';
+import { DangerousActionPolicy } from '../domain/dangerousActionPolicy';
+import { buildDocumentRagContext } from '../domain/documentRag';
+import { executeWebAppAction } from '../services/phoneAppsCatalog';
+import {
+  isSpeechRecognitionSupported,
+  speakText,
+  SpeechRecognizerHandle,
+  startSpeechRecognition,
+  stopSpeaking,
+} from '../services/speechService';
+import { nextId, StorageService } from '../services/storage';
+import type {
+  Attachment,
+  ChatErrorCode,
+  ChatMessage,
+  Focus,
+  PendingDangerousAction,
+  SearchMode,
+  ToolStep,
+} from '../types/models';
+
+export const ChatScreen: React.FC = () => {
+  const {
+    t,
+    lang,
+    chatParams,
+    goBack,
+    navigate,
+    settings,
+    aiConfig,
+    tokenUsage,
+    memoryFacts,
+    accountProfile,
+    extraModels,
+    discoveredModels,
+    spaces,
+  } = useApp();
+
+  const [conversationId, setConversationId] = useState<number | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [input, setInput] = useState('');
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [mode, setMode] = useState<SearchMode>(chatParams.mode || 'QUICK');
+  const [focus, setFocus] = useState<Focus>(chatParams.focus || 'ALL');
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [statusStep, setStatusStep] = useState<PipelineStepStatus | null>(null);
+  const [chatError, setChatError] = useState<{ code: ChatErrorCode; detail: string } | null>(null);
+  const [pendingDanger, setPendingDanger] = useState<PendingDangerousAction | null>(null);
+  const [speakingMsgId, setSpeakingMsgId] = useState<number | null>(null);
+  const [copiedMsgId, setCopiedMsgId] = useState<number | null>(null);
+  const [editingMsg, setEditingMsg] = useState<ChatMessage | null>(null);
+  const [editDraft, setEditDraft] = useState('');
+  const [showModeSheet, setShowModeSheet] = useState(false);
+  const [showTokenSheet, setShowTokenSheet] = useState(false);
+  const [showModelSheet, setShowModelSheet] = useState(false);
+  const [canvasData, setCanvasData] = useState<{ title: string; code: string; lang: string } | null>(null);
+  const [isListening, setIsListening] = useState(false);
+
+  const abortRef = useRef<AbortController | null>(null);
+  const listEndRef = useRef<HTMLDivElement | null>(null);
+  const recognizerRef = useRef<SpeechRecognizerHandle | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const autoSentNonceRef = useRef<number | undefined>(undefined);
+
+  const activeSpace = chatParams.spaceId ? spaces.find((s) => s.id === chatParams.spaceId) : undefined;
+  const activeConv = conversationId ? StorageService.getConversation(conversationId) : undefined;
+
+  // Initialize from chatParams whenever nonce changes
+  useEffect(() => {
+    setMode(chatParams.mode || 'QUICK');
+    setFocus(chatParams.focus || activeSpace?.defaultFocus || 'ALL');
+
+    if (chatParams.id && chatParams.id > 0) {
+      setConversationId(chatParams.id);
+      setMessages(StorageService.getMessages(chatParams.id));
+    } else {
+      setConversationId(null);
+      setMessages([]);
+    }
+
+    if (chatParams.query && autoSentNonceRef.current !== chatParams.nonce) {
+      autoSentNonceRef.current = chatParams.nonce;
+      let pendingAtt: Attachment[] = [];
+      try {
+        const raw = sessionStorage.getItem('uz_pending_attachments');
+        if (raw) {
+          pendingAtt = JSON.parse(raw);
+          sessionStorage.removeItem('uz_pending_attachments');
+        }
+      } catch {
+        // ignore
+      }
+      sendPrompt(chatParams.query, pendingAtt, chatParams.id && chatParams.id > 0 ? chatParams.id : null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chatParams.nonce]);
+
+  useEffect(() => {
+    listEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages.length, isStreaming]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      stopSpeaking();
+    };
+  }, []);
+
+  const persistMessages = (convId: number, nextMsgs: ChatMessage[]) => {
+    setMessages(nextMsgs);
+    StorageService.saveMessages(convId, nextMsgs);
+  };
+
+  const sendPrompt = async (
+    rawText: string,
+    extraAttachments: Attachment[] = attachments,
+    explicitConvId: number | null = conversationId,
+    baseMessagesOverride?: ChatMessage[],
+  ) => {
+    const cleanText = rawText.trim();
+    if (!cleanText && extraAttachments.length === 0) return;
+
+    if (!ApiConfigPolicy.isConfigUsable(aiConfig)) {
+      setChatError({ code: 'NOT_CONFIGURED', detail: ApiConfigPolicy.ERROR_EMPTY_KEY });
+      return;
+    }
+    if (tokenUsage.tokenBudget > 0 && tokenUsage.totalTokens >= tokenUsage.tokenBudget) {
+      setChatError({ code: 'BUDGET_EXCEEDED', detail: t('token_budget_exceeded') });
+      return;
+    }
+
+    setChatError(null);
+    setPendingDanger(null);
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    let cid = explicitConvId;
+    if (!cid) {
+      const conv = StorageService.createConversation(
+        cleanText.slice(0, 48) || t('new_chat'),
+        activeSpace?.id ?? null,
+      );
+      cid = conv.id;
+      setConversationId(cid);
+    }
+
+    const existingMsgs = baseMessagesOverride ?? (explicitConvId ? StorageService.getMessages(cid) : messages);
+
+    const userMsg: ChatMessage = {
+      id: nextId(),
+      conversationId: cid,
+      role: 'USER',
+      content: cleanText,
+      createdAt: Date.now(),
+      sources: [],
+      related: [],
+      attachments: extraAttachments,
+      toolSteps: [],
+    };
+
+    const assistantMsgId = nextId();
+    const assistantMsg: ChatMessage = {
+      id: assistantMsgId,
+      conversationId: cid,
+      role: 'ASSISTANT',
+      content: '',
+      createdAt: Date.now() + 1,
+      sources: [],
+      related: [],
+      attachments: [],
+      toolSteps: [],
+    };
+
+    const nextList = [...existingMsgs, userMsg, assistantMsg];
+    persistMessages(cid, nextList);
+    setInput('');
+    setAttachments([]);
+    setIsStreaming(true);
+
+    const ragContext = buildDocumentRagContext(extraAttachments, cleanText);
+    const ctx = {
+      date: new Date().toISOString().slice(0, 10),
+      location: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Tashkent',
+      language: lang,
+      focus,
+      memory: memoryFacts.map((m) => `- ${m.content}`).join('\n'),
+      spaceInstructions: activeSpace?.systemInstructions || '',
+      fileContext: ragContext,
+      accountSummary: accountProfile.displayName
+        ? `${accountProfile.displayName} (${accountProfile.roleOrBio})`
+        : '',
+      connectedAppsSummary: settings.connectedApps.join(', '),
+      screenAgentSummary: 'Web workspace mode',
+    };
+
+    let runningList = nextList;
+    const patchAssistant = (updater: (m: ChatMessage) => ChatMessage) => {
+      runningList = runningList.map((m) => (m.id === assistantMsgId ? updater(m) : m));
+      setMessages(runningList);
+    };
+
+    try {
+      const result = await runAskPipeline({
+        history: existingMsgs,
+        question: cleanText,
+        mode,
+        ctx,
+        attachments: extraAttachments,
+        useTools: settings.agentToolsEnabled,
+        useWebSearch: settings.webSearchFallbackEnabled,
+        signal: controller.signal,
+        callbacks: {
+          onStatus: (step) => setStatusStep(step),
+          onToolStep: (step) => {
+            patchAssistant((m) => ({ ...m, toolSteps: [...m.toolSteps, step] }));
+            if (step.isDangerous) {
+              setPendingDanger({
+                step,
+                question: DangerousActionPolicy.confirmQuestion(step),
+                title: step.inputSummary,
+                detail: step.outputSummary,
+                targetName: step.toolName,
+              });
+            }
+          },
+          onSources: (sources) => patchAssistant((m) => ({ ...m, sources })),
+          onToken: (chunk) => patchAssistant((m) => ({ ...m, content: m.content + chunk })),
+          onRelated: (related) => patchAssistant((m) => ({ ...m, related })),
+        },
+      });
+
+      StorageService.saveMessages(cid, runningList);
+      void result;
+    } catch (err) {
+      if ((err as Error).name !== 'AbortError') {
+        const msg = (err as Error).message || t('err_unknown');
+        const lower = msg.toLowerCase();
+        const code: ChatErrorCode = lower.includes('kalit') || lower.includes('401')
+          ? 'AUTH'
+          : lower.includes('limit') || lower.includes('429')
+            ? 'RATE_LIMIT'
+            : lower.includes('internet') || lower.includes('fetch')
+              ? 'NETWORK'
+              : 'UNKNOWN';
+        setChatError({ code, detail: msg });
+        if (!runningList.find((m) => m.id === assistantMsgId)?.content) {
+          runningList = runningList.filter((m) => m.id !== assistantMsgId);
+          StorageService.saveMessages(cid, runningList);
+          setMessages(runningList);
+        }
+      }
+    } finally {
+      setIsStreaming(false);
+      setStatusStep(null);
+    }
+  };
+
+  const handleStop = () => {
+    abortRef.current?.abort();
+    setIsStreaming(false);
+    setStatusStep(null);
+  };
+
+  const handleRunToolAction = (step: ToolStep) => {
+    if (!step.actionPayload) return;
+    if (step.actionType === 'OPEN_FILE') {
+      const [filename, dataUrl] = step.actionPayload.split('|');
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = filename || 'file';
+      a.click();
+      return;
+    }
+    if (step.actionType === 'GENERATED_IMAGE') {
+      const [src] = step.actionPayload.split('|');
+      const a = document.createElement('a');
+      a.href = src;
+      a.download = `uzassistent_${Date.now()}.png`;
+      a.click();
+      return;
+    }
+    if (step.actionType === 'OPEN_URL') {
+      window.open(step.actionPayload, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (step.actionType === 'APP_ACTION' || step.actionType === 'OPEN_APP' || step.actionType === 'COMPOSE_EMAIL') {
+      try {
+        const payload = JSON.parse(step.actionPayload);
+        executeWebAppAction(payload, settings.blockedApps);
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const handleExportMarkdown = () => {
+    const title = activeConv?.title || 'UzAssistent Chat';
+    const md = [
+      `# ${title}`,
+      '',
+      ...messages.map((m) => `### ${m.role}\n\n${m.content}\n`),
+    ].join('\n');
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${title.replace(/[^\w-]+/g, '_')}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleToggleMic = () => {
+    if (isListening) {
+      recognizerRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+    if (!isSpeechRecognitionSupported()) return;
+    setIsListening(true);
+    const speechLang = lang === 'RU' ? 'ru-RU' : lang === 'EN' ? 'en-US' : 'uz-UZ';
+    recognizerRef.current = startSpeechRecognition({
+      lang: speechLang,
+      onInterim: (txt) => setInput(txt),
+      onFinal: (txt) => setInput((prev) => (prev ? `${prev} ${txt}` : txt).trim()),
+      onError: () => setIsListening(false),
+      onEnd: () => setIsListening(false),
+    });
+  };
+
+  const handlePickFiles = async (files: FileList | null) => {
+    if (!files) return;
+    const loaded: Attachment[] = [];
+    for (const file of Array.from(files).slice(0, 4)) {
+      if (file.type.startsWith('image/')) {
+        const dataUrl = await new Promise<string>((res) => {
+          const r = new FileReader();
+          r.onloadend = () => res(String(r.result || ''));
+          r.readAsDataURL(file);
+        });
+        loaded.push({
+          id: crypto.randomUUID(),
+          name: file.name,
+          mimeType: file.type,
+          uri: dataUrl,
+          sizeBytes: file.size,
+          base64Data: dataUrl.split(',')[1],
+        });
+      } else {
+        const text = await file.text().catch(() => '');
+        loaded.push({
+          id: crypto.randomUUID(),
+          name: file.name,
+          mimeType: file.type || 'text/plain',
+          uri: '',
+          sizeBytes: file.size,
+          textContent: text.slice(0, 50_000),
+        });
+      }
+    }
+    setAttachments((p) => [...p, ...loaded]);
+  };
+
+  const statusLabel =
+    statusStep === 'USING_TOOLS'
+      ? t('status_using_tools')
+      : statusStep === 'REFORMULATING'
+        ? t('status_reformulating')
+        : statusStep === 'SEARCHING'
+          ? t('status_searching')
+          : statusStep === 'ANSWERING'
+            ? t('status_answering')
+            : '';
+
+  return (
+    <div className="flex flex-col h-full w-full bg-[var(--bg)]">
+      {/* Top Bar */}
+      <header className="flex items-center justify-between px-3 py-2.5 border-b border-[var(--outline-variant)] bg-[var(--surface)]/80 backdrop-blur-md shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={goBack}
+            className="p-2 rounded-xl hover:bg-[var(--surface-mid)] cursor-pointer"
+            aria-label={t('back')}
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <div className="min-w-0">
+            <h2 className="font-display font-semibold text-sm sm:text-base truncate">
+              {activeSpace?.name || activeConv?.title || t('new_chat')}
+            </h2>
+            <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+              <span>{mode}</span>
+              <span>•</span>
+              <span>{focus}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShowModeSheet(true)}
+            className="h-8 px-2.5 rounded-full bg-[var(--surface-low)] border border-[var(--outline-variant)] text-xs inline-flex items-center gap-1 hover:border-[var(--outline)] cursor-pointer"
+            title={t('mode_and_focus')}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 text-[#38D3D8]" />
+            <span className="hidden sm:inline">{mode}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowTokenSheet(true)}
+            className="h-8 px-2.5 rounded-full bg-[#8B7CFF]/15 border border-[#8B7CFF]/40 font-mono-code text-xs inline-flex items-center gap-1 text-[var(--text-secondary)] cursor-pointer"
+          >
+            <Database className="w-3 h-3 text-[#8B7CFF]" />
+            <span>{formatCompactTokens(tokenUsage.totalTokens)}</span>
+          </button>
+
+          {messages.length > 0 && (
+            <button
+              type="button"
+              onClick={handleExportMarkdown}
+              className="p-2 rounded-xl hover:bg-[var(--surface-mid)] text-[var(--text-secondary)] cursor-pointer"
+              title={t('export_md')}
+            >
+              <FileDown className="w-4 h-4" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => navigate('voice_call')}
+            className="p-2 rounded-xl bg-[#E09153]/15 text-[#E09153] hover:brightness-110 cursor-pointer"
+            title={t('drawer_live_voice')}
+          >
+            <AudioLines className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Message List */}
+      <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4">
+        <div className="max-w-3xl mx-auto space-y-5">
+          {messages.length === 0 && (
+            <div className="py-16 text-center space-y-2">
+              <Layers className="w-8 h-8 mx-auto text-[#8B7CFF]" />
+              <p className="font-display font-semibold text-lg">
+                {activeSpace?.name || t('app_name')}
+              </p>
+              <p className="text-sm text-[var(--text-secondary)] max-w-md mx-auto">
+                {activeSpace?.description || t('home_hero_subtitle')}
+              </p>
+            </div>
+          )}
+
+          {messages.map((msg, idx) => {
+            if (msg.role === 'USER') {
+              return (
+                <div key={msg.id} className="flex flex-col items-end gap-1.5 group">
+                  {msg.attachments.length > 0 && (
+                    <div className="flex flex-wrap justify-end gap-2">
+                      {msg.attachments.map((att) =>
+                        att.mimeType.startsWith('image/') && att.uri ? (
+                          <img
+                            key={att.id}
+                            src={att.uri}
+                            alt={att.name}
+                            className="w-36 h-28 object-cover rounded-2xl border border-[var(--outline)]"
+                          />
+                        ) : (
+                          <span
+                            key={att.id}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--surface-mid)] text-xs"
+                          >
+                            <FileText className="w-3.5 h-3.5 text-[#E09153]" />
+                            {att.name}
+                          </span>
+                        ),
+                      )}
+                    </div>
+                  )}
+                  <div className="max-w-[85%] rounded-2xl rounded-tr-sm px-4 py-2.5 bg-[var(--surface-high)] border border-[var(--outline)] text-[15px] leading-relaxed whitespace-pre-wrap">
+                    {msg.content}
+                  </div>
+                  <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition text-xs text-[var(--text-secondary)]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingMsg(msg);
+                        setEditDraft(msg.content);
+                      }}
+                      className="inline-flex items-center gap-1 hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      <Edit3 className="w-3 h-3" />
+                      <span>{t('edit')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!conversationId) return;
+                        const filtered = messages.filter((m) => m.id !== msg.id);
+                        persistMessages(conversationId, filtered);
+                      }}
+                      className="inline-flex items-center gap-1 hover:text-[#FF5A67] cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>{t('delete')}</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+
+            const isLast = idx === messages.length - 1;
+            return (
+              <div key={msg.id} className="space-y-3">
+                {/* Tool Execution Timeline */}
+                {msg.toolSteps.length > 0 && (
+                  <div className="space-y-2">
+                    {msg.toolSteps.map((step) => (
+                      <div
+                        key={step.id}
+                        className={`rounded-2xl border p-3 text-xs space-y-1.5 ${
+                          step.isBlocked
+                            ? 'bg-[#281318] border-[#7A2D36] text-[#FF7A85]'
+                            : 'bg-[var(--surface-low)] border-[var(--outline-variant)]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 font-mono-code font-semibold">
+                            <Wrench className="w-3.5 h-3.5 text-[#38D3D8]" />
+                            <span>{step.toolName}</span>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#2DD4BF]/15 text-[#2DD4BF]">
+                            {step.isBlocked ? t('status_blocked') : step.outputSummary}
+                          </span>
+                        </div>
+                        <div className="text-[var(--text-secondary)]">{step.inputSummary}</div>
+
+                        {/* Inline generated image preview */}
+                        {step.actionType === 'GENERATED_IMAGE' && step.actionPayload && (
+                          <div className="pt-1 space-y-2">
+                            <img
+                              src={step.actionPayload.split('|')[0]}
+                              alt="Generated"
+                              className="max-h-72 rounded-xl border border-[var(--outline)]"
+                            />
+                          </div>
+                        )}
+
+                        {step.actionPayload && !step.isBlocked && !step.isDangerous && (
+                          <button
+                            type="button"
+                            onClick={() => handleRunToolAction(step)}
+                            className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--primary)]/15 text-[var(--primary)] font-medium hover:brightness-110 cursor-pointer"
+                          >
+                            {step.actionType === 'OPEN_FILE' || step.actionType === 'GENERATED_IMAGE' ? (
+                              <Download className="w-3.5 h-3.5" />
+                            ) : (
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            )}
+                            <span>
+                              {step.actionType === 'OPEN_FILE' || step.actionType === 'GENERATED_IMAGE'
+                                ? t('download')
+                                : t('action_run_phone')}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Sources Row */}
+                {msg.sources.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)]">
+                      <Globe className="w-3.5 h-3.5 text-[#38D3D8]" />
+                      <span>{t('sources_title')}</span>
+                    </div>
+                    <div className="flex gap-2 overflow-x-auto pb-1">
+                      {msg.sources.map((s) => (
+                        <a
+                          key={s.index}
+                          href={s.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="shrink-0 w-48 rounded-2xl bg-[var(--surface-low)] border border-[var(--outline-variant)] hover:border-[var(--accent)] p-2.5 space-y-1 transition block"
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <span className="w-5 h-5 rounded-full bg-[var(--surface-high)] font-mono-code text-[10px] flex items-center justify-center">
+                              {s.index}
+                            </span>
+                            <span className="font-mono-code text-[10px] text-[var(--text-secondary)] truncate">
+                              {s.domain}
+                            </span>
+                          </div>
+                          <div className="text-xs font-medium line-clamp-2 text-[var(--text-primary)]">
+                            {s.title}
+                          </div>
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Streaming Status */}
+                {isStreaming && isLast && statusLabel && (
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--surface-mid)] text-xs text-[#38D3D8]">
+                    <span className="w-2 h-2 rounded-full bg-[#38D3D8] animate-ping" />
+                    <span>{statusLabel}</span>
+                  </div>
+                )}
+
+                {/* Markdown Body */}
+                {msg.content && (
+                  <MarkdownRenderer
+                    content={msg.content}
+                    sources={msg.sources}
+                    onOpenCanvas={(title, code, codeLang) =>
+                      setCanvasData({ title, code, lang: codeLang })
+                    }
+                  />
+                )}
+
+                {/* Assistant Action Bar */}
+                {msg.content && !(isStreaming && isLast) && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-[var(--text-secondary)]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(msg.content);
+                        setCopiedMsgId(msg.id);
+                        window.setTimeout(() => setCopiedMsgId(null), 1500);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-[var(--surface-mid)] cursor-pointer"
+                    >
+                      {copiedMsgId === msg.id ? (
+                        <Check className="w-3.5 h-3.5 text-[#2DD4BF]" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      <span>{t('copy')}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (speakingMsgId === msg.id) {
+                          stopSpeaking();
+                          setSpeakingMsgId(null);
+                        } else {
+                          setSpeakingMsgId(msg.id);
+                          const speechLang = lang === 'RU' ? 'ru-RU' : lang === 'EN' ? 'en-US' : 'uz-UZ';
+                          speakText(msg.content, speechLang, () => setSpeakingMsgId(null));
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-[var(--surface-mid)] cursor-pointer"
+                    >
+                      {speakingMsgId === msg.id ? (
+                        <VolumeX className="w-3.5 h-3.5 text-[#E09153]" />
+                      ) : (
+                        <Volume2 className="w-3.5 h-3.5" />
+                      )}
+                      <span>{speakingMsgId === msg.id ? t('stop_speaking') : t('read_aloud')}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const prevUser = [...messages]
+                          .slice(0, idx)
+                          .reverse()
+                          .find((m) => m.role === 'USER');
+                        if (!prevUser || !conversationId) return;
+                        const truncated = messages.slice(0, idx - 1);
+                        sendPrompt(prevUser.content, prevUser.attachments, conversationId, truncated);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-[var(--surface-mid)] cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>{t('regenerate')}</span>
+                    </button>
+                  </div>
+                )}
+
+                {/* Related Follow-ups */}
+                {msg.related.length > 0 && !(isStreaming && isLast) && (
+                  <div className="pt-2 space-y-1.5">
+                    <div className="text-xs font-semibold text-[var(--text-secondary)]">
+                      {t('related')}
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      {msg.related.map((q) => (
+                        <button
+                          key={q}
+                          type="button"
+                          onClick={() => sendPrompt(q)}
+                          className="text-left px-3.5 py-2 rounded-2xl bg-[var(--surface-low)] border border-[var(--outline-variant)] hover:border-[var(--accent)] text-sm text-[var(--text-primary)] transition cursor-pointer"
+                        >
+                          {q}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          {/* Pending Dangerous Action Card */}
+          {pendingDanger && (
+            <DangerousActionSheetCard
+              pending={pendingDanger}
+              onConfirm={() => {
+                handleRunToolAction(pendingDanger.step);
+                setPendingDanger(null);
+              }}
+              onCancel={() => setPendingDanger(null)}
+            />
+          )}
+
+          {/* Error Banner */}
+          {chatError && (
+            <div className="rounded-2xl border border-[#7A2D36] bg-[#281318] p-4 text-[#FF7A85] space-y-2">
+              <div className="text-sm font-medium">{chatError.detail}</div>
+              <div className="flex gap-2">
+                {(chatError.code === 'NOT_CONFIGURED' ||
+                  chatError.code === 'AUTH' ||
+                  chatError.code === 'BUDGET_EXCEEDED') && (
+                  <button
+                    type="button"
+                    onClick={() => navigate('settings')}
+                    className="px-3 py-1.5 rounded-full bg-[#FF5A67]/20 text-xs font-semibold cursor-pointer"
+                  >
+                    {t('open_settings')}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setChatError(null)}
+                  className="px-3 py-1.5 rounded-full border border-[#7A2D36] text-xs cursor-pointer"
+                >
+                  {t('cancel')}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div ref={listEndRef} />
+        </div>
+      </div>
+
+      {/* Bottom Input Capsule */}
+      <div className="px-3 sm:px-6 pb-3 pt-1 max-w-3xl w-full mx-auto shrink-0 space-y-2">
+        {attachments.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {attachments.map((att) => (
+              <span
+                key={att.id}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[var(--surface-mid)] border border-[var(--outline)] text-xs"
+              >
+                {att.mimeType.startsWith('image/') ? (
+                  <ImageIcon className="w-3.5 h-3.5 text-[#38D3D8]" />
+                ) : (
+                  <FileText className="w-3.5 h-3.5 text-[#E09153]" />
+                )}
+                <span className="max-w-[140px] truncate">{att.name}</span>
+                <button
+                  type="button"
+                  onClick={() => setAttachments((p) => p.filter((x) => x.id !== att.id))}
+                  className="cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
+        <div className="rounded-3xl uz-tri-border px-3 py-2 flex items-end gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            className="hidden"
+            onChange={(e) => handlePickFiles(e.target.files)}
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="w-9 h-9 rounded-full hover:bg-[var(--surface-mid)] flex items-center justify-center text-[var(--text-secondary)] shrink-0 cursor-pointer"
+            title={t('attach_file')}
+          >
+            <Paperclip className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowModelSheet(true)}
+            className="h-9 px-2.5 rounded-full bg-[var(--surface-mid)] text-xs font-mono-code text-[var(--text-secondary)] hidden sm:inline-flex items-center gap-1 max-w-[140px] shrink-0 cursor-pointer"
+          >
+            <Cpu className="w-3.5 h-3.5 text-[#8B7CFF] shrink-0" />
+            <span className="truncate">{aiConfig.model}</span>
+          </button>
+
+          <textarea
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendPrompt(input);
+              }
+            }}
+            rows={1}
+            placeholder={t('ask_follow_up')}
+            className="flex-1 bg-transparent resize-none py-2 text-[15px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none max-h-32"
+          />
+
+          <button
+            type="button"
+            onClick={handleToggleMic}
+            className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer ${
+              isListening ? 'bg-[#FF5A67]/20 text-[#FF5A67]' : 'hover:bg-[var(--surface-mid)] text-[var(--text-secondary)]'
+            }`}
+          >
+            {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+          </button>
+
+          {isStreaming ? (
+            <button
+              type="button"
+              onClick={handleStop}
+              className="w-9 h-9 rounded-full bg-[#4A232B] border border-[#8C4652] text-[#F6DFE3] flex items-center justify-center shrink-0 cursor-pointer"
+              title={t('stop')}
+            >
+              <Square className="w-3.5 h-3.5 fill-current" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={!input.trim() && attachments.length === 0}
+              onClick={() => sendPrompt(input)}
+              className="w-9 h-9 rounded-full uz-primary-cta flex items-center justify-center shrink-0 cursor-pointer"
+              title={t('send')}
+            >
+              <ArrowUp className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Mode & Focus Modal */}
+      {showModeSheet && (
+        <ModalDialog title={t('mode_and_focus')} onClose={() => setShowModeSheet(false)}>
+          <div className="space-y-4">
+            <div className="flex flex-wrap gap-2">
+              {(['QUICK', 'PRO', 'DEEP'] as SearchMode[]).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setMode(m)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border cursor-pointer ${
+                    mode === m
+                      ? 'bg-[var(--primary)] text-[var(--on-primary)] border-[var(--primary)]'
+                      : 'bg-[var(--surface-low)] border-[var(--outline-variant)]'
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {(['ALL', 'ACADEMIC', 'NEWS', 'VIDEO', 'SOCIAL', 'FINANCE'] as Focus[]).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setFocus(f)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-medium border cursor-pointer ${
+                    focus === f
+                      ? 'bg-[#8B7CFF] text-white border-[#8B7CFF]'
+                      : 'bg-[var(--surface-low)] border-[var(--outline-variant)]'
+                  }`}
+                >
+                  {f}
+                </button>
+              ))}
+            </div>
+          </div>
+        </ModalDialog>
+      )}
+
+      {/* Token Usage Sheet */}
+      {showTokenSheet && (
+        <ModalDialog title={t('token_sheet_title')} onClose={() => setShowTokenSheet(false)}>
+          <div className="grid grid-cols-2 gap-2.5">
+            <TokenCell label={t('token_total_label')} value={tokenUsage.totalTokens.toLocaleString()} />
+            <TokenCell label={t('token_requests_label')} value={tokenUsage.requestCount.toLocaleString()} />
+            <TokenCell label={t('token_prompt_label')} value={tokenUsage.promptTokens.toLocaleString()} />
+            <TokenCell label={t('token_completion_label')} value={tokenUsage.completionTokens.toLocaleString()} />
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setShowTokenSheet(false);
+              navigate('settings');
+            }}
+            className="mt-4 w-full h-10 rounded-full border border-[var(--outline)] text-sm font-medium cursor-pointer"
+          >
+            {t('drawer_api_settings')}
+          </button>
+        </ModalDialog>
+      )}
+
+      {/* Model Sheet */}
+      {showModelSheet && (
+        <ModalDialog title={t('model_switch_title')} onClose={() => setShowModelSheet(false)}>
+          <div className="space-y-2 max-h-72 overflow-y-auto">
+            {extraModels.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => {
+                  StorageService.saveAiConfig({
+                    baseUrl: p.baseUrl,
+                    apiKey: p.apiKey || aiConfig.apiKey,
+                    model: p.model,
+                  });
+                  setShowModelSheet(false);
+                }}
+                className="w-full p-2.5 rounded-xl bg-[var(--surface-low)] border border-[var(--outline-variant)] text-left cursor-pointer"
+              >
+                <div className="text-sm font-medium">{p.name}</div>
+                <div className="text-xs font-mono-code text-[var(--text-secondary)]">{p.model}</div>
+              </button>
+            ))}
+            {discoveredModels.slice(0, 10).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => {
+                  StorageService.saveAiConfig({ ...aiConfig, model: m.id });
+                  setShowModelSheet(false);
+                }}
+                className="w-full p-2.5 rounded-xl bg-[var(--surface-low)] border border-[var(--outline-variant)] text-left text-sm font-mono-code cursor-pointer"
+              >
+                {m.name}
+              </button>
+            ))}
+            {extraModels.length === 0 && discoveredModels.length === 0 && (
+              <p className="text-sm text-[var(--text-secondary)]">{t('extra_models_empty')}</p>
+            )}
+          </div>
+        </ModalDialog>
+      )}
+
+      {/* Edit Message Modal */}
+      {editingMsg && (
+        <ModalDialog title={t('edit_message_title')} onClose={() => setEditingMsg(null)}>
+          <textarea
+            value={editDraft}
+            onChange={(e) => setEditDraft(e.target.value)}
+            rows={4}
+            className="w-full rounded-2xl bg-[var(--surface-low)] border border-[var(--outline)] p-3 text-sm focus:outline-none"
+          />
+          <div className="flex justify-end gap-2 mt-3">
+            <button
+              type="button"
+              onClick={() => setEditingMsg(null)}
+              className="px-4 py-2 rounded-full text-sm cursor-pointer"
+            >
+              {t('cancel')}
+            </button>
+            <button
+              type="button"
+              disabled={!editDraft.trim()}
+              onClick={() => {
+                if (!conversationId) return;
+                const idx = messages.findIndex((m) => m.id === editingMsg.id);
+                const truncated = idx >= 0 ? messages.slice(0, idx) : messages;
+                const text = editDraft.trim();
+                setEditingMsg(null);
+                sendPrompt(text, editingMsg.attachments, conversationId, truncated);
+              }}
+              className="px-4 py-2 rounded-full uz-primary-cta text-sm font-semibold cursor-pointer"
+            >
+              {t('edit_resend_cta')}
+            </button>
+          </div>
+        </ModalDialog>
+      )}
+
+      {/* Fullscreen Canvas Modal */}
+      {canvasData && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="w-full max-w-4xl h-[85vh] rounded-3xl bg-[var(--surface)] border border-[var(--outline)] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--outline-variant)]">
+              <span className="font-mono-code font-semibold text-sm">{canvasData.title}</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => navigator.clipboard?.writeText(canvasData.code)}
+                  className="px-3 py-1 rounded-full bg-[var(--surface-mid)] text-xs cursor-pointer"
+                >
+                  {t('copy')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCanvasData(null)}
+                  className="p-1.5 rounded-lg hover:bg-[var(--surface-mid)] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <pre className="flex-1 overflow-auto p-4 font-mono-code text-xs sm:text-sm bg-[var(--code-bg)] text-[#E2E8F0]">
+              <code>{canvasData.code}</code>
+            </pre>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const ModalDialog: React.FC<{
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}> = ({ title, onClose, children }) => (
+  <div
+    className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-4"
+    onClick={onClose}
+  >
+    <div
+      className="w-full max-w-md rounded-3xl bg-[var(--surface)] border border-[var(--outline)] p-5"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="font-display font-semibold text-base">{title}</h3>
+        <button type="button" onClick={onClose} className="p-1 rounded-lg hover:bg-[var(--surface-mid)] cursor-pointer">
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+      {children}
+    </div>
+  </div>
+);
+
+const TokenCell: React.FC<{ label: string; value: string }> = ({ label, value }) => (
+  <div className="rounded-xl bg-[var(--surface-low)] border border-[var(--outline-variant)] p-3">
+    <div className="text-[11px] text-[var(--text-secondary)]">{label}</div>
+    <div className="font-mono-code font-semibold text-sm mt-0.5">{value}</div>
+  </div>
+);

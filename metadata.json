@@ -1,0 +1,9 @@
+{
+  "name": "UzAssistent",
+  "description": "Uzbekcha AI-assistent: OpenAI-mos va Google Gemini provayderlari, veb-qidiruv manbalari, hujjat RAG, ovozli muloqot va agent asboblari bilan aqlli yordamchi.",
+  "requestFramePermissions": [
+    "microphone",
+    "camera"
+  ],
+  "capabilities": []
+}
