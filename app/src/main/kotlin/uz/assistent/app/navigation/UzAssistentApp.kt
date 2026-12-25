@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -259,6 +260,11 @@ fun UzAssistentApp(
                 },
                 onRenameChat = { id, title -> shellViewModel.renameConversation(id, title) },
                 onDeleteChat = { id -> shellViewModel.deleteConversation(id) },
+                onTogglePinChat = { id, pinned -> shellViewModel.setConversationPinned(id, pinned) },
+                onQuickPrompt = { prompt ->
+                    scope.launch { drawerState.close() }
+                    navController.navigate(Routes.chat(query = prompt))
+                },
             )
         },
     ) {
@@ -390,7 +396,15 @@ private fun AppDrawerSheet(
     onOpenSettings: () -> Unit,
     onRenameChat: (Long, String) -> Unit,
     onDeleteChat: (Long) -> Unit,
+    onTogglePinChat: (Long, Boolean) -> Unit,
+    onQuickPrompt: (String) -> Unit,
 ) {
+    val quickPrompts = listOf(
+        stringResource(CoreR.string.quick_prompt_news),
+        stringResource(CoreR.string.quick_prompt_translate),
+        stringResource(CoreR.string.quick_prompt_image),
+        stringResource(CoreR.string.quick_prompt_file),
+    )
     var searchQuery by remember { mutableStateOf("") }
     var renamingChat by remember { mutableStateOf<Conversation?>(null) }
     var renameText by remember { mutableStateOf("") }
@@ -655,6 +669,26 @@ private fun AppDrawerSheet(
                                     onDismissRequest = { menuOpen = false },
                                 ) {
                                     DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                stringResource(
+                                                    if (conv.pinned) CoreR.string.unpin else CoreR.string.pin,
+                                                ),
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.PushPin,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        },
+                                        onClick = {
+                                            menuOpen = false
+                                            onTogglePinChat(conv.id, !conv.pinned)
+                                        },
+                                    )
+                                    DropdownMenuItem(
                                         text = { Text(stringResource(CoreR.string.rename)) },
                                         leadingIcon = {
                                             Icon(
@@ -692,6 +726,28 @@ private fun AppDrawerSheet(
                                 }
                             }
                         }
+                    }
+                }
+                item {
+                    DrawerGroupLabel(stringResource(CoreR.string.drawer_quick_prompts))
+                }
+                items(quickPrompts) { prompt ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onQuickPrompt(prompt) }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            prompt,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }

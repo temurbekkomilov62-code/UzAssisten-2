@@ -67,8 +67,16 @@ class AppShellViewModel @Inject constructor(
     }
 
     val recentConversations: StateFlow<List<Conversation>> = conversations.conversations()
-        .map { list -> list.take(12) }
+        .map { list ->
+            list.sortedWith(
+                compareByDescending<Conversation> { it.pinned }.thenByDescending { it.updatedAt },
+            ).take(12)
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun setConversationPinned(id: Long, pinned: Boolean) {
+        viewModelScope.launch { conversations.setPinned(id, pinned) }
+    }
 
     fun renameConversation(id: Long, title: String) {
         val clean = title.trim()

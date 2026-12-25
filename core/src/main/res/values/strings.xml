@@ -158,6 +158,8 @@
     <string name="export_chat">Suhbatni eksport qilish</string>
     <string name="export_markdown">Markdown (.md) saqlash</string>
     <string name="export_pdf">PDF (.pdf) saqlash</string>
+    <string name="chat_summary_action">Suhbatni xulosa qilish</string>
+    <string name="chat_summary_prompt">Shu suhbatni qisqa va aniq xulosalab ber: asosiy fikrlar va yakuniy natija.</string>
     <string name="export_success">Suhbat eksport qilindi</string>
     <string name="reminder_channel_name">Aqlli eslatmalar</string>
     <string name="reminder_channel_desc">UzAssistent tomonidan rejalashtirilgan eslatma bildirishnomalari</string>
@@ -528,6 +530,11 @@
     <string name="drawer_delete_chat_title">Suhbatni o\'chirish</string>
     <string name="drawer_delete_chat_message">Bu suhbat va uning xabarlari o\'chiriladi. Davom etamizmi?</string>
     <string name="drawer_settings">API va sozlamalar</string>
+    <string name="drawer_quick_prompts">Tezkor buyruqlar</string>
+    <string name="quick_prompt_news">Bugungi yangiliklar qisqacha</string>
+    <string name="quick_prompt_translate">Ingliz tiliga tarjima qil: </string>
+    <string name="quick_prompt_image">Rasm yaratib ber: </string>
+    <string name="quick_prompt_file">Menga hisobot.pdf faylini yaratib ber:</string>
     <string name="tab_room">Xona</string>
     <string name="tab_chats">Suhbatlar</string>
     <string name="tab_studio">Studio</string>

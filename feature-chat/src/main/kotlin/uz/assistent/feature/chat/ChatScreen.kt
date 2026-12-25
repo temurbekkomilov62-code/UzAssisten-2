@@ -404,6 +404,7 @@ fun ChatScreen(
         ?: state.messages.firstOrNull { it.role == Role.USER }?.content?.take(48)
         ?: stringResource(CoreR.string.chat_title)
     val exportSuccessText = stringResource(CoreR.string.export_success)
+    val summaryPrompt = stringResource(CoreR.string.chat_summary_prompt)
 
     val exportMdLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/markdown"),
@@ -578,6 +579,14 @@ fun ChatScreen(
                             exportPdfLauncher.launch("$safeSlug.pdf")
                         },
                         modifier = Modifier.testTag("export_pdf_item"),
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(CoreR.string.chat_summary_action)) },
+                        onClick = {
+                            showExportMenu = false
+                            viewModel.send(summaryPrompt, mode)
+                        },
+                        modifier = Modifier.testTag("chat_summary_item"),
                     )
                 }
             }

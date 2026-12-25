@@ -158,6 +158,8 @@
     <string name="export_chat">Export conversation</string>
     <string name="export_markdown">Save as Markdown (.md)</string>
     <string name="export_pdf">Save as PDF (.pdf)</string>
+    <string name="chat_summary_action">Summarize chat</string>
+    <string name="chat_summary_prompt">Give a short and clear summary of this chat: key points and final result.</string>
     <string name="export_success">Conversation exported</string>
     <string name="reminder_channel_name">Smart Reminders</string>
     <string name="reminder_channel_desc">Scheduled reminder notifications created by UzAssistent</string>
@@ -528,6 +530,11 @@
     <string name="drawer_delete_chat_title">Delete chat</string>
     <string name="drawer_delete_chat_message">This chat and its messages will be deleted. Continue?</string>
     <string name="drawer_settings">API &amp; settings</string>
+    <string name="drawer_quick_prompts">Quick prompts</string>
+    <string name="quick_prompt_news">Today\'s news in brief</string>
+    <string name="quick_prompt_translate">Translate into English: </string>
+    <string name="quick_prompt_image">Create an image of: </string>
+    <string name="quick_prompt_file">Create a hisobot.pdf file:</string>
     <string name="tab_room">Room</string>
     <string name="tab_chats">Chats</string>
     <string name="tab_studio">Studio</string>

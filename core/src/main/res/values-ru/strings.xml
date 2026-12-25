@@ -158,6 +158,8 @@
     <string name="export_chat">Экспорт диалога</string>
     <string name="export_markdown">Сохранить Markdown (.md)</string>
     <string name="export_pdf">Сохранить PDF (.pdf)</string>
+    <string name="chat_summary_action">Подвести итог чата</string>
+    <string name="chat_summary_prompt">Кратко и точно подведи итог этого чата: главные мысли и итоговый результат.</string>
     <string name="export_success">Диалог экспортирован</string>
     <string name="reminder_channel_name">Умные напоминания</string>
     <string name="reminder_channel_desc">Запланированные уведомления-напоминания от UzAssistent</string>
@@ -528,6 +530,11 @@
     <string name="drawer_delete_chat_title">Удалить чат</string>
     <string name="drawer_delete_chat_message">Чат и его сообщения будут удалены. Продолжить?</string>
     <string name="drawer_settings">API и настройки</string>
+    <string name="drawer_quick_prompts">Быстрые команды</string>
+    <string name="quick_prompt_news">Новости дня кратко</string>
+    <string name="quick_prompt_translate">Переведи на английский: </string>
+    <string name="quick_prompt_image">Нарисуй изображение: </string>
+    <string name="quick_prompt_file">Создай файл hisobot.pdf:</string>
     <string name="tab_room">Комната</string>
     <string name="tab_chats">Чаты</string>
     <string name="tab_studio">Студия</string>
