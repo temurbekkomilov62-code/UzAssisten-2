@@ -40,7 +40,7 @@ import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { TaskProgressCard } from '../components/TaskProgressCard';
 import { useApp } from '../context/AppContext';
 import { ApiConfigPolicy } from '../domain/apiConfigPolicy';
-import { PipelineStepStatus, runAskPipeline } from '../domain/askPipeline';
+import { PipelineStepStatus, runAskPipeline, runFreeModePipeline } from '../domain/askPipeline';
 import { DangerousActionPolicy } from '../domain/dangerousActionPolicy';
 import type { FileDiffPayload } from '../domain/diffUtils';
 import { buildDocumentRagContext } from '../domain/documentRag';
@@ -200,10 +200,7 @@ export const ChatScreen: React.FC = () => {
     const cleanText = rawText.trim();
     if (!cleanText && extraAttachments.length === 0) return;
 
-    if (!ApiConfigPolicy.isConfigUsable(aiConfig)) {
-      setChatError({ code: 'NOT_CONFIGURED', detail: ApiConfigPolicy.ERROR_EMPTY_KEY });
-      return;
-    }
+    const isFreeMode = !ApiConfigPolicy.isConfigUsable(aiConfig);
     if (tokenUsage.tokenBudget > 0 && tokenUsage.totalTokens >= tokenUsage.tokenBudget) {
       setChatError({ code: 'BUDGET_EXCEEDED', detail: t('token_budget_exceeded') });
       return;
@@ -336,7 +333,17 @@ export const ChatScreen: React.FC = () => {
         onRelated: (related: string[]) => patchAssistant((m) => ({ ...m, related })),
       };
 
-      const result = settings.multiAgentEnabled
+      const result = isFreeMode
+        ? await runFreeModePipeline({
+            history: existingMsgs,
+            question: cleanText,
+            mode,
+            ctx,
+            attachments: extraAttachments,
+            signal: controller.signal,
+            callbacks: commonCallbacks,
+          })
+        : settings.multiAgentEnabled
         ? await runMultiAgentTeamPipeline({
             history: existingMsgs,
             question: cleanText,

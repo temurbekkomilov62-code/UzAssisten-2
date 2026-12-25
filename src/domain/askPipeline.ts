@@ -25,6 +25,53 @@ export interface AskPipelineCallbacks {
   onRelated: (questions: string[]) => void;
 }
 
+export async function runFreeModePipeline(params: {
+  history: ChatMessage[];
+  question: string;
+  mode: SearchMode;
+  ctx: PromptContext;
+  attachments: Attachment[];
+  signal: AbortSignal;
+  callbacks: AskPipelineCallbacks;
+}): Promise<{ answer: string; sources: Source[]; toolSteps: ToolStep[]; related: string[] }> {
+  const { history, question, mode, ctx, attachments, signal, callbacks } = params;
+  callbacks.onStatus('ANSWERING');
+  const messages: ChatMessage[] = [
+    {
+      id: 0,
+      conversationId: 0,
+      role: 'SYSTEM',
+      content: SystemPrompts.main(ctx, mode, [], []),
+      createdAt: Date.now(),
+      sources: [],
+      related: [],
+      attachments: [],
+      toolSteps: [],
+    },
+    ...history.slice(-10).map((m) => ({
+      ...m,
+      attachments: [],
+      sources: [],
+      related: [],
+      toolSteps: [],
+      taskSteps: undefined,
+    })),
+    {
+      id: 1,
+      conversationId: 0,
+      role: 'USER',
+      content: question,
+      createdAt: Date.now(),
+      sources: [],
+      related: [],
+      attachments,
+      toolSteps: [],
+    },
+  ];
+  const answer = await AiClient.streamWithFallback(messages, callbacks.onToken, { signal });
+  return { answer, sources: [], toolSteps: [], related: [] };
+}
+
 export async function runAskPipeline(params: {
   history: ChatMessage[];
   question: string;

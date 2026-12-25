@@ -19,6 +19,9 @@ export const ApiConfigPolicy = {
   ERROR_TIMEOUT: 'Javob kelmadi. Internetni tekshiring.',
   ERROR_NO_INTERNET: "Internet aloqasi yo'q.",
   ERROR_EMPTY_KEY: 'API kalit kiritilmagan.',
+  ERROR_FREE_LIMIT: 'Bepul rejimda har 45 soniyada 1 javob beriladi. Biroz kuting yoki Sozlamalarda API kalit kiriting.',
+  FREE_MODE_BASE_URL: 'https://text.pollinations.ai',
+  FREE_MODE_MODEL: 'openai-fast',
   NO_TOOL_CALLING_WARNING: 'Bu model amallarni bajara olmaydi.',
   UNVERIFIED_BADGE: 'tekshirilmagan',
 
@@ -232,5 +235,17 @@ export const ApiConfigPolicy = {
     if (!url || !cfg.model.trim()) return false;
     const isLocal = url.includes('127.0.0.1') || url.includes('localhost') || url.includes('ollama');
     return isLocal || cfg.apiKey.trim().length > 0;
+  },
+
+  isFreeModeUrl(baseUrl: string): boolean {
+    return baseUrl.trim().toLowerCase().includes('text.pollinations.ai');
+  },
+
+  freeModeConfig(): AiConfig {
+    return {
+      baseUrl: ApiConfigPolicy.FREE_MODE_BASE_URL,
+      apiKey: '',
+      model: ApiConfigPolicy.FREE_MODE_MODEL,
+    };
   },
 };

@@ -38,6 +38,53 @@ function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
 }
 
+function buildFreePrompt(messages: ChatMessage[]): string {
+  const system = messages
+    .filter((m) => m.role === 'SYSTEM')
+    .map((m) => m.content.trim())
+    .filter(Boolean)
+    .join('\n\n');
+  const dialog = messages
+    .filter((m) => m.role !== 'SYSTEM')
+    .slice(-10)
+    .map((m) => {
+      const who = m.role === 'USER' ? 'Foydalanuvchi' : m.role === 'ASSISTANT' ? 'Assistent' : 'Xizmat';
+      return `${who}: ${m.content.trim()}`;
+    })
+    .filter((line) => line.length > 6)
+    .join('\n\n');
+  const full = [system, dialog, 'Assistent:'].filter(Boolean).join('\n\n');
+  return full.length > 2000 ? `${full.slice(0, 500)}\n\n${full.slice(-1400)}` : full;
+}
+
+async function callFreeMode(
+  cfg: AiConfig,
+  messages: ChatMessage[],
+  onToken: (chunk: string) => void,
+  options?: CompletionOptions,
+): Promise<string> {
+  const base = normalizeBaseUrl(cfg.baseUrl);
+  const prompt = buildFreePrompt(messages);
+  const promptTextEst = messages.map((m) => m.content).join('\n');
+  const resp = await fetch(`${base}/${encodeURIComponent(prompt)}`, {
+    method: 'GET',
+    headers: { Accept: 'text/plain' },
+    signal: options?.signal,
+  });
+  if (!resp.ok) {
+    const detail = await resp.text().catch(() => '');
+    if (resp.status === 402 || resp.status === 429) {
+      throw new Error(ApiConfigPolicy.ERROR_FREE_LIMIT);
+    }
+    throw new Error(ApiConfigPolicy.friendlyHttpError(resp.status, detail));
+  }
+  const raw = (await resp.text()).trim();
+  if (!raw) throw new Error(ApiConfigPolicy.ERROR_PROVIDER_SERVER);
+  onToken(raw);
+  StorageService.recordTokens(estimateTokens(promptTextEst), estimateTokens(raw));
+  return raw;
+}
+
 async function callSingleProviderStream(
   cfg: AiConfig,
   messages: ChatMessage[],
@@ -45,6 +92,9 @@ async function callSingleProviderStream(
   options?: CompletionOptions,
 ): Promise<string> {
   const base = normalizeBaseUrl(cfg.baseUrl);
+  if (ApiConfigPolicy.isFreeModeUrl(base)) {
+    return callFreeMode(cfg, messages, onToken, options);
+  }
   const promptTextEst = messages.map((m) => m.content).join('\n');
 
   if (isGeminiNativeUrl(base)) {
@@ -195,6 +245,9 @@ async function callSingleProviderComplete(
   options?: CompletionOptions,
 ): Promise<string> {
   const base = normalizeBaseUrl(cfg.baseUrl);
+  if (ApiConfigPolicy.isFreeModeUrl(base)) {
+    return callFreeMode(cfg, messages, () => {}, options);
+  }
   const promptTextEst = messages.map((m) => m.content).join('\n');
 
   if (isGeminiNativeUrl(base)) {
@@ -260,7 +313,8 @@ function buildProviderChain(): AiConfig[] {
     apiKey: p.apiKey || primary.apiKey,
     model: p.model,
   }));
-  return [primary, ...extras].filter((c) => ApiConfigPolicy.isConfigUsable(c));
+  const usable = [primary, ...extras].filter((c) => ApiConfigPolicy.isConfigUsable(c));
+  return usable.length > 0 ? usable : [ApiConfigPolicy.freeModeConfig()];
 }
 
 export const AiClient = {

@@ -307,6 +307,9 @@ export const SettingsScreen: React.FC = () => {
 
               <label className="block text-xs text-[var(--text-secondary)]">
                 API Key {maskedKey && <span className="font-mono-code text-[#2DD4BF]">({maskedKey})</span>}
+                {!maskedKey && (
+                  <p className="mt-1 text-[11px] text-[#2DD4BF]">{t('api_key_empty_message')}</p>
+                )}
                 <div className="flex gap-2 mt-1">
                   <input
                     type="password"
