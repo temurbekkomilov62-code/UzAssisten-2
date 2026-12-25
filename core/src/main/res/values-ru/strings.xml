@@ -543,6 +543,7 @@
     <string name="orb_status_error">Ошибка.</string>
     <string name="status_error">Ошибка</string>
     <string name="status_saved">Сохранено</string>
+    <string name="status_failed">Нет связи</string>
     <string name="status_no_key">Нет ключа</string>
     <string name="status_limit">Лимит</string>
     <string name="status_active">Активен</string>

@@ -543,6 +543,7 @@
     <string name="orb_status_error">Xatolik.</string>
     <string name="status_error">Xato</string>
     <string name="status_saved">Saqlangan</string>
+    <string name="status_failed">Ulanmadi</string>
     <string name="status_no_key">Kalit yo\'q</string>
     <string name="status_limit">Limit</string>
     <string name="status_active">Faol</string>

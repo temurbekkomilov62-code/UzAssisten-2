@@ -213,6 +213,14 @@ fun SettingsScreen(
         capabilities.providerName.ifBlank { viewModel.providerDisplayName(baseUrl) }
     }
 
+    // Avtomatik ulanish aniqlash: sozlamalar ochilganda saqlangan API tekshiriladi
+    LaunchedEffect(ai.baseUrl, ai.apiKey) {
+        val normalized = ai.baseUrl.trim().trimEnd('/')
+        if (ai.isUsable && capabilities.baseUrl.trim().trimEnd('/') != normalized) {
+            viewModel.detectCapabilities(ai.baseUrl, ai.model, ai.apiKey)
+        }
+    }
+
     Box(
         modifier
             .fillMaxSize()
@@ -252,6 +260,7 @@ fun SettingsScreen(
                 Button(
                     onClick = {
                         viewModel.saveAi(baseUrl, model, effectiveApiKey)
+                        viewModel.detectCapabilities(baseUrl, model, effectiveApiKey)
                         apiKey = ""
                         savedToast = true
                     },
@@ -372,13 +381,15 @@ fun SettingsScreen(
             SectionCard(
                 title = stringResource(CoreR.string.api_section_title),
                 statusColor = when {
-                    ai.apiKey.isNotBlank() && capabilities.tested -> JarvisColors.Success
+                    ai.apiKey.isNotBlank() && capabilities.tested && capabilities.reachable -> JarvisColors.Success
+                    ai.apiKey.isNotBlank() && capabilities.tested && !capabilities.reachable -> JarvisColors.Error
                     ai.apiKey.isNotBlank() -> JarvisColors.Warning
                     else -> JarvisColors.Error
                 },
                 statusLabel = stringResource(
                     when {
-                        ai.apiKey.isNotBlank() && capabilities.tested -> CoreR.string.status_connected
+                        ai.apiKey.isNotBlank() && capabilities.tested && capabilities.reachable -> CoreR.string.status_connected
+                        ai.apiKey.isNotBlank() && capabilities.tested && !capabilities.reachable -> CoreR.string.status_failed
                         ai.apiKey.isNotBlank() -> CoreR.string.status_saved
                         else -> CoreR.string.status_no_key
                     },
@@ -473,6 +484,20 @@ fun SettingsScreen(
                         )
                     }
 
+                    ProviderCapabilitiesCard(
+                        capabilities = capabilities,
+                        providerLabel = providerLabel,
+                        activeModel = model.ifBlank { ai.model },
+                        activeBaseUrl = baseUrl,
+                        activeProviderName = activeProviderName,
+                        isUsingFallback = isUsingFallback,
+                        isConfigured = effectiveApiKey.isNotBlank() || VoiceConfig.isLocalUrl(baseUrl),
+                        onDetect = {
+                            viewModel.saveAi(baseUrl, model, effectiveApiKey)
+                            viewModel.detectCapabilities(baseUrl, model, effectiveApiKey)
+                        },
+                        onOpenPicker = { showModelPickerDialog = true },
+                    )
                 }
             }
 
@@ -638,6 +663,19 @@ fun SettingsScreen(
         )
     }
 
+
+    if (showModelPickerDialog) {
+        DiscoveredModelPickerDialog(
+            models = capabilities.models,
+            currentModel = model.ifBlank { ai.model },
+            onSelect = { picked ->
+                viewModel.selectModel(picked.id)
+                model = picked.id
+                showModelPickerDialog = false
+            },
+            onDismiss = { showModelPickerDialog = false },
+        )
+    }
 
     if (showDeleteKeyDialog) {
         AlertDialog(

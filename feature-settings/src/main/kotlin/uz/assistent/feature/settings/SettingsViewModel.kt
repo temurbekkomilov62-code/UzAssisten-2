@@ -149,7 +149,21 @@ class SettingsViewModel @Inject constructor(
     fun detectCapabilities(baseUrl: String, model: String, apiKey: String) {
         val target = AiConfig(baseUrl.trim(), apiKey.trim(), model.trim())
         inspectJob?.cancel()
-        inspectJob = viewModelScope.launch { inspector.inspect(target) }
+        inspectJob = viewModelScope.launch {
+            val caps = inspector.inspect(target)
+            if (!caps.reachable) return@launch
+            val bestModel = caps.recommendedChatModel.trim()
+            if (bestModel.isBlank()) return@launch
+            val currentModel = target.model
+            val modelExists = caps.models.any { it.id.equals(currentModel, ignoreCase = true) }
+            if (currentModel.isBlank() || !modelExists) {
+                val updated = target.copy(model = bestModel)
+                config.saveAi(updated)
+                inspector.inspect(updated)
+            } else if (caps.activeModel != currentModel) {
+                config.saveAi(target.copy(model = caps.activeModel))
+            }
+        }
     }
 
     fun clearApiKey() {

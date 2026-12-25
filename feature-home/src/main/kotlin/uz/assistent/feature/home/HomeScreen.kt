@@ -462,41 +462,7 @@ fun HomeScreen(
                 }
             }
 
-            // Top JARVIS status indicators (Wake word, Mic button, Screen agent, Voice mode)
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 14.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                JarvisStatusPill(
-                    label = stringResource(CoreR.string.jarvis_status_mic_ready),
-                    dotColor = JarvisColors.Success,
-                    onClick = { startHomeVoiceCapture() },
-                    modifier = Modifier.testTag("home_mic_status_pill"),
-                )
-                JarvisStatusPill(
-                    label = stringResource(
-                        if (isScreenAgentEnabled) CoreR.string.jarvis_status_agent_on else CoreR.string.jarvis_status_agent_off,
-                    ),
-                    dotColor = if (isScreenAgentEnabled) JarvisColors.Success else JarvisColors.Error,
-                    onClick = onOpenSettings,
-                    modifier = Modifier.testTag("home_agent_status_pill"),
-                )
-                JarvisStatusPill(
-                    label = stringResource(
-                        CoreR.string.home_mode_prefix,
-                        stringResource(CoreR.string.jarvis_voice_mode_google),
-                    ),
-                    dotColor = JarvisColors.Success,
-                    onClick = onOpenVoiceCall,
-                    modifier = Modifier.testTag("home_voice_mode_pill"),
-                )
-            }
-
-            // Calm Airy Center Canvas
+            // Calm Airy Center Canvas: orb animation + one sentence
             Column(
                 Modifier
                     .weight(1f)
@@ -517,21 +483,6 @@ fun HomeScreen(
                         JarvisOrbState.ERROR -> CoreR.string.orb_status_error
                     },
                 )
-                Text(
-                    text = orbStatusLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = when (homeOrbState) {
-                        JarvisOrbState.LISTENING -> JarvisColors.Accent
-                        JarvisOrbState.SPEAKING -> JarvisColors.Success
-                        JarvisOrbState.AWAITING_CONFIRMATION -> JarvisColors.Warning
-                        JarvisOrbState.BLOCKED -> JarvisColors.Error
-                        JarvisOrbState.ERROR -> JarvisColors.OrbErrorMuted
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    textAlign = TextAlign.Center,
-                )
-
-                Spacer(Modifier.height(10.dp))
 
                 JarvisOrb(
                     state = homeOrbState,
@@ -541,7 +492,7 @@ fun HomeScreen(
                     modifier = Modifier.testTag("home_jarvis_orb"),
                 )
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(18.dp))
 
                 Text(
                     stringResource(CoreR.string.home_headline),
@@ -549,16 +500,6 @@ fun HomeScreen(
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onBackground,
                     textAlign = TextAlign.Center,
-                )
-
-                Spacer(Modifier.height(8.dp))
-
-                Text(
-                    stringResource(CoreR.string.home_subtitle),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 8.dp),
                 )
 
                 if (model == null) {
@@ -650,34 +591,6 @@ fun HomeScreen(
                         }
                     }
                 }
-
-                    // Lightweight Minimalist Suggestion Pills
-                    FlowRow(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        SuggestionChipPill(
-                            icon = Icons.Default.AutoAwesome,
-                            label = stringResource(CoreR.string.tile_ai_image),
-                            onClick = { query = aiImagePrefix },
-                        )
-                        SuggestionChipPill(
-                            icon = Icons.Default.Description,
-                            label = stringResource(CoreR.string.tile_create_file),
-                            onClick = { query = createFilePrefix },
-                        )
-                        SuggestionChipPill(
-                            icon = Icons.Default.Code,
-                            label = stringResource(CoreR.string.quick_cap_code),
-                            onClick = { query = quickCodePrompt },
-                        )
-                        SuggestionChipPill(
-                            icon = Icons.Default.NotificationsActive,
-                            label = stringResource(CoreR.string.quick_cap_tools),
-                            onClick = { query = quickReminderPrompt },
-                        )
-                    }
 
                 Surface(
                     shape = RoundedCornerShape(26.dp),
@@ -908,44 +821,6 @@ fun HomeScreen(
                 }
             },
         )
-    }
-}
-
-@Composable
-private fun SuggestionChipPill(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-) {
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .height(38.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
-    ) {
-        Row(
-            Modifier.padding(horizontal = 13.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(15.dp),
-            )
-            Text(
-                label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     }
 }
 
