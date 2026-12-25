@@ -119,6 +119,7 @@ class AgentToolRegistry @Inject constructor(
             NotionSearchTool(context, client),
             SlackSendMessageTool(context, client),
             TelegramSendMessageTool(context, client),
+            SpotifyStatusTool(context, client),
         )
     }
 }
@@ -1689,5 +1690,78 @@ private class TelegramSendMessageTool(
                 )
             }
         }.getOrElse { e -> ToolResult("Telegram xatosi: ${e.message}", chatId, "Xato") }
+    }
+}
+
+private class SpotifyStatusTool(
+    private val context: Context,
+    private val client: OkHttpClient,
+) : AgentTool {
+    override val name = "spotify_status"
+    override val description = "Spotify'da hozir ijro etilayotgan qo'shiq va pleylistlarni ko'rish (Spotify token kerak)"
+    override val parametersHint = "{}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult = withContext(Dispatchers.IO) {
+        val token = ConnectorTokensStore.get(context).spotifyToken
+        if (token.isBlank()) return@withContext ToolResult("Spotify token kiritilmagan. Sozlamalar -> Ulagichlar bo'limida kiriting.", "Spotify", "Token yo'q")
+        runCatching {
+            val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+            val auth = "Bearer $token"
+            val playerReq = Request.Builder()
+                .url("https://api.spotify.com/v1/me/player/currently-playing")
+                .header("Authorization", auth)
+                .build()
+            val playerRaw = client.newCall(playerReq).execute().use { resp ->
+                if (resp.code == 204) return@use null
+                if (resp.code == 401) throw IllegalStateException("Spotify token yaroqsiz yoki muddati tugagan (401).")
+                resp.body?.string().orEmpty()
+            }
+            val nowStr = if (playerRaw == null) {
+                "Hozir hech qanday qo'shiq ijro etilmayapti."
+            } else {
+                val o = runCatching { json.parseToJsonElement(playerRaw).jsonObject }.getOrNull()
+                val item = o?.get("item")?.jsonObject
+                val track = item?.get("name")?.jsonPrimitive?.contentOrNull.orEmpty()
+                val artists = item?.get("artists")?.jsonArray?.mapNotNull { it.jsonObject["name"]?.jsonPrimitive?.contentOrNull }?.joinToString(", ").orEmpty()
+                val album = item?.get("album")?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull.orEmpty()
+                val device = o?.get("device")?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull.orEmpty()
+                val isPlaying = o?.get("is_playing")?.jsonPrimitive?.contentOrNull == "true"
+                val progress = o?.get("progress_ms")?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
+                val duration = item?.get("duration_ms")?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
+                buildString {
+                    if (track.isNotBlank()) {
+                        append("Hozir: $track")
+                        if (artists.isNotBlank()) append(" — $artists")
+                        if (album.isNotBlank()) append(" ($album)")
+                        append(if (isPlaying) " [ijro etilmoqda]" else " [pauza]")
+                        if (duration > 0) append(" ${progress / 1000}s/${duration / 1000}s")
+                    } else {
+                        append("Hozir hech qanday qo'shiq ijro etilmayapti.")
+                    }
+                    if (device.isNotBlank()) append("\nQurilma: $device")
+                }
+            }
+            val plReq = Request.Builder()
+                .url("https://api.spotify.com/v1/me/playlists?limit=10")
+                .header("Authorization", auth)
+                .build()
+            val plRaw = client.newCall(plReq).execute().use { resp ->
+                if (resp.code == 401) throw IllegalStateException("Spotify token yaroqsiz yoki muddati tugagan (401).")
+                resp.body?.string().orEmpty()
+            }
+            val playlists = runCatching { json.parseToJsonElement(plRaw).jsonObject["items"]?.jsonArray }.getOrNull() ?: emptyList()
+            val plLines = playlists.mapNotNull { p ->
+                val name = p.jsonObject["name"]?.jsonPrimitive?.contentOrNull
+                val tracks = p.jsonObject["tracks"]?.jsonObject?.get("total")?.jsonPrimitive?.contentOrNull
+                if (name.isNullOrBlank()) null else "- $name (${tracks ?: "?"} ta qo'shiq)"
+            }
+            val plStr = if (plLines.isEmpty()) "" else "\n\nPleylistlar (${playlists.size}):\n" + plLines.joinToString("\n")
+            val output = nowStr + plStr
+            ToolResult(
+                output = output,
+                displayInput = "Spotify",
+                displayOutput = if (playerRaw == null) "${playlists.size} pleylist" else "Status",
+            )
+        }.getOrElse { e -> ToolResult("Spotify xatosi: ${e.message}", "Spotify", "Xato") }
     }
 }
