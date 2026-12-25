@@ -1,11 +1,16 @@
 import {
+  getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
 import { firebaseAuth } from './firebaseClient';
+import { isCapacitorNativeApp } from './nativeBridge';
+import { StorageService } from './storage';
+import { isTelegramMiniApp } from './telegramMiniApp';
 
 export const WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/drive.readonly',
@@ -20,18 +25,61 @@ export const WORKSPACE_SCOPES = [
 
 const provider = new GoogleAuthProvider();
 WORKSPACE_SCOPES.forEach((s) => provider.addScope(s));
-provider.setCustomParameters({ prompt: 'consent' });
+provider.setCustomParameters({ prompt: 'select_account' });
 
 // Security rule: keep access token strictly in memory (never localStorage/sessionStorage)
 let isSigningIn = false;
 let cachedAccessToken: string | null = null;
 let currentGoogleUser: User | null = null;
+let manualProfile: { email: string; displayName: string; photoUrl: string } | null = null;
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
 
 function notify() {
   listeners.forEach((fn) => fn());
+}
+
+export function isEmbeddedGoogleWebView(): boolean {
+  if (isTelegramMiniApp() || isCapacitorNativeApp()) return true;
+  if (typeof navigator === 'undefined') return false;
+  return /\b(wv|WebView|Telegram|Instagram|FBAN|FBAV)\b/i.test(navigator.userAgent);
+}
+
+function mapFirebaseAuthError(err: unknown): string {
+  const e = err as { code?: string; message?: string } | null;
+  const code = String(e?.code || '');
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
+  if (code === 'auth/popup-blocked') {
+    return 'Brauzer Google oynasini (Pop-up) blokladi. Qayta urinib ko‘ring yoki "Brauzerda ochish" tugmasidan foydalaning.';
+  }
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return 'Google kirish oynasi yopildi. Qayta urinib ko‘ring.';
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return `Ushbu domen (${host}) Firebase Authorized Domains ro‘yxatida yo‘q. Firebase Console → Authentication → Settings → Authorized domains ga qo‘shing.`;
+  }
+  if (code === 'auth/operation-not-supported-in-this-environment') {
+    return 'Telegram / APK ichki oynasi Google kirishni cheklaydi. "Brauzerda ochish" tugmasi orqali Chrome’da ochib ulaning.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Internet yoki Firebase tarmog‘iga ulanib bo‘lmadi. Ulanishni tekshiring.';
+  }
+  return e?.message || 'Google hisobiga kirib bo‘lmadi.';
+}
+
+function syncUserToLocalProfile(user: User) {
+  try {
+    if (user.displayName || user.photoURL) {
+      const current = StorageService.getActiveUser();
+      StorageService.updateActiveUser(
+        user.displayName || current.name,
+        user.photoURL || current.avatarPath,
+      );
+    }
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export function subscribeGoogleWorkspace(listener: Listener): () => void {
@@ -43,9 +91,27 @@ let initialized = false;
 export function initGoogleWorkspaceAuth(): void {
   if (initialized) return;
   initialized = true;
+  void getRedirectResult(firebaseAuth)
+    .then((result) => {
+      if (!result) return;
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      if (credential?.accessToken) {
+        cachedAccessToken = credential.accessToken;
+        manualProfile = null;
+      }
+      currentGoogleUser = result.user;
+      syncUserToLocalProfile(result.user);
+      notify();
+    })
+    .catch(() => {
+      // ignore missing redirect result
+    });
+
   onAuthStateChanged(firebaseAuth, (user) => {
     currentGoogleUser = user;
-    if (!user && !isSigningIn) {
+    if (user) {
+      syncUserToLocalProfile(user);
+    } else if (!isSigningIn && !manualProfile) {
       cachedAccessToken = null;
     }
     notify();
@@ -61,18 +127,62 @@ export async function signInWithGoogleWorkspace(): Promise<{ user: User; accessT
       throw new Error('Google kirish ruxsat kaliti olinmadi. Qayta urinib ko‘ring.');
     }
     cachedAccessToken = credential.accessToken;
+    manualProfile = null;
     currentGoogleUser = result.user;
+    syncUserToLocalProfile(result.user);
     notify();
     return { user: result.user, accessToken: cachedAccessToken };
+  } catch (err) {
+    const code = String((err as { code?: string } | null)?.code || '');
+    // Automatic redirect fallback on regular mobile browsers where pop-ups are blocked
+    if (code === 'auth/popup-blocked' && !isEmbeddedGoogleWebView()) {
+      await signInWithRedirect(firebaseAuth, provider);
+      throw new Error('Google sahifasiga yo‘naltirilmoqda…');
+    }
+    throw new Error(mapFirebaseAuthError(err));
   } finally {
     isSigningIn = false;
   }
 }
 
+/**
+ * Sets a user-supplied Google OAuth access token strictly in memory (useful inside
+ * Telegram Mini App or Android APK WebViews where Google blocks pop-up sign-in).
+ */
+export async function connectWithManualGoogleToken(rawToken: string): Promise<{ email: string; displayName: string }> {
+  const token = rawToken.trim().replace(/^Bearer\s+/i, '');
+  if (!token) throw new Error('Google Access Token kiriting.');
+  const resp = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!resp.ok) {
+    throw new Error('Google Access Token yaroqsiz yoki muddati tugagan.');
+  }
+  const info = (await resp.json()) as { email?: string; name?: string; picture?: string };
+  cachedAccessToken = token;
+  manualProfile = {
+    email: String(info.email || ''),
+    displayName: String(info.name || info.email || 'Google Foydalanuvchi'),
+    photoUrl: String(info.picture || ''),
+  };
+  try {
+    const current = StorageService.getActiveUser();
+    StorageService.updateActiveUser(
+      manualProfile.displayName || current.name,
+      manualProfile.photoUrl || current.avatarPath,
+    );
+  } catch {
+    // ignore storage errors
+  }
+  notify();
+  return { email: manualProfile.email, displayName: manualProfile.displayName };
+}
+
 export async function signOutGoogleWorkspace(): Promise<void> {
   cachedAccessToken = null;
   currentGoogleUser = null;
-  await signOut(firebaseAuth);
+  manualProfile = null;
+  await signOut(firebaseAuth).catch(() => {});
   notify();
 }
 
@@ -86,9 +196,9 @@ export function getGoogleWorkspaceState(): {
   return {
     user: currentGoogleUser,
     hasToken: Boolean(cachedAccessToken),
-    email: currentGoogleUser?.email || '',
-    displayName: currentGoogleUser?.displayName || '',
-    photoUrl: currentGoogleUser?.photoURL || '',
+    email: manualProfile?.email || currentGoogleUser?.email || '',
+    displayName: manualProfile?.displayName || currentGoogleUser?.displayName || '',
+    photoUrl: manualProfile?.photoUrl || currentGoogleUser?.photoURL || '',
   };
 }
 

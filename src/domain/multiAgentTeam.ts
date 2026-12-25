@@ -60,30 +60,41 @@ function parsePlanBullets(raw: string): string[] {
     .slice(0, 5);
 }
 
+function isConversationalPrompt(text: string): boolean {
+  const cleaned = text.toLowerCase().replace(/[!?.,…:;()"]/g, '').trim();
+  if (!cleaned || cleaned.length > 40) return false;
+  if (/(https?:\/\/|\/|@|\.ts|\.js|\.py|\.json|github|fayl|file|rasm|image|kod|code|pdf|excel|docs|mail|gmail|calendar|telegram|slack)/i.test(cleaned)) {
+    return false;
+  }
+  const exactOrPrefix =
+    /^(salom+|assalomu?\s*alaykum|va\s*alaykum|qalesan|qalaysiz|qandaysiz|yaxshimisiz|ishlar\s*qalay|rahmat|katta\s*rahmat|tashakkur|ok|okay|xo'?p|hop|ha|yo'?q|tushundim|zo'?r|hello|hi|hey|good\s*(morning|afternoon|evening)|thanks|thank\s*you|привет|здравствуй(те)?|как\s*дела|спасибо|пока|xayr|bye)(\s+(do'?stim|aka|uka|opa|singil|bro|bot|uzassistent|assistent|hammaga|jamoa))?$/i;
+  return exactOrPrefix.test(cleaned);
+}
+
 function makeInitialSteps(): AgentTaskStep[] {
   return [
     {
       id: 'picker',
       role: 'PICKER',
-      title: 'Smart File Picker: kontekst va fayllarni saralash',
+      title: 'Kontekst tayyorlash',
       status: 'in_progress',
     },
     {
       id: 'planner',
       role: 'PLANNER',
-      title: 'Rejalovchi: vazifa rejasini tuzish',
+      title: 'Reja tuzish',
       status: 'pending',
     },
     {
       id: 'builder',
       role: 'BUILDER',
-      title: 'Ijrochi: yechim va kod/javob tayyorlash',
+      title: 'Javob yozish',
       status: 'pending',
     },
     {
       id: 'reviewer',
       role: 'REVIEWER',
-      title: 'Tekshiruvchi: xato, xavfsizlik va sifat nazorati',
+      title: 'Tekshirish',
       status: 'pending',
     },
   ];
@@ -109,6 +120,49 @@ export async function runMultiAgentTeamPipeline(params: {
   const { history, question, mode, ctx, attachments, useTools, useWebSearch, signal, callbacks } = params;
   const toolSteps: ToolStep[] = [];
   const toolImages: Attachment[] = [];
+
+  // Fast-path for greetings & short casual replies: never expose multi-agent process
+  if (attachments.length === 0 && isConversationalPrompt(question)) {
+    callbacks.onStatus('ANSWERING');
+    const answer = await AiClient.streamWithFallback(
+      [
+        {
+          id: 0,
+          conversationId: 0,
+          role: 'SYSTEM',
+          content: SystemPrompts.main(ctx, 'QUICK', [], []),
+          createdAt: Date.now(),
+          sources: [],
+          related: [],
+          attachments: [],
+          toolSteps: [],
+        },
+        ...history.slice(-10).map((m) => ({
+          ...m,
+          attachments: [],
+          sources: [],
+          related: [],
+          toolSteps: [],
+          taskSteps: undefined,
+        })),
+        {
+          id: 1,
+          conversationId: 0,
+          role: 'USER',
+          content: question,
+          createdAt: Date.now(),
+          sources: [],
+          related: [],
+          attachments: [],
+          toolSteps: [],
+        },
+      ],
+      callbacks.onToken,
+      { signal },
+    );
+    return { answer, sources: [], toolSteps: [], related: [], taskSteps: [] };
+  }
+
   let steps = makeInitialSteps();
 
   const updateStep = (

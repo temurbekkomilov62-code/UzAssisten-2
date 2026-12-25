@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AudioLines,
   Database,
@@ -12,6 +12,10 @@ import {
   X,
 } from 'lucide-react';
 import { RouteName, useApp } from '../context/AppContext';
+import {
+  getGoogleWorkspaceState,
+  subscribeGoogleWorkspace,
+} from '../services/googleWorkspace';
 import { formatCompactTokens, UserInitialsAvatar, UzStarLogo } from './BrandWidgets';
 
 interface AppShellProps {
@@ -41,7 +45,13 @@ export const AppShell: React.FC<AppShellProps> = ({
   children,
 }) => {
   const { route, navigate, t, currentUser, conversations, tokenUsage } = useApp();
+  const [gwState, setGwState] = useState(getGoogleWorkspaceState);
   const showBottomBar = TOP_ROUTES.includes(route);
+
+  useEffect(() => subscribeGoogleWorkspace(() => setGwState(getGoogleWorkspaceState())), []);
+
+  const displayProfileName = gwState.displayName || currentUser.name;
+  const displayAvatar = gwState.photoUrl || currentUser.avatarPath;
 
   const go = (target: RouteName) => {
     onCloseDrawer();
@@ -194,23 +204,30 @@ export const AppShell: React.FC<AppShellProps> = ({
         {/* Bottom User Profile Card */}
         <div className="rounded-2xl uz-soft-border p-2.5 flex items-center gap-2.5">
           <UserInitialsAvatar
-            name={currentUser.name}
-            avatarPath={currentUser.avatarPath}
+            name={displayProfileName}
+            avatarPath={displayAvatar}
             size={42}
-            onClick={() => go('settings')}
+            onClick={() => go(gwState.email ? 'connectors' : 'settings')}
           />
           <button
             type="button"
-            onClick={() => go('settings')}
+            onClick={() => go(gwState.hasToken ? 'settings' : 'connectors')}
             className="flex-1 min-w-0 text-left cursor-pointer"
           >
             <div className="text-sm font-semibold text-[var(--text-primary)] truncate">
-              {currentUser.name}
+              {displayProfileName}
             </div>
-            <span className="mt-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#8B7CFF]/15 border border-[#8B7CFF]/40 font-mono-code text-[10px] text-[var(--text-secondary)]">
-              <Database className="w-2.5 h-2.5 text-[#8B7CFF]" />
-              {t('token_pill_label', formatCompactTokens(tokenUsage.totalTokens))}
-            </span>
+            <div className="mt-0.5 flex flex-wrap items-center gap-1">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#8B7CFF]/15 border border-[#8B7CFF]/40 font-mono-code text-[10px] text-[var(--text-secondary)]">
+                <Database className="w-2.5 h-2.5 text-[#8B7CFF]" />
+                {t('token_pill_label', formatCompactTokens(tokenUsage.totalTokens))}
+              </span>
+              {gwState.hasToken ? (
+                <span className="text-[10px] font-medium text-[#2DD4BF]">Google ✓</span>
+              ) : gwState.email ? (
+                <span className="text-[10px] font-medium text-[#E09153]">Qayta ulash</span>
+              ) : null}
+            </div>
           </button>
           <button
             type="button"

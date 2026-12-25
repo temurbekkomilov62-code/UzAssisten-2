@@ -56,10 +56,12 @@ import {
 } from '../services/connectorsService';
 import { DeviceWorkspaceService } from '../services/deviceWorkspace';
 import {
+  connectWithManualGoogleToken,
   createCalendarEvent,
   createDriveFile,
   createGoogleDoc,
   getGoogleWorkspaceState,
+  isEmbeddedGoogleWebView,
   listCalendarEvents,
   listDriveFiles,
   listGmailMessages,
@@ -78,6 +80,11 @@ import {
 import { isCapacitorNativeApp } from '../services/nativeBridge';
 import { executeWebAppAction } from '../services/phoneAppsCatalog';
 import { StorageService } from '../services/storage';
+import {
+  isDirectServerlessRuntime,
+  isTelegramMiniApp,
+  openExternalUrl,
+} from '../services/telegramMiniApp';
 import type { CustomConnector, OAuthConnectorId } from '../types/models';
 
 type ConnectorCategory = 'ALL' | 'GOOGLE' | 'WORK' | 'AI' | 'CUSTOM';
@@ -100,6 +107,8 @@ export const ConnectorsScreen: React.FC = () => {
   // Google Workspace Auth & Live Data
   const [gwState, setGwState] = useState(getGoogleWorkspaceState);
   const [googleSigningIn, setGoogleSigningIn] = useState(false);
+  const [showGoogleTokenBox, setShowGoogleTokenBox] = useState(false);
+  const [manualGoogleToken, setManualGoogleToken] = useState('');
   const [syncMeta, setSyncMeta] = useState(() => StorageService.getCloudSyncMeta());
   const [syncBusy, setSyncBusy] = useState(false);
 
@@ -210,7 +219,11 @@ export const ConnectorsScreen: React.FC = () => {
 
   const flash = (ok: boolean, text: string) => {
     setBanner({ ok, text });
-    window.setTimeout(() => setBanner(null), 4500);
+    if (ok) {
+      window.setTimeout(() => {
+        setBanner((curr) => (curr?.ok && curr.text === text ? null : curr));
+      }, 4500);
+    }
   };
 
   const handleGoogleLogin = async () => {
@@ -220,7 +233,26 @@ export const ConnectorsScreen: React.FC = () => {
       flash(true, `Google hisobi ulandi: ${res.user.email || res.user.displayName}`);
       void Promise.all([loadDrive(), loadGmail(), loadCalendar()]);
     } catch (err) {
-      flash(false, err instanceof Error ? err.message : 'Google kirish bekor qilindi.');
+      const msg = err instanceof Error ? err.message : 'Google kirish bekor qilindi.';
+      flash(false, msg);
+      if (isEmbeddedGoogleWebView()) {
+        setShowGoogleTokenBox(true);
+      }
+    } finally {
+      setGoogleSigningIn(false);
+    }
+  };
+
+  const handleGoogleTokenConnect = async () => {
+    setGoogleSigningIn(true);
+    try {
+      const info = await connectWithManualGoogleToken(manualGoogleToken);
+      setManualGoogleToken('');
+      setShowGoogleTokenBox(false);
+      flash(true, `Google hisobi ulandi: ${info.email || info.displayName}`);
+      void Promise.all([loadDrive(), loadGmail(), loadCalendar()]);
+    } catch (err) {
+      flash(false, err instanceof Error ? err.message : 'Google Token yaroqsiz.');
     } finally {
       setGoogleSigningIn(false);
     }
@@ -431,19 +463,30 @@ export const ConnectorsScreen: React.FC = () => {
             ))}
           </div>
 
-          {isCapacitorNativeApp() && !getBackendBaseUrl() && (
-            <div className="rounded-2xl bg-[var(--surface)] border border-[#38D3D8]/40 px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[var(--text-secondary)]">
-                APK rejimida GitHub/Notion/Slack/Spotify OAuth va Webhooklar uchun Sozlamalarda{' '}
-                <strong className="text-[var(--text-primary)]">Backend Server URL</strong> kiriting (yoki shaxsiy token ishlating).
-              </span>
-              <button
-                type="button"
-                onClick={() => navigate('settings')}
-                className="h-8 px-3 rounded-xl bg-[#38D3D8]/15 border border-[#38D3D8]/40 text-[#38D3D8] font-semibold cursor-pointer"
-              >
-                Sozlamaga o‘tish
-              </button>
+          {isDirectServerlessRuntime() && !getBackendBaseUrl() && (
+            <div className="rounded-2xl bg-[var(--surface)] border border-[#2DD4BF]/35 px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <div className="font-semibold text-[#2DD4BF]">
+                  {isTelegramMiniApp()
+                    ? 'Telegram Mini App · Serversiz rejim'
+                    : isCapacitorNativeApp()
+                      ? 'Android APK · Serversiz rejim'
+                      : 'Veb / GitHub Pages · Serversiz rejim'}
+                </div>
+                <span className="text-[var(--text-secondary)]">
+                  Bitta tizim — alohida server shart emas. Google, GitHub, Telegram, Instagram, Spotify va Webhooklar to‘g‘ridan-to‘g‘ri ishlaydi.
+                </span>
+              </div>
+              {isEmbeddedGoogleWebView() && typeof window !== 'undefined' && (
+                <button
+                  type="button"
+                  onClick={() => openExternalUrl(window.location.href)}
+                  className="h-8 px-3 rounded-xl bg-[#38D3D8]/15 border border-[#38D3D8]/40 text-[#38D3D8] font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Brauzerda ochish</span>
+                </button>
+              )}
             </div>
           )}
 
@@ -520,43 +563,103 @@ export const ConnectorsScreen: React.FC = () => {
               {/* Google Sign-In / Connected Account Card */}
               <div className="rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)] p-5 space-y-4">
                 {!gwState.hasToken ? (
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div className="space-y-1">
-                      <div className="font-display font-semibold text-base">Google hisobingizni ulang</div>
-                      <p className="text-xs text-[var(--text-secondary)] max-w-xl leading-relaxed">
-                        Ulanganingizdan so‘ng UzAssistent sizning ruxsatingiz bilan Google Drive fayllaringizni ko‘radi,
-                        Gmail xatlarini o‘qib yuboradi, Google Calendar tadbirlarini rejalaydi, Docs/Sheets bilan
-                        ishlaydi va suhbatlaringizni Drive’da saqlaydi.
-                      </p>
+                  <div className="space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="space-y-1">
+                        <div className="font-display font-semibold text-base">
+                          {gwState.email ? `Google sessiyasini yangilang (${gwState.email})` : 'Google hisobingizni ulang'}
+                        </div>
+                        <p className="text-xs text-[var(--text-secondary)] max-w-xl leading-relaxed">
+                          {gwState.email
+                            ? 'Xavfsizlik sababli sahifa yangilanganda Google ruxsat kaliti tozalanadi. Drive, Gmail va Calendar uchun bir marta qayta kiring.'
+                            : 'Google Drive, Gmail, Calendar, Docs/Sheets bilan ishlash hamda suhbatlarni APK va Telegram o‘rtasida bulutda saqlash uchun bir marta ulang.'}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {/* Official-style Sign in with Google button */}
+                        <button
+                          type="button"
+                          disabled={googleSigningIn}
+                          onClick={handleGoogleLogin}
+                          className="h-11 px-4 rounded-full bg-white text-[#1f1f1f] border border-[#747775] hover:bg-[#f8f9fa] active:scale-[0.99] transition inline-flex items-center justify-center gap-3 font-medium text-sm shadow-sm cursor-pointer disabled:opacity-60"
+                        >
+                          <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+                            <path
+                              fill="#EA4335"
+                              d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                            />
+                            <path
+                              fill="#4285F4"
+                              d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                            />
+                            <path
+                              fill="#FBBC05"
+                              d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                            />
+                            <path
+                              fill="#34A853"
+                              d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                            />
+                          </svg>
+                          <span>{googleSigningIn ? 'Ulanmoqda...' : 'Sign in with Google'}</span>
+                        </button>
+                      </div>
                     </div>
 
-                    {/* Official-style Sign in with Google button */}
-                    <button
-                      type="button"
-                      disabled={googleSigningIn}
-                      onClick={handleGoogleLogin}
-                      className="h-11 px-4 rounded-full bg-white text-[#1f1f1f] border border-[#747775] hover:bg-[#f8f9fa] active:scale-[0.99] transition inline-flex items-center justify-center gap-3 font-medium text-sm shadow-sm shrink-0 cursor-pointer disabled:opacity-60"
-                    >
-                      <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
-                        <path
-                          fill="#EA4335"
-                          d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
-                        />
-                        <path
-                          fill="#4285F4"
-                          d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
-                        />
-                        <path
-                          fill="#FBBC05"
-                          d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
-                        />
-                        <path
-                          fill="#34A853"
-                          d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
-                        />
-                      </svg>
-                      <span>{googleSigningIn ? 'Ulanmoqda...' : 'Sign in with Google'}</span>
-                    </button>
+                    {isEmbeddedGoogleWebView() && (
+                      <div className="rounded-2xl bg-[var(--surface-low)] border border-[#E09153]/35 p-3 text-xs space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[var(--text-secondary)]">
+                            Telegram/APK ichki oynasi Google pop-up’ni cheklashi mumkin. Eng oson yo‘l — ilovani brauzerda ochib kirish.
+                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {typeof window !== 'undefined' && (
+                              <button
+                                type="button"
+                                onClick={() => openExternalUrl(window.location.href)}
+                                className="h-8 px-3 rounded-xl bg-[#38D3D8]/15 border border-[#38D3D8]/40 text-[#38D3D8] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                <span>Chrome’da ochish</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setShowGoogleTokenBox((v) => !v)}
+                              className="h-8 px-3 rounded-xl bg-[var(--surface-mid)] border border-[var(--outline)] text-[var(--text-primary)] font-medium cursor-pointer"
+                            >
+                              Token bilan ulash
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {showGoogleTokenBox && (
+                      <div className="rounded-2xl bg-[var(--surface-low)] border border-[var(--outline-variant)] p-3 space-y-2 text-xs">
+                        <p className="text-[var(--text-secondary)]">
+                          Ixtiyoriy: Google OAuth Access Token’ni vaqtincha xotiraga kiritib ulaning (qurilmada saqlanmaydi).
+                        </p>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="password"
+                            value={manualGoogleToken}
+                            onChange={(e) => setManualGoogleToken(e.target.value)}
+                            placeholder="ya29.a0..."
+                            className="flex-1 h-9 px-3 rounded-xl bg-[var(--bg)] border border-[var(--outline-variant)] text-xs focus:outline-none focus:border-[#38D3D8]"
+                          />
+                          <button
+                            type="button"
+                            disabled={googleSigningIn || !manualGoogleToken.trim()}
+                            onClick={handleGoogleTokenConnect}
+                            className="h-9 px-4 rounded-xl bg-[#38D3D8]/20 border border-[#38D3D8]/50 text-[#38D3D8] font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            Ulash
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="space-y-4">

@@ -18,9 +18,11 @@ import {
   Layers,
   Mic,
   MicOff,
+  MoreVertical,
   Paperclip,
   RefreshCw,
   SlidersHorizontal,
+  Sparkles,
   Square,
   Trash2,
   Users,
@@ -113,6 +115,7 @@ export const ChatScreen: React.FC = () => {
   const [showModeSheet, setShowModeSheet] = useState(false);
   const [showTokenSheet, setShowTokenSheet] = useState(false);
   const [showModelSheet, setShowModelSheet] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [canvasData, setCanvasData] = useState<{ title: string; code: string; lang: string } | null>(null);
   const [canvasDiffMode, setCanvasDiffMode] = useState(false);
   const [canvasCompareText, setCanvasCompareText] = useState('');
@@ -680,119 +683,189 @@ export const ChatScreen: React.FC = () => {
   return (
     <div className="flex flex-col h-full w-full bg-[var(--bg)]">
       {/* Top Bar */}
-      <header className="flex items-center justify-between px-3 py-2.5 border-b border-[var(--outline-variant)] bg-[var(--surface)]/80 backdrop-blur-md shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
+      <header className="relative z-20 flex items-center justify-between gap-2 px-2.5 sm:px-4 py-2 border-b border-[var(--outline-variant)] bg-[var(--surface)]/85 backdrop-blur-md shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 overflow-hidden">
           <button
             type="button"
             onClick={goBack}
-            className="p-2 rounded-xl hover:bg-[var(--surface-mid)] cursor-pointer"
+            className="h-9 w-9 shrink-0 rounded-xl flex items-center justify-center hover:bg-[var(--surface-mid)] cursor-pointer"
             aria-label={t('back')}
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <div className="min-w-0">
-            <h2 className="font-display font-semibold text-sm sm:text-base truncate">
+          <div className="min-w-0 flex-1 overflow-hidden">
+            <h2 className="font-display font-semibold text-sm sm:text-base truncate leading-tight">
               {activeSpace?.name || activeConv?.title || t('new_chat')}
             </h2>
-            <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
-              <span>{mode}</span>
+            <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)] truncate">
+              <span className="truncate">{mode}</span>
               <span>•</span>
-              <span>{focus}</span>
+              <span className="truncate">{focus}</span>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={() => updateSettings({ multiAgentEnabled: !settings.multiAgentEnabled })}
-            className={`h-8 px-2.5 rounded-full border text-xs inline-flex items-center gap-1 transition cursor-pointer ${
+            className={`h-8 w-8 sm:w-auto sm:px-2.5 rounded-full border text-xs inline-flex items-center justify-center gap-1 transition cursor-pointer shrink-0 ${
               settings.multiAgentEnabled
                 ? 'bg-[#8B7CFF]/20 border-[#8B7CFF]/50 text-[#C4BDFF]'
                 : 'bg-[var(--surface-low)] border-[var(--outline-variant)] text-[var(--text-secondary)] hover:border-[var(--outline)]'
             }`}
-            title="Jamoa rejimi: Kontekst → Rejalovchi → Ijrochi → Tekshiruvchi"
+            title="Jamoa rejimi"
+            aria-label="Jamoa rejimi"
           >
-            <Users className="w-3.5 h-3.5" />
+            <Users className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden sm:inline">Jamoa</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowModeSheet(true)}
-            className="h-8 px-2.5 rounded-full bg-[var(--surface-low)] border border-[var(--outline-variant)] text-xs inline-flex items-center gap-1 hover:border-[var(--outline)] cursor-pointer"
+            className="hidden sm:inline-flex h-8 px-2.5 rounded-full bg-[var(--surface-low)] border border-[var(--outline-variant)] text-xs items-center gap-1 hover:border-[var(--outline)] cursor-pointer shrink-0"
             title={t('mode_and_focus')}
           >
             <SlidersHorizontal className="w-3.5 h-3.5 text-[#38D3D8]" />
-            <span className="hidden sm:inline">{mode}</span>
+            <span>{mode}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowTokenSheet(true)}
-            className="h-8 px-2.5 rounded-full bg-[#8B7CFF]/15 border border-[#8B7CFF]/40 font-mono-code text-xs inline-flex items-center gap-1 text-[var(--text-secondary)] cursor-pointer"
+            className="hidden sm:inline-flex h-8 px-2.5 rounded-full bg-[#8B7CFF]/15 border border-[#8B7CFF]/40 font-mono-code text-xs items-center gap-1 text-[var(--text-secondary)] cursor-pointer shrink-0"
           >
             <Database className="w-3 h-3 text-[#8B7CFF]" />
             <span>{formatCompactTokens(tokenUsage.totalTokens)}</span>
           </button>
 
-          {messages.length > 0 && (
-            <button
-              type="button"
-              onClick={handleExportMarkdown}
-              className="p-2 rounded-xl hover:bg-[var(--surface-mid)] text-[var(--text-secondary)] cursor-pointer"
-              title={t('export_md')}
-            >
-              <FileDown className="w-4 h-4" />
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => {
-              if (isAutoSpeaking) {
-                speechQueueRef.current?.stop();
-                stopSpeaking();
-                setIsAutoSpeaking(false);
-                return;
-              }
-              const nextVal = !settings.autoSpeakReplies;
-              updateSettings({ autoSpeakReplies: nextVal });
-              if (!nextVal) {
-                speechQueueRef.current?.stop();
-                stopSpeaking();
-              }
-            }}
-            className={`p-2 rounded-xl cursor-pointer transition ${
-              isAutoSpeaking
-                ? 'bg-[#38D3D8]/20 text-[#38D3D8] animate-pulse'
-                : settings.autoSpeakReplies
-                  ? 'bg-[#38D3D8]/15 text-[#38D3D8]'
-                  : 'hover:bg-[var(--surface-mid)] text-[var(--text-secondary)]'
-            }`}
-            title={
-              isAutoSpeaking
-                ? 'Ovozni to‘xtatish'
-                : settings.autoSpeakReplies
-                  ? 'Jonli ovozda o‘qish: Yoqilgan'
-                  : 'Jonli ovozda o‘qishni yoqish'
-            }
-          >
-            {settings.autoSpeakReplies || isAutoSpeaking ? (
-              <Volume2 className="w-4 h-4" />
-            ) : (
-              <VolumeX className="w-4 h-4" />
-            )}
-          </button>
-
           <button
             type="button"
             onClick={() => navigate('voice_call')}
-            className="p-2 rounded-xl bg-[#E09153]/15 text-[#E09153] hover:brightness-110 cursor-pointer"
+            className="h-8 w-8 rounded-full flex items-center justify-center bg-[#E09153]/15 text-[#E09153] hover:brightness-110 cursor-pointer shrink-0"
             title={t('drawer_live_voice')}
+            aria-label={t('drawer_live_voice')}
           >
             <AudioLines className="w-4 h-4" />
           </button>
+
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowMoreMenu((v) => !v)}
+              className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-[var(--surface-mid)] text-[var(--text-secondary)] cursor-pointer"
+              title="Qo‘shimcha"
+              aria-label="Qo‘shimcha"
+            >
+              <MoreVertical className="w-4 h-4" />
+            </button>
+
+            {showMoreMenu && (
+              <>
+                <div
+                  className="fixed inset-0 z-30"
+                  onClick={() => setShowMoreMenu(false)}
+                />
+                <div className="absolute right-0 top-10 z-40 w-56 rounded-2xl bg-[var(--surface-low)] border border-[var(--outline)] shadow-xl p-1.5 space-y-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      setShowModeSheet(true);
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl hover:bg-[var(--surface-mid)] cursor-pointer text-left"
+                  >
+                    <span className="flex items-center gap-2">
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-[#38D3D8]" />
+                      <span>{t('mode_and_focus')}</span>
+                    </span>
+                    <span className="text-[10px] text-[var(--text-secondary)]">{mode}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      updateSettings({ multiAgentEnabled: !settings.multiAgentEnabled });
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl hover:bg-[var(--surface-mid)] cursor-pointer text-left"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Users className="w-3.5 h-3.5 text-[#8B7CFF]" />
+                      <span>Jamoa rejimi</span>
+                    </span>
+                    <span className={`text-[10px] font-semibold ${settings.multiAgentEnabled ? 'text-[#2DD4BF]' : 'text-[var(--text-secondary)]'}`}>
+                      {settings.multiAgentEnabled ? 'Yoqilgan' : 'O‘chiq'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      setShowTokenSheet(true);
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl hover:bg-[var(--surface-mid)] cursor-pointer text-left"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Database className="w-3.5 h-3.5 text-[#8B7CFF]" />
+                      <span>Tokenlar</span>
+                    </span>
+                    <span className="font-mono-code text-[10px] text-[var(--text-secondary)]">
+                      {formatCompactTokens(tokenUsage.totalTokens)}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      if (isAutoSpeaking) {
+                        speechQueueRef.current?.stop();
+                        stopSpeaking();
+                        setIsAutoSpeaking(false);
+                        return;
+                      }
+                      const nextVal = !settings.autoSpeakReplies;
+                      updateSettings({ autoSpeakReplies: nextVal });
+                      if (!nextVal) {
+                        speechQueueRef.current?.stop();
+                        stopSpeaking();
+                      }
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl hover:bg-[var(--surface-mid)] cursor-pointer text-left"
+                  >
+                    <span className="flex items-center gap-2">
+                      {settings.autoSpeakReplies || isAutoSpeaking ? (
+                        <Volume2 className="w-3.5 h-3.5 text-[#38D3D8]" />
+                      ) : (
+                        <VolumeX className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                      )}
+                      <span>Jonli ovozda o‘qish</span>
+                    </span>
+                    <span className={`text-[10px] font-semibold ${settings.autoSpeakReplies || isAutoSpeaking ? 'text-[#38D3D8]' : 'text-[var(--text-secondary)]'}`}>
+                      {isAutoSpeaking ? 'Ijroda' : settings.autoSpeakReplies ? 'Yoqilgan' : 'O‘chiq'}
+                    </span>
+                  </button>
+
+                  {messages.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMoreMenu(false);
+                        handleExportMarkdown();
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl hover:bg-[var(--surface-mid)] cursor-pointer text-left"
+                    >
+                      <FileDown className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                      <span>{t('export_md')}</span>
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </header>
 
@@ -1015,9 +1088,10 @@ export const ChatScreen: React.FC = () => {
 
                 {/* Streaming Status */}
                 {isStreaming && isLast && statusLabel && (
-                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--surface-mid)] text-xs text-[#38D3D8]">
-                    <span className="w-2 h-2 rounded-full bg-[#38D3D8] animate-ping" />
-                    <span>{statusLabel}</span>
+                  <div className="relative overflow-hidden inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[var(--surface-low)] border border-[#38D3D8]/30 text-xs">
+                    <Sparkles className="w-3.5 h-3.5 text-[#38D3D8] animate-gemini-spark shrink-0" />
+                    <span className="gemini-shimmer-text font-medium">{statusLabel}</span>
+                    <span className="gemini-shimmer-bar absolute bottom-0 left-0 right-0 h-[2px]" />
                   </div>
                 )}
 

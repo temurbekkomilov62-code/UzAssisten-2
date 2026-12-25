@@ -140,3 +140,22 @@ export function triggerTelegramHaptic(style: 'light' | 'medium' | 'success' | 'e
     // ignore
   }
 }
+
+export function openExternalUrl(url: string): void {
+  if (typeof window === 'undefined' || !url) return;
+  const tg = getTelegramGlobal() as (TelegramWebAppInstance & { openLink?: (u: string) => void }) | undefined;
+  if (isTelegramMiniApp() && tg?.openLink) {
+    try {
+      tg.openLink(url);
+      return;
+    } catch {
+      // fall through
+    }
+  }
+  const a = document.createElement('a');
+  a.href = url;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  a.click();
+}
+

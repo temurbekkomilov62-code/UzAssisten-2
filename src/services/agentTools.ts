@@ -226,39 +226,20 @@ export function getAgentTools(): WebAgentTool[] {
       parametersHint: '{"prompt": "Detailed English image prompt", "size": "1024x1024"}',
       async execute(args) {
         const prompt = (args.prompt || Object.values(args)[0] || '').trim();
-        const size = args.size || '1024x1024';
-        const cfg = StorageService.getAiConfig();
-        const base = cfg.baseUrl.replace(/\/+$/, '');
-        if (!cfg.apiKey.trim()) {
-          return { output: 'Rasm yaratish uchun API kalit kiriting.', displayInput: prompt.slice(0, 50), displayOutput: 'Kalit yo‘q' };
+        if (!prompt) {
+          return { output: 'Rasm yaratish uchun tavsif (prompt) kiriting.', displayInput: '', displayOutput: 'Tavsif yo‘q' };
         }
-        try {
-          const resp = await fetch(`${base}/images/generations`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${cfg.apiKey.trim()}`,
-            },
-            body: JSON.stringify({ model: 'dall-e-3', prompt, size, n: 1, response_format: 'b64_json' }),
-          });
-          if (!resp.ok) {
-            const errTxt = await resp.text().catch(() => '');
-            return {
-              output: `Rasm yaratilmadi (HTTP ${resp.status}): ${errTxt.slice(0, 140)}`,
-              displayInput: prompt.slice(0, 50),
-              displayOutput: `HTTP ${resp.status}`,
-            };
-          }
-          const json = await resp.json();
-          const b64 = json?.data?.[0]?.b64_json;
-          const url = json?.data?.[0]?.url;
-          const imgSrc = b64 ? `data:image/png;base64,${b64}` : url;
-          if (!imgSrc) return { output: "Rasm URL olinmadi.", displayInput: prompt.slice(0, 40), displayOutput: 'Xato' };
+        const size = (args.size || '1024x1024').trim();
+        const sizeMatch = size.match(/^(\d{3,4})x(\d{3,4})$/i);
+        const width = sizeMatch ? Math.min(1280, Math.max(256, Number(sizeMatch[1]))) : 1024;
+        const height = sizeMatch ? Math.min(1280, Math.max(256, Number(sizeMatch[2]))) : 1024;
+
+        const saveAndReturn = async (imgSrc: string, providerLabel: string) => {
           try {
             const imgBlob = await (await fetch(imgSrc)).blob();
             await DeviceWorkspaceService.saveGeneratedEntry({
               name: `ai_${Date.now()}.png`,
-              mimeType: 'image/png',
+              mimeType: imgBlob.type || 'image/png',
               blob: imgBlob,
               source: 'ai',
             });
@@ -266,12 +247,84 @@ export function getAgentTools(): WebAgentTool[] {
             // ignore CORS save if external URL blocks fetch
           }
           return {
-            output: 'Rasm muvaffaqiyatli yaratildi. Chat oynasidagi rasm kartasiga joylandi; "Yuklab olish" tugmasi orqali brauzerning Yuklab olishlar (Downloads) jildiga PNG sifatida tushadi.',
+            output: `Rasm muvaffaqiyatli yaratildi (${providerLabel}). Chat oynasidagi rasm kartasiga joylandi; "Yuklab olish" tugmasi orqali PNG sifatida yuklab olinadi.`,
             displayInput: prompt.slice(0, 50),
             displayOutput: 'Yaratildi',
-            actionType: 'GENERATED_IMAGE',
+            actionType: 'GENERATED_IMAGE' as const,
             actionPayload: `${imgSrc}|${prompt}`,
           };
+        };
+
+        const cfg = StorageService.getAiConfig();
+        const base = cfg.baseUrl.replace(/\/+$/, '');
+        const lowerBase = base.toLowerCase();
+        const supportsOpenAiImages =
+          Boolean(cfg.apiKey.trim()) &&
+          !lowerBase.includes('openrouter.ai') &&
+          !lowerBase.includes('generativelanguage.googleapis.com') &&
+          !lowerBase.includes('groq.com') &&
+          !lowerBase.includes('deepseek.com') &&
+          !lowerBase.includes('mistral.ai');
+
+        if (supportsOpenAiImages) {
+          try {
+            const resp = await fetch(`${base}/images/generations`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${cfg.apiKey.trim()}`,
+              },
+              body: JSON.stringify({ model: 'dall-e-3', prompt, size, n: 1, response_format: 'b64_json' }),
+            });
+            if (resp.ok) {
+              const json = await resp.json();
+              const b64 = json?.data?.[0]?.b64_json;
+              const url = json?.data?.[0]?.url;
+              const imgSrc = b64 ? `data:image/png;base64,${b64}` : url;
+              if (imgSrc) {
+                return await saveAndReturn(imgSrc, 'AI Image API');
+              }
+            }
+          } catch {
+            // fall through to Pollinations fallback
+          }
+        }
+
+        try {
+          const seed = Math.floor(Math.random() * 1_000_000);
+          const pollinationsUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${width}&height=${height}&nologo=true&seed=${seed}`;
+          try {
+            const imgResp = await fetch(pollinationsUrl);
+            if (imgResp.ok) {
+              const blob = await imgResp.blob();
+              if (blob.type.startsWith('image/')) {
+                await DeviceWorkspaceService.saveGeneratedEntry({
+                  name: `ai_${Date.now()}.png`,
+                  mimeType: blob.type || 'image/png',
+                  blob,
+                  source: 'ai',
+                }).catch(() => {});
+                const dataUrl = await new Promise<string>((resolve, reject) => {
+                  const reader = new FileReader();
+                  reader.onload = () => resolve(String(reader.result || ''));
+                  reader.onerror = () => reject(new Error('read failed'));
+                  reader.readAsDataURL(blob);
+                });
+                if (dataUrl) {
+                  return {
+                    output: 'Rasm muvaffaqiyatli yaratildi. Chat oynasidagi rasm kartasiga joylandi; "Yuklab olish" tugmasi orqali PNG sifatida yuklab olinadi.',
+                    displayInput: prompt.slice(0, 50),
+                    displayOutput: 'Yaratildi',
+                    actionType: 'GENERATED_IMAGE',
+                    actionPayload: `${dataUrl}|${prompt}`,
+                  };
+                }
+              }
+            }
+          } catch {
+            // CORS or network fetch issue; fall back to direct image URL for <img> rendering
+          }
+          return await saveAndReturn(pollinationsUrl, 'Pollinations');
         } catch (err) {
           return {
             output: `Rasm xatosi: ${(err as Error).message}`,

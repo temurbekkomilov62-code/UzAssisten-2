@@ -121,7 +121,7 @@ export function startOAuthPopup(
   if (isDirectServerlessRuntime() && !getBackendBaseUrl()) {
     cleanup();
     onError(
-      'Serversiz APK rejimida "Token" orqali ulaning — alohida backend server talab qilinmaydi.',
+      'Serversiz rejimda (APK / Telegram Mini App) "Token" orqali ulaning — alohida server shart emas.',
     );
     return () => {
       closed = true;
@@ -276,17 +276,46 @@ export async function fetchGitHubRepoTree(repo: string): Promise<Array<{ path: s
 
 export async function searchNotionPages(query: string): Promise<Array<{ id: string; title: string; url: string; object: string }>> {
   const manual = StorageService.getManualConnectorTokens();
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (manual.notionToken.trim()) headers['x-connector-token'] = manual.notionToken.trim();
-  const resp = await fetch(apiUrl('/api/connectors/notion/search'), {
-    method: 'POST',
-    credentials: 'include',
-    headers,
-    body: JSON.stringify({ query }),
-  });
-  const data = await resp.json();
-  if (!resp.ok) throw new Error(data.error || `Notion HTTP ${resp.status}`);
-  const results = Array.isArray(data.results) ? data.results : [];
+  let results: Array<Record<string, unknown>> = [];
+
+  if (isDirectServerlessRuntime() && !getBackendBaseUrl()) {
+    if (!manual.notionToken.trim()) {
+      throw new Error('Notion Integration Token kiriting.');
+    }
+    try {
+      const resp = await fetch('https://api.notion.com/v1/search', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${manual.notionToken.trim()}`,
+          'Notion-Version': '2022-06-28',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ query: query || undefined, page_size: 12 }),
+      });
+      const data = (await resp.json()) as { results?: Array<Record<string, unknown>>; message?: string };
+      if (!resp.ok) throw new Error(data.message || `Notion HTTP ${resp.status}`);
+      results = Array.isArray(data.results) ? data.results : [];
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (/failed to fetch|cors|networkerror/i.test(msg)) {
+        throw new Error('Brauzer CORS cheklovi Notion API’ni blokladi. Notion’ni Telegram/brauzerda ochish yoki APK orqali ishlatib ko‘ring.');
+      }
+      throw err;
+    }
+  } else {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (manual.notionToken.trim()) headers['x-connector-token'] = manual.notionToken.trim();
+    const resp = await fetch(apiUrl('/api/connectors/notion/search'), {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+      body: JSON.stringify({ query }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || `Notion HTTP ${resp.status}`);
+    results = Array.isArray(data.results) ? data.results : [];
+  }
+
   return results.map((item: Record<string, unknown>) => {
     const props = (item['properties'] as Record<string, unknown> | undefined) || {};
     let title = 'Notion sahifasi';
@@ -312,6 +341,31 @@ export async function searchNotionPages(query: string): Promise<Array<{ id: stri
 
 export async function listSlackChannels(): Promise<Array<{ id: string; name: string; is_private?: boolean }>> {
   const manual = StorageService.getManualConnectorTokens();
+  if (isDirectServerlessRuntime() && !getBackendBaseUrl()) {
+    if (!manual.slackToken.trim()) {
+      throw new Error('Slack Bot/User Token (xoxb-…) kiriting.');
+    }
+    try {
+      const resp = await fetch(
+        'https://slack.com/api/conversations.list?types=public_channel,private_channel&limit=25',
+        { headers: { Authorization: `Bearer ${manual.slackToken.trim()}` } },
+      );
+      const data = (await resp.json()) as {
+        ok?: boolean;
+        error?: string;
+        channels?: Array<{ id: string; name: string; is_private?: boolean }>;
+      };
+      if (!resp.ok || data.ok === false) throw new Error(data.error || `Slack HTTP ${resp.status}`);
+      return Array.isArray(data.channels) ? data.channels : [];
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (/failed to fetch|cors|networkerror/i.test(msg)) {
+        throw new Error('Slack Web API brauzer CORS chekloviga uchradi. APK yoki Webhook orqali xabar yuborishingiz mumkin.');
+      }
+      throw err;
+    }
+  }
+
   const headers: Record<string, string> = {};
   if (manual.slackToken.trim()) headers['x-connector-token'] = manual.slackToken.trim();
   const resp = await fetch(apiUrl('/api/connectors/slack/channels'), { credentials: 'include', headers });
@@ -322,6 +376,31 @@ export async function listSlackChannels(): Promise<Array<{ id: string; name: str
 
 export async function sendSlackMessage(channel: string, text: string): Promise<void> {
   const manual = StorageService.getManualConnectorTokens();
+  if (isDirectServerlessRuntime() && !getBackendBaseUrl()) {
+    if (!manual.slackToken.trim()) {
+      throw new Error('Slack Bot/User Token (xoxb-…) kiriting.');
+    }
+    try {
+      const resp = await fetch('https://slack.com/api/chat.postMessage', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${manual.slackToken.trim()}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ channel, text }),
+      });
+      const data = (await resp.json()) as { ok?: boolean; error?: string };
+      if (!resp.ok || data.ok === false) throw new Error(data.error || `Slack HTTP ${resp.status}`);
+      return;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (/failed to fetch|cors|networkerror/i.test(msg)) {
+        throw new Error('Slack CORS chekloviga uchradi. Slack Incoming Webhook URL’ni Custom Webhook bo‘limiga qo‘shing — serversiz ham ishlaydi.');
+      }
+      throw err;
+    }
+  }
+
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (manual.slackToken.trim()) headers['x-connector-token'] = manual.slackToken.trim();
   const resp = await fetch(apiUrl('/api/connectors/slack/message'), {
@@ -341,11 +420,34 @@ export async function fetchSpotifyPlayer(): Promise<{
   playlists: Array<{ id: string; name: string; tracksTotal: number }>;
 }> {
   const manual = StorageService.getManualConnectorTokens();
-  const headers: Record<string, string> = {};
-  if (manual.spotifyToken.trim()) headers['x-connector-token'] = manual.spotifyToken.trim();
-  const resp = await fetch(apiUrl('/api/connectors/spotify/player'), { credentials: 'include', headers });
-  const data = await resp.json();
-  if (!resp.ok) throw new Error(data.error || `Spotify HTTP ${resp.status}`);
+  let data: {
+    nowPlaying?: { item?: { name?: string; artists?: Array<{ name?: string }> }; is_playing?: boolean };
+    playlists?: { items?: Array<Record<string, unknown>> };
+    error?: string;
+  };
+
+  if (isDirectServerlessRuntime() && !getBackendBaseUrl()) {
+    const token = manual.spotifyToken.trim();
+    if (!token) throw new Error('Spotify Access Token kiriting.');
+    const headers = { Authorization: `Bearer ${token}` };
+    const [nowResp, plResp] = await Promise.all([
+      fetch('https://api.spotify.com/v1/me/player/currently-playing', { headers }),
+      fetch('https://api.spotify.com/v1/me/playlists?limit=10', { headers }),
+    ]);
+    if (nowResp.status === 401 || plResp.status === 401) {
+      throw new Error('Spotify token yaroqsiz yoki muddati tugagan (401).');
+    }
+    const nowPlaying = nowResp.status === 200 ? await nowResp.json() : undefined;
+    const playlists = plResp.ok ? await plResp.json() : { items: [] };
+    data = { nowPlaying, playlists };
+  } else {
+    const headers: Record<string, string> = {};
+    if (manual.spotifyToken.trim()) headers['x-connector-token'] = manual.spotifyToken.trim();
+    const resp = await fetch(apiUrl('/api/connectors/spotify/player'), { credentials: 'include', headers });
+    data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || `Spotify HTTP ${resp.status}`);
+  }
+
   const item = data.nowPlaying?.item;
   const playlists = Array.isArray(data.playlists?.items)
     ? data.playlists.items.map((p: Record<string, unknown>) => ({
@@ -378,6 +480,25 @@ export async function runCustomWebhookConnector(
   if (!conn) {
     throw new Error(`"${connectorIdOrName}" nomli maxsus ulagich topilmadi.`);
   }
+
+  if (isDirectServerlessRuntime() && !getBackendBaseUrl()) {
+    const headers: Record<string, string> = {};
+    if (conn.method === 'POST') headers['Content-Type'] = 'application/json';
+    if (conn.authHeader?.trim()) headers['Authorization'] = conn.authHeader.trim();
+    const resp = await fetch(conn.url, {
+      method: conn.method,
+      headers,
+      body: conn.method === 'POST' ? JSON.stringify(payload ?? { source: 'UzAssistent', connector: conn.name }) : undefined,
+    });
+    const body = (await resp.text().catch(() => '')).slice(0, 1200);
+    StorageService.saveCustomConnector({
+      ...conn,
+      lastTestedAt: Date.now(),
+      lastStatus: `HTTP ${resp.status}`,
+    });
+    return { ok: resp.ok, status: resp.status, body, name: conn.name };
+  }
+
   const resp = await fetch(apiUrl('/api/connectors/webhook'), {
     method: 'POST',
     credentials: 'include',

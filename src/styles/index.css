@@ -213,3 +213,56 @@ body,
 .animate-orb-pulse {
   animation: pulse-ring 2.6s ease-in-out infinite;
 }
+
+@keyframes gemini-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.gemini-shimmer-text {
+  background: linear-gradient(
+    90deg,
+    var(--text-secondary) 0%,
+    #38d3d8 35%,
+    #a79bff 55%,
+    var(--text-secondary) 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: gemini-shimmer 2.1s linear infinite;
+}
+
+.gemini-shimmer-bar {
+  background: linear-gradient(
+    90deg,
+    rgba(56, 211, 216, 0.15) 0%,
+    rgba(56, 211, 216, 0.9) 35%,
+    rgba(139, 124, 255, 0.9) 65%,
+    rgba(224, 145, 83, 0.25) 100%
+  );
+  background-size: 220% 100%;
+  animation: gemini-shimmer 1.8s ease-in-out infinite;
+}
+
+@keyframes gemini-spin-soft {
+  0% {
+    transform: rotate(0deg) scale(0.94);
+  }
+  50% {
+    transform: rotate(180deg) scale(1.06);
+  }
+  100% {
+    transform: rotate(360deg) scale(0.94);
+  }
+}
+
+.animate-gemini-spark {
+  animation: gemini-spin-soft 2.8s ease-in-out infinite;
+}
+
