@@ -377,13 +377,17 @@ export const ChatScreen: React.FC = () => {
       if ((err as Error).name !== 'AbortError') {
         const msg = (err as Error).message || t('err_unknown');
         const lower = msg.toLowerCase();
-        const code: ChatErrorCode = lower.includes('kalit') || lower.includes('401')
-          ? 'AUTH'
-          : lower.includes('limit') || lower.includes('429')
+        const code: ChatErrorCode =
+          lower.includes('bepul rejim') ||
+          lower.includes('limit') ||
+          lower.includes('429') ||
+          lower.includes('402')
             ? 'RATE_LIMIT'
-            : lower.includes('internet') || lower.includes('fetch')
-              ? 'NETWORK'
-              : 'UNKNOWN';
+            : lower.includes('kalit') || lower.includes('401') || lower.includes('403')
+              ? 'AUTH'
+              : lower.includes('internet') || lower.includes('fetch')
+                ? 'NETWORK'
+                : 'UNKNOWN';
         setChatError({ code, detail: msg });
         if (!runningList.find((m) => m.id === assistantMsgId)?.content) {
           runningList = runningList.filter((m) => m.id !== assistantMsgId);
@@ -1250,6 +1254,7 @@ export const ChatScreen: React.FC = () => {
               <div className="flex gap-2">
                 {(chatError.code === 'NOT_CONFIGURED' ||
                   chatError.code === 'AUTH' ||
+                  chatError.code === 'RATE_LIMIT' ||
                   chatError.code === 'BUDGET_EXCEEDED') && (
                   <button
                     type="button"
