@@ -942,7 +942,7 @@ internal fun ErrorCard(
             if (detail.isNotBlank() && error == ChatError.UNKNOWN) {
                 Text(detail.take(200), style = MaterialTheme.typography.bodySmall)
             }
-            if (error == ChatError.NOT_CONFIGURED || error == ChatError.AUTH || error == ChatError.BUDGET_EXCEEDED) {
+            if (error == ChatError.NOT_CONFIGURED || error == ChatError.AUTH || error == ChatError.RATE_LIMIT || error == ChatError.BUDGET_EXCEEDED) {
                 TextButton(onClick = onOpenSettings) { Text(stringResource(CoreR.string.open_settings)) }
             } else {
                 TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) }
