@@ -854,6 +854,20 @@ export const ChatScreen: React.FC = () => {
                       type="button"
                       onClick={() => {
                         setShowMoreMenu(false);
+                        void sendPrompt(t('chat_summary_prompt'));
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl hover:bg-[var(--surface-mid)] cursor-pointer text-left"
+                    >
+                      <Layers className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                      <span>{t('chat_summary_action')}</span>
+                    </button>
+                  )}
+
+                  {messages.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMoreMenu(false);
                         handleExportMarkdown();
                       }}
                       className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl hover:bg-[var(--surface-mid)] cursor-pointer text-left"

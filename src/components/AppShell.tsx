@@ -7,6 +7,8 @@ import {
   Layers,
   MessageSquare,
   MoreHorizontal,
+  Pin,
+  PinOff,
   Plug,
   Plus,
   Search,
@@ -66,9 +68,10 @@ export const AppShell: React.FC<AppShellProps> = ({
 
   const filteredChats = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const list = q
-      ? conversations.filter((c) => c.title.toLowerCase().includes(q))
-      : conversations;
+    const sorted = [...conversations].sort(
+      (a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt,
+    );
+    const list = q ? sorted.filter((c) => c.title.toLowerCase().includes(q)) : sorted;
     return list.slice(0, 30);
   }, [conversations, searchQuery]);
 
@@ -254,6 +257,22 @@ export const AppShell: React.FC<AppShellProps> = ({
                       type="button"
                       onClick={() => {
                         closeChatMenu();
+                        StorageService.updateConversation(conv.id, { pinned: !conv.pinned });
+                        refreshStore();
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-sm text-left text-[var(--text-primary)] hover:bg-[var(--surface-mid)] cursor-pointer"
+                    >
+                      {conv.pinned ? (
+                        <PinOff className="w-4 h-4 text-[var(--text-secondary)]" />
+                      ) : (
+                        <Pin className="w-4 h-4 text-[var(--text-secondary)]" />
+                      )}
+                      <span>{conv.pinned ? t('unpin') : t('pin')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeChatMenu();
                         setRenameText(conv.title);
                         setRenaming(conv);
                       }}
@@ -278,6 +297,27 @@ export const AppShell: React.FC<AppShellProps> = ({
               </div>
             ))
           )}
+          <div className="pt-2 pb-1">
+            <DrawerGroupLabel label={t('drawer_quick_prompts')} />
+            {[
+              t('quick_prompt_news'),
+              t('quick_prompt_translate'),
+              t('quick_prompt_image'),
+              t('quick_prompt_file'),
+            ].map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                onClick={() => {
+                  onCloseDrawer();
+                  navigate('chat', { query: prompt });
+                }}
+                className="w-full text-left px-3 py-2 rounded-xl text-xs text-[var(--text-secondary)] hover:bg-[var(--surface-mid)] hover:text-[var(--text-primary)] transition cursor-pointer truncate"
+              >
+                {prompt}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="my-2 border-t border-[var(--outline-variant)]" />
