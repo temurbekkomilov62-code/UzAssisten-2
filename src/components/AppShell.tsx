@@ -297,27 +297,6 @@ export const AppShell: React.FC<AppShellProps> = ({
               </div>
             ))
           )}
-          <div className="pt-2 pb-1">
-            <DrawerGroupLabel label={t('drawer_quick_prompts')} />
-            {[
-              t('quick_prompt_news'),
-              t('quick_prompt_translate'),
-              t('quick_prompt_image'),
-              t('quick_prompt_file'),
-            ].map((prompt) => (
-              <button
-                key={prompt}
-                type="button"
-                onClick={() => {
-                  onCloseDrawer();
-                  navigate('chat', { query: prompt });
-                }}
-                className="w-full text-left px-3 py-2 rounded-xl text-xs text-[var(--text-secondary)] hover:bg-[var(--surface-mid)] hover:text-[var(--text-primary)] transition cursor-pointer truncate"
-              >
-                {prompt}
-              </button>
-            ))}
-          </div>
         </div>
 
         <div className="my-2 border-t border-[var(--outline-variant)]" />

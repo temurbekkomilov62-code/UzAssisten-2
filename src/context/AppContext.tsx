@@ -146,7 +146,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     StorageService.saveSettings({ ...curr, ...patch });
   }, []);
 
-  const lang = resolveLanguageTag(settings.language);
+  const responseLang =
+    settings.responseLanguage === 'UZ' || settings.responseLanguage === 'RU' || settings.responseLanguage === 'EN'
+      ? settings.responseLanguage
+      : settings.language;
+  const lang = resolveLanguageTag(responseLang);
   const t = useCallback(createTranslator(settings.language), [settings.language]);
 
   const isProviderConfigured = ApiConfigPolicy.isConfigUsable(aiConfig);

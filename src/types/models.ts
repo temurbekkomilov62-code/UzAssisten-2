@@ -171,6 +171,7 @@ export interface AppSettings {
   themeStyle: ThemeStyle;
   darkMode: DarkMode;
   language: AppLanguage;
+  responseLanguage?: 'AUTO' | 'UZ' | 'RU' | 'EN';
   agentToolsEnabled: boolean;
   webSearchFallbackEnabled: boolean;
   streamAnimationsEnabled: boolean;

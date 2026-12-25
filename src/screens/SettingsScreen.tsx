@@ -712,6 +712,27 @@ export const SettingsScreen: React.FC = () => {
               </div>
             </div>
 
+            {/* Response language */}
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm">{t('response_language')}</span>
+              <div className="flex gap-1">
+                {(['AUTO', 'UZ', 'RU', 'EN'] as const).map((l) => (
+                  <button
+                    key={l}
+                    type="button"
+                    onClick={() => updateSettings({ responseLanguage: l })}
+                    className={`px-2.5 py-1 rounded-full text-xs border cursor-pointer ${
+                      (settings.responseLanguage || 'AUTO') === l
+                        ? 'bg-[var(--primary)] text-[var(--on-primary)] border-[var(--primary)]'
+                        : 'bg-[var(--surface-low)] border-[var(--outline-variant)]'
+                    }`}
+                  >
+                    {l}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {/* Dark Mode */}
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm">{t('theme_mode')}</span>
