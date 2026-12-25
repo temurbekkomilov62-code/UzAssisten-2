@@ -927,7 +927,7 @@ export const ChatScreen: React.FC = () => {
                   <div className="max-w-[85%] rounded-2xl rounded-tr-sm px-4 py-2.5 bg-[var(--surface-high)] border border-[var(--outline)] text-[15px] leading-relaxed whitespace-pre-wrap">
                     {msg.content}
                   </div>
-                  <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition text-xs text-[var(--text-secondary)]">
+                  <div className="flex items-center gap-3 text-xs text-[var(--text-secondary)]">
                     <button
                       type="button"
                       onClick={() => {
@@ -938,6 +938,19 @@ export const ChatScreen: React.FC = () => {
                     >
                       <Edit3 className="w-3 h-3" />
                       <span>{t('edit')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isStreaming}
+                      onClick={() => {
+                        if (!conversationId || isStreaming) return;
+                        const truncated = messages.slice(0, idx);
+                        sendPrompt(msg.content, msg.attachments, conversationId, truncated);
+                      }}
+                      className="inline-flex items-center gap-1 hover:text-[var(--text-primary)] disabled:opacity-40 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>{t('resend')}</span>
                     </button>
                     <button
                       type="button"
@@ -1462,7 +1475,7 @@ export const ChatScreen: React.FC = () => {
                 </span>
               </div>
               <p className="text-[11px] text-[var(--text-secondary)] mt-1">
-                Kontekst (Smart File Picker) → Rejalovchi → Ijrochi → Tekshiruvchi subagentlari ketma-ket ishlaydi.
+                Kontekst (Smart File Picker) → Rejalovchi → Ijrochi subagentlari ketma-ket ishlaydi.
               </p>
             </button>
           </div>

@@ -25,11 +25,6 @@ const ROLE_META: Record<AgentTaskRole, { label: string; activeText: string; colo
     activeText: 'Tayyorlamoqda…',
     colorClass: 'bg-[#E09153]/15 text-[#F0AE78] border-[#E09153]/30',
   },
-  REVIEWER: {
-    label: 'Tekshiruv',
-    activeText: 'Tekshirmoqda…',
-    colorClass: 'bg-[#2DD4BF]/15 text-[#2DD4BF] border-[#2DD4BF]/30',
-  },
 };
 
 export const TaskProgressCard: React.FC<{ steps: AgentTaskStep[] }> = ({ steps }) => {

@@ -863,7 +863,7 @@ export const SettingsScreen: React.FC = () => {
               onChange={(v) => updateSettings({ autoSpeakReplies: v })}
             />
             <ToggleRow
-              label="Jamoa rejimi (Multi-Agent: Kontekst → Reja → Ijro → Tekshiruv)"
+              label="Jamoa rejimi (Multi-Agent: Kontekst → Reja → Javob)"
               checked={settings.multiAgentEnabled}
               onChange={(v) => updateSettings({ multiAgentEnabled: v })}
             />

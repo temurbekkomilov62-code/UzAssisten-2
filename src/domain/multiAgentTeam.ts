@@ -91,12 +91,6 @@ function makeInitialSteps(): AgentTaskStep[] {
       title: 'Javob yozish',
       status: 'pending',
     },
-    {
-      id: 'reviewer',
-      role: 'REVIEWER',
-      title: 'Tekshirish',
-      status: 'pending',
-    },
   ];
 }
 
@@ -397,65 +391,6 @@ Til: ${plannerLangHint}.`,
   } catch (err) {
     updateStep('builder', { status: 'failed', note: 'Xato yuz berdi' });
     throw err;
-  }
-
-  // 4. REVIEWER AGENT
-  if (answer.trim().length > 80 && !signal.aborted) {
-    updateStep('reviewer', { status: 'in_progress', note: 'Sifat va xavfsizlik tekshirilmoqda...' });
-    try {
-      const reviewLang =
-        ctx.language === 'RU'
-          ? 'Отвечай кратко на русском.'
-          : ctx.language === 'EN'
-            ? 'Reply concisely in English.'
-            : 'Qisqa qilib o‘zbek tilida (lotin) yoz.';
-      const reviewRaw = await AiClient.completeWithFallback(
-        [
-          {
-            id: 0,
-            conversationId: 0,
-            role: 'SYSTEM',
-            content: `Sen UzAssistent Jamoasining Tekshiruvchi (REVIEWER) subagentisan.
-Javobni mantiq, texnik xato, chekka holatlar va xavfsizlik bo‘yicha tekshir.
-Faqat 2-3 ta qisqa punkt yoz (maksimal 60 so‘z). Agar jiddiy muammo bo‘lmasa, tasdiqlab 1 ta foydali maslahat ber. ${reviewLang}`,
-            createdAt: Date.now(),
-            sources: [],
-            related: [],
-            attachments: [],
-            toolSteps: [],
-          },
-          {
-            id: 1,
-            conversationId: 0,
-            role: 'USER',
-            content: `Savol: ${question}\n\nTekshiriladigan javob:\n${answer.slice(0, 2600)}`,
-            createdAt: Date.now(),
-            sources: [],
-            related: [],
-            attachments: [],
-            toolSteps: [],
-          },
-        ],
-        { signal, temperature: 0.2 },
-      );
-      const cleanReview = reviewRaw.trim();
-      if (cleanReview) {
-        const heading =
-          ctx.language === 'RU'
-            ? 'Проверка ревьюера'
-            : ctx.language === 'EN'
-              ? 'Reviewer Check'
-              : 'Tekshiruv xulosasi';
-        const appended = `\n\n---\n### ${heading}\n${cleanReview}`;
-        answer += appended;
-        callbacks.onToken(appended);
-      }
-      updateStep('reviewer', { status: 'done', note: 'Tekshiruv yakunlandi' });
-    } catch {
-      updateStep('reviewer', { status: 'done', note: 'Tekshiruv o‘tkazib yuborildi' });
-    }
-  } else {
-    updateStep('reviewer', { status: 'done', note: 'Qisqa javob — tekshiruv shart emas' });
   }
 
   let related: string[] = [];

@@ -42,7 +42,7 @@ export interface ToolStep {
   isBlocked?: boolean;
 }
 
-export type AgentTaskRole = 'PICKER' | 'PLANNER' | 'BUILDER' | 'REVIEWER';
+export type AgentTaskRole = 'PICKER' | 'PLANNER' | 'BUILDER';
 
 export type AgentTaskStatus = 'pending' | 'in_progress' | 'done' | 'failed';
 
