@@ -590,4 +590,16 @@
     <string name="backup_exported">Zaxira nusxasi saqlandi</string>
     <string name="backup_imported">Zaxira nusxasi tiklandi: %1$d ta suhbat</string>
     <string name="backup_import_error">Fayl noto\'g\'ri yoki o\'qilmadi</string>
+    <string name="drawer_connectors">Ulagichlar</string>
+    <string name="connectors_title">Ulagichlar</string>
+    <string name="connectors_subtitle">Notion, Slack, Spotify, Telegram va boshqa xizmatlar tokenlari</string>
+    <string name="connectors_save">Saqlash</string>
+    <string name="connectors_saved">Ulagich tokenlari saqlandi</string>
+    <string name="connectors_notion">Notion token</string>
+    <string name="connectors_slack">Slack bot token</string>
+    <string name="connectors_spotify">Spotify token</string>
+    <string name="connectors_telegram">Telegram bot token</string>
+    <string name="connectors_telegram_chat">Telegram chat ID</string>
+    <string name="connectors_instagram">Instagram token</string>
+    <string name="connectors_google">Google access token</string>
 </resources>

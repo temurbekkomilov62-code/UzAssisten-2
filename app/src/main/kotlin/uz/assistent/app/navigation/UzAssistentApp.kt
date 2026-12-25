@@ -131,6 +131,7 @@ import uz.assistent.feature.home.HomeScreen
 import uz.assistent.feature.library.LibraryScreen
 import uz.assistent.feature.settings.AgentsScreen
 import uz.assistent.feature.settings.ConnectedAppsScreen
+import uz.assistent.feature.settings.ConnectorsScreen
 import uz.assistent.feature.settings.RemindersScreen
 import uz.assistent.feature.settings.SettingsScreen
 import uz.assistent.feature.settings.SettingsViewModel
@@ -151,6 +152,7 @@ enum class TopDestination(
 object Routes {
     const val SETTINGS = "settings"
     const val REMINDERS = "reminders"
+    const val CONNECTORS = "connectors"
     const val APPS = "connected_apps"
     const val AGENTS = "agents"
     const val VOICE_CALL = "voice_call"
@@ -252,6 +254,10 @@ fun UzAssistentApp(
                 onOpenAgents = {
                     scope.launch { drawerState.close() }
                     navController.navigate(Routes.AGENTS)
+                },
+                onOpenConnectors = {
+                    scope.launch { drawerState.close() }
+                    navController.navigate(Routes.CONNECTORS)
                 },
                 onOpenReminders = {
                     scope.launch { drawerState.close() }
@@ -363,6 +369,9 @@ fun UzAssistentApp(
                 composable(Routes.REMINDERS) {
                     RemindersScreen(onBack = { navController.popBackStack() })
                 }
+                composable(Routes.CONNECTORS) {
+                    ConnectorsScreen(onBack = { navController.popBackStack() })
+                }
                 composable(Routes.APPS) {
                     ConnectedAppsScreen(
                         onBack = { navController.popBackStack() },
@@ -399,6 +408,7 @@ private fun AppDrawerSheet(
     onOpenConnectedApps: () -> Unit,
     onOpenAgents: () -> Unit,
     onOpenReminders: () -> Unit,
+    onOpenConnectors: () -> Unit,
     onOpenChat: (Long) -> Unit,
     onOpenSettings: () -> Unit,
     onRenameChat: (Long, String) -> Unit,
@@ -509,6 +519,13 @@ private fun AppDrawerSheet(
                 selected = currentRoute == TopDestination.SPACES.route,
                 onClick = { onNavigateTop(TopDestination.SPACES.route) },
                 modifier = Modifier.testTag("nav_tab_spaces"),
+            )
+            DrawerNavItem(
+                icon = Icons.Default.Settings,
+                label = stringResource(CoreR.string.drawer_connectors),
+                selected = currentRoute == Routes.CONNECTORS,
+                onClick = onOpenConnectors,
+                modifier = Modifier.testTag("drawer_connectors_button"),
             )
             DrawerNavItem(
                 icon = Icons.Default.NotificationsActive,

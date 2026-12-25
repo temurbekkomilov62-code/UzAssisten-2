@@ -590,4 +590,16 @@
     <string name="backup_exported">Резервная копия сохранена</string>
     <string name="backup_imported">Резервная копия восстановлена: %1$d чатов</string>
     <string name="backup_import_error">Файл повреждён или не читается</string>
+    <string name="drawer_connectors">Коннекторы</string>
+    <string name="connectors_title">Коннекторы</string>
+    <string name="connectors_subtitle">Токены Notion, Slack, Spotify, Telegram и других сервисов</string>
+    <string name="connectors_save">Сохранить</string>
+    <string name="connectors_saved">Токены коннекторов сохранены</string>
+    <string name="connectors_notion">Токен Notion</string>
+    <string name="connectors_slack">Slack bot token</string>
+    <string name="connectors_spotify">Токен Spotify</string>
+    <string name="connectors_telegram">Токен Telegram bot</string>
+    <string name="connectors_telegram_chat">Telegram chat ID</string>
+    <string name="connectors_instagram">Токен Instagram</string>
+    <string name="connectors_google">Google access token</string>
 </resources>

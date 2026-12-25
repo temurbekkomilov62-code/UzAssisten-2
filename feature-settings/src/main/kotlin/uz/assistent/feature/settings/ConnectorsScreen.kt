@@ -1,0 +1,140 @@
+package uz.assistent.feature.settings
+
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import uz.assistent.core.R as CoreR
+import uz.assistent.core.ui.ConnectorTokens
+import uz.assistent.core.ui.ConnectorTokensStore
+
+@Composable
+fun ConnectorsScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val initial = remember { ConnectorTokensStore.get(context) }
+    var notion by remember { mutableStateOf(initial.notionToken) }
+    var slack by remember { mutableStateOf(initial.slackToken) }
+    var spotify by remember { mutableStateOf(initial.spotifyToken) }
+    var telegram by remember { mutableStateOf(initial.telegramBotToken) }
+    var telegramChat by remember { mutableStateOf(initial.telegramDefaultChatId) }
+    var instagram by remember { mutableStateOf(initial.instagramToken) }
+    var google by remember { mutableStateOf(initial.googleToken) }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp),
+    ) {
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack, modifier = Modifier.testTag("connectors_back_button")) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(CoreR.string.back),
+                    tint = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+            Column {
+                Text(
+                    stringResource(CoreR.string.connectors_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Text(
+                    stringResource(CoreR.string.connectors_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+
+        @Composable
+        fun field(label: String, value: String, onChange: (String) -> Unit, secret: Boolean = true) {
+            OutlinedTextField(
+                value = value,
+                onValueChange = onChange,
+                label = { Text(label) },
+                visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            field(stringResource(CoreR.string.connectors_notion), notion, onChange = { notion = it })
+            field(stringResource(CoreR.string.connectors_slack), slack, onChange = { slack = it })
+            field(stringResource(CoreR.string.connectors_spotify), spotify, onChange = { spotify = it })
+            field(stringResource(CoreR.string.connectors_telegram), telegram, onChange = { telegram = it })
+            OutlinedTextField(
+                value = telegramChat,
+                onValueChange = { telegramChat = it },
+                label = { Text(stringResource(CoreR.string.connectors_telegram_chat)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            field(stringResource(CoreR.string.connectors_instagram), instagram, onChange = { instagram = it })
+            field(stringResource(CoreR.string.connectors_google), google, onChange = { google = it })
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = {
+                ConnectorTokensStore.save(
+                    context,
+                    ConnectorTokens(
+                        notionToken = notion.trim(),
+                        slackToken = slack.trim(),
+                        spotifyToken = spotify.trim(),
+                        telegramBotToken = telegram.trim(),
+                        telegramDefaultChatId = telegramChat.trim(),
+                        instagramToken = instagram.trim(),
+                        googleToken = google.trim(),
+                    ),
+                )
+                Toast.makeText(context, context.getString(CoreR.string.connectors_saved), Toast.LENGTH_SHORT).show()
+            },
+            modifier = Modifier.fillMaxWidth().testTag("connectors_save_button"),
+        ) {
+            Text(stringResource(CoreR.string.connectors_save))
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}

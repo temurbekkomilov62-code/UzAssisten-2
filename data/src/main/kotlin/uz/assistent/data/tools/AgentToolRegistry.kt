@@ -53,6 +53,7 @@ import uz.assistent.domain.repository.SettingsRepository
 import uz.assistent.domain.tools.DangerousActionPolicy
 import uz.assistent.domain.tools.MakeCallTool
 import uz.assistent.domain.tools.MathEvaluator
+import uz.assistent.core.ui.ConnectorTokensStore
 import uz.assistent.domain.tools.SearchContactsTool
 import uz.assistent.domain.tools.SendSmsTool
 
@@ -115,6 +116,9 @@ class AgentToolRegistry @Inject constructor(
             GenerateImageTool(context, client, config, inspector),
             CreateFileTool(context),
             ScheduleReminderTool(context),
+            NotionSearchTool(context, client),
+            SlackSendMessageTool(context, client),
+            TelegramSendMessageTool(context, client),
         )
     }
 }
@@ -1571,5 +1575,119 @@ private class RecentActionsTool(private val toolLogRepository: uz.assistent.doma
             displayInput = "So'nggi amallar",
             displayOutput = "${logs.size} ta",
         )
+    }
+}
+
+private class NotionSearchTool(
+    private val context: Context,
+    private val client: OkHttpClient,
+) : AgentTool {
+    override val name = "notion_search"
+    override val description = "Notion'da sahifalar va ma'lumotlar bazalarini qidirish (Notion token kerak)"
+    override val parametersHint = "{\"query\": \"loyiha\"}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult = withContext(Dispatchers.IO) {
+        val token = ConnectorTokensStore.get(context).notionToken
+        if (token.isBlank()) return@withContext ToolResult("Notion token kiritilmagan. Sozlamalar -> Ulagichlar bo'limida kiriting.", "Notion", "Token yo'q")
+        val query = (args["query"] ?: args.values.firstOrNull().orEmpty()).trim()
+        val body = buildJsonObject { put("query", query) }.toString()
+        runCatching {
+            val req = Request.Builder()
+                .url("https://api.notion.com/v1/search")
+                .header("Authorization", "Bearer $token")
+                .header("Notion-Version", "2022-06-28")
+                .header("Content-Type", "application/json")
+                .post(body.toRequestBody("application/json".toMediaType()))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) return@withContext ToolResult("Notion xatosi: HTTP ${resp.code} ${text.take(160)}", query, "Xato")
+                val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+                val results = runCatching { json.parseToJsonElement(text).jsonObject["results"]?.jsonArray }.getOrNull() ?: emptyList()
+                val lines = results.take(10).mapIndexed { i, el ->
+                    val o = el.jsonObject
+                    val title = o["properties"]?.let { p ->
+                        runCatching { p.jsonObject.values.firstOrNull()?.jsonObject?.get("title")?.jsonArray?.firstOrNull()?.jsonObject?.get("plain_text")?.jsonPrimitive?.contentOrNull }.getOrNull()
+                    }.orEmpty()
+                    "- ${title.ifBlank { "Nomsiz" }} [${o["id"]?.jsonPrimitive?.contentOrNull.orEmpty()}]"
+                }
+                ToolResult(
+                    output = if (lines.isEmpty()) "Notion'da natija topilmadi." else "Notion natijalari (${results.size}):\n${lines.joinToString("\n")}",
+                    displayInput = query,
+                    displayOutput = "${results.size} ta",
+                )
+            }
+        }.getOrElse { e -> ToolResult("Notion xatosi: ${e.message}", query, "Xato") }
+    }
+}
+
+private class SlackSendMessageTool(
+    private val context: Context,
+    private val client: OkHttpClient,
+) : AgentTool {
+    override val name = "slack_send_message"
+    override val description = "Slack kanaliga xabar yuborish (Slack bot token kerak)"
+    override val parametersHint = "{\"channel\": \"#general\", \"text\": \"Salom\"}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult = withContext(Dispatchers.IO) {
+        val token = ConnectorTokensStore.get(context).slackToken
+        if (token.isBlank()) return@withContext ToolResult("Slack token kiritilmagan. Sozlamalar -> Ulagichlar bo'limida kiriting.", "Slack", "Token yo'q")
+        val channel = (args["channel"] ?: args["to"] ?: "").trim()
+        val text = (args["text"] ?: args["message"] ?: args["body"] ?: "").trim()
+        if (channel.isBlank() || text.isBlank()) return@withContext ToolResult("Kanal va matn kerak.", "Slack", "Xato")
+        val body = buildJsonObject { put("channel", channel); put("text", text) }.toString()
+        runCatching {
+            val req = Request.Builder()
+                .url("https://slack.com/api/chat.postMessage")
+                .header("Authorization", "Bearer $token")
+                .header("Content-Type", "application/json")
+                .post(body.toRequestBody("application/json".toMediaType()))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val ok = runCatching { kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.parseToJsonElement(raw).jsonObject["ok"]?.jsonPrimitive?.content == "true" }.getOrNull() == true
+                ToolResult(
+                    output = if (ok) "Slack xabar yuborildi: $channel" else "Slack xatosi: $raw",
+                    displayInput = "$channel • $text",
+                    displayOutput = if (ok) "Yuborildi" else "Xato",
+                )
+            }
+        }.getOrElse { e -> ToolResult("Slack xatosi: ${e.message}", channel, "Xato") }
+    }
+}
+
+private class TelegramSendMessageTool(
+    private val context: Context,
+    private val client: OkHttpClient,
+) : AgentTool {
+    override val name = "telegram_send_message"
+    override val description = "Telegram bot orqali xabar yuborish (Telegram bot token kerak)"
+    override val parametersHint = "{\"chat_id\": \"123456\", \"text\": \"Salom\"}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult = withContext(Dispatchers.IO) {
+        val tokens = ConnectorTokensStore.get(context)
+        val token = tokens.telegramBotToken
+        if (token.isBlank()) return@withContext ToolResult("Telegram bot token kiritilmagan. Sozlamalar -> Ulagichlar bo'limida kiriting.", "Telegram", "Token yo'q")
+        val chatId = (args["chat_id"] ?: args["chatId"] ?: tokens.telegramDefaultChatId).trim()
+        val text = (args["text"] ?: args["message"] ?: args["body"] ?: "").trim()
+        if (chatId.isBlank() || text.isBlank()) return@withContext ToolResult("chat_id va matn kerak.", "Telegram", "Xato")
+        runCatching {
+            val url = "https://api.telegram.org/bot$token/sendMessage"
+            val body = buildJsonObject { put("chat_id", chatId); put("text", text) }.toString()
+            val req = Request.Builder()
+                .url(url)
+                .header("Content-Type", "application/json")
+                .post(body.toRequestBody("application/json".toMediaType()))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val ok = runCatching { kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.parseToJsonElement(raw).jsonObject["ok"]?.jsonPrimitive?.content == "true" }.getOrNull() == true
+                ToolResult(
+                    output = if (ok) "Telegram xabar yuborildi." else "Telegram xatosi: $raw",
+                    displayInput = "$chatId • $text",
+                    displayOutput = if (ok) "Yuborildi" else "Xato",
+                )
+            }
+        }.getOrElse { e -> ToolResult("Telegram xatosi: ${e.message}", chatId, "Xato") }
     }
 }

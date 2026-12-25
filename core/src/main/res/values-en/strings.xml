@@ -590,4 +590,16 @@
     <string name="backup_exported">Backup saved</string>
     <string name="backup_imported">Backup restored: %1$d chats</string>
     <string name="backup_import_error">The file is invalid or could not be read</string>
+    <string name="drawer_connectors">Connectors</string>
+    <string name="connectors_title">Connectors</string>
+    <string name="connectors_subtitle">Tokens for Notion, Slack, Spotify, Telegram and other services</string>
+    <string name="connectors_save">Save</string>
+    <string name="connectors_saved">Connector tokens saved</string>
+    <string name="connectors_notion">Notion token</string>
+    <string name="connectors_slack">Slack bot token</string>
+    <string name="connectors_spotify">Spotify token</string>
+    <string name="connectors_telegram">Telegram bot token</string>
+    <string name="connectors_telegram_chat">Telegram chat ID</string>
+    <string name="connectors_instagram">Instagram token</string>
+    <string name="connectors_google">Google access token</string>
 </resources>
