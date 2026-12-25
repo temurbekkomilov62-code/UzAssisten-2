@@ -120,6 +120,19 @@ class AgentToolRegistry @Inject constructor(
             SlackSendMessageTool(context, client),
             TelegramSendMessageTool(context, client),
             SpotifyStatusTool(context, client),
+            GoogleDriveListTool(context, client),
+            GoogleDriveReadTool(context, client),
+            GoogleDriveCreateTool(context, client),
+            GmailListTool(context, client),
+            GmailReadTool(context, client),
+            GmailSendTool(context, client),
+            CalendarListEventsTool(context, client),
+            CalendarCreateEventTool(context, client),
+            GoogleDocsReadTool(context, client),
+            GoogleDocsCreateTool(context, client),
+            GoogleSheetsReadTool(context, client),
+            GoogleSheetsAppendTool(context, client),
+            InstagramProfileTool(context, client),
         )
     }
 }
