@@ -32,17 +32,23 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DataUsage
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bookmark
@@ -54,7 +60,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -78,6 +87,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -247,6 +257,8 @@ fun UzAssistentApp(
                     scope.launch { drawerState.close() }
                     navController.navigate(Routes.SETTINGS)
                 },
+                onRenameChat = { id, title -> shellViewModel.renameConversation(id, title) },
+                onDeleteChat = { id -> shellViewModel.deleteConversation(id) },
             )
         },
     ) {
@@ -376,10 +388,22 @@ private fun AppDrawerSheet(
     onOpenAgents: () -> Unit,
     onOpenChat: (Long) -> Unit,
     onOpenSettings: () -> Unit,
+    onRenameChat: (Long, String) -> Unit,
+    onDeleteChat: (Long) -> Unit,
 ) {
+    var searchQuery by remember { mutableStateOf("") }
+    var renamingChat by remember { mutableStateOf<Conversation?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var deletingChat by remember { mutableStateOf<Conversation?>(null) }
+    val filteredChats = remember(recentChats, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) recentChats
+        else recentChats.filter { it.title.contains(q, ignoreCase = true) }
+    }
+
     ModalDrawerSheet(
-        drawerContainerColor = MaterialTheme.colorScheme.background,
-        drawerContentColor = MaterialTheme.colorScheme.onBackground,
+        drawerContainerColor = MaterialTheme.colorScheme.surface,
+        drawerContentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.widthIn(max = 320.dp),
     ) {
         Column(
@@ -387,9 +411,9 @@ private fun AppDrawerSheet(
                 .fillMaxHeight()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
-            // Brand block (mockup: logo, name, platform subtitle)
+            // Header: logo + name only
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -397,37 +421,27 @@ private fun AppDrawerSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                UzStarLogo(size = 44.dp)
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        stringResource(CoreR.string.app_name),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        stringResource(CoreR.string.drawer_brand_subtitle),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                UzStarLogo(size = 34.dp)
+                Text(
+                    stringResource(CoreR.string.app_name),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
 
             Spacer(Modifier.height(12.dp))
 
-            // New chat — gradient outline capsule
-            val newChatShape = RoundedCornerShape(16.dp)
+            // New chat: single rounded button
+            val newChatShape = RoundedCornerShape(24.dp)
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 50.dp)
+                    .heightIn(min = 48.dp)
                     .clip(newChatShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow, newChatShape)
-                    .border(1.25.dp, UzAccents.triBorderBrush(alpha = 0.85f), newChatShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, newChatShape)
                     .clickable(onClick = onNewChat)
                     .testTag("drawer_new_chat_button"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -436,25 +450,24 @@ private fun AppDrawerSheet(
                 Icon(
                     Icons.Default.Add,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onBackground,
+                    tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
                     stringResource(CoreR.string.drawer_new_chat),
                     style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onBackground,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
 
+            DrawerGroupLabel(stringResource(CoreR.string.drawer_group_main))
             DrawerNavItem(
                 icon = Icons.Outlined.AutoAwesome,
                 label = stringResource(CoreR.string.drawer_room_agents),
                 selected = currentRoute == Routes.AGENTS,
-                badge = stringResource(CoreR.string.model_active),
-                badgeColor = JarvisColors.Success,
                 onClick = onOpenAgents,
                 modifier = Modifier.testTag("drawer_room_agents_button"),
             )
@@ -465,15 +478,17 @@ private fun AppDrawerSheet(
                 onClick = { onNavigateTop(TopDestination.LIBRARY.route) },
                 modifier = Modifier.testTag("nav_tab_library"),
             )
+
+            DrawerGroupLabel(stringResource(CoreR.string.drawer_group_voice))
             DrawerNavItem(
                 icon = Icons.Outlined.GraphicEq,
                 label = stringResource(CoreR.string.drawer_live_voice),
                 selected = false,
-                badge = stringResource(CoreR.string.voice_live_badge),
-                badgeColor = UzAccents.Amber,
                 onClick = onOpenVoiceCall,
                 modifier = Modifier.testTag("drawer_voice_button"),
             )
+
+            DrawerGroupLabel(stringResource(CoreR.string.drawer_group_other))
             DrawerNavItem(
                 icon = Icons.Outlined.Layers,
                 label = stringResource(CoreR.string.nav_spaces),
@@ -483,7 +498,7 @@ private fun AppDrawerSheet(
             )
             DrawerNavItem(
                 icon = Icons.Default.Key,
-                label = stringResource(CoreR.string.drawer_api_settings),
+                label = stringResource(CoreR.string.drawer_settings),
                 selected = currentRoute == Routes.SETTINGS,
                 onClick = onOpenSettings,
                 modifier = Modifier.testTag("drawer_api_tokens_button"),
@@ -497,7 +512,7 @@ private fun AppDrawerSheet(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp),
+                    .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -509,7 +524,7 @@ private fun AppDrawerSheet(
                 Text(
                     stringResource(CoreR.string.drawer_view_all),
                     style = MaterialTheme.typography.labelMedium,
-                    color = UzAccents.Cyan,
+                    color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { onNavigateTop(TopDestination.LIBRARY.route) }
@@ -517,49 +532,99 @@ private fun AppDrawerSheet(
                 )
             }
 
+            Spacer(Modifier.height(6.dp))
+
+            // Chat search
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp)
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        Icons.Default.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Box(Modifier.weight(1f)) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                stringResource(CoreR.string.drawer_search_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurface,
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("drawer_search_input"),
+                        )
+                    }
+                    if (searchQuery.isNotEmpty()) {
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = stringResource(CoreR.string.cancel),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .clickable { searchQuery = "" },
+                        )
+                    }
+                }
+            }
+
             val now = System.currentTimeMillis()
             LazyColumn(
                 Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp),
             ) {
-                if (recentChats.isEmpty()) {
+                if (filteredChats.isEmpty()) {
                     item {
                         Text(
-                            stringResource(CoreR.string.drawer_no_chats),
+                            stringResource(
+                                if (searchQuery.isBlank()) CoreR.string.drawer_no_chats else CoreR.string.drawer_no_search_results,
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
                         )
                     }
                 } else {
-                    items(recentChats, key = { it.id }) { conv ->
+                    items(filteredChats, key = { it.id }) { conv ->
+                        var menuOpen by remember(conv.id) { mutableStateOf(false) }
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 52.dp)
+                                .heightIn(min = 50.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable { onOpenChat(conv.id) }
-                                .padding(horizontal = 6.dp, vertical = 6.dp),
+                                .padding(start = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Box(
-                                Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(UzAccents.ObsidianCard)
-                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp)),
-                                contentAlignment = Alignment.Center,
+                            Column(
+                                Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(1.dp),
                             ) {
-                                Icon(
-                                    Icons.Outlined.ChatBubbleOutline,
-                                    contentDescription = null,
-                                    tint = UzAccents.Violet,
-                                    modifier = Modifier.size(17.dp),
-                                )
-                            }
-                            Column(Modifier.weight(1f)) {
                                 Text(
                                     conv.title,
                                     style = MaterialTheme.typography.bodyMedium,
@@ -573,6 +638,59 @@ private fun AppDrawerSheet(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                            Box {
+                                IconButton(
+                                    onClick = { menuOpen = true },
+                                    modifier = Modifier.testTag("drawer_chat_menu_${conv.id}"),
+                                ) {
+                                    Icon(
+                                        Icons.Default.MoreVert,
+                                        contentDescription = stringResource(CoreR.string.drawer_chat_actions),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = menuOpen,
+                                    onDismissRequest = { menuOpen = false },
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(CoreR.string.rename)) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.Edit,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        },
+                                        onClick = {
+                                            menuOpen = false
+                                            renameText = conv.title
+                                            renamingChat = conv
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                stringResource(CoreR.string.delete),
+                                                color = MaterialTheme.colorScheme.error,
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.Delete,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        },
+                                        onClick = {
+                                            menuOpen = false
+                                            deletingChat = conv
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -583,23 +701,23 @@ private fun AppDrawerSheet(
                 color = MaterialTheme.colorScheme.outlineVariant,
             )
 
-            // Bottom user card (mockup: avatar, name, token pill, settings, logout)
+            // Compact profile card
             Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = UzAccents.ObsidianCard,
-                border = BorderStroke(1.dp, UzAccents.softCardBorderBrush()),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(start = 10.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
+                        .padding(start = 8.dp, end = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     UserInitialsAvatar(
                         initials = currentUser.initials,
-                        size = 42.dp,
+                        size = 38.dp,
                         avatarPath = currentUser.avatarPath,
                     )
                     Column(
@@ -607,42 +725,28 @@ private fun AppDrawerSheet(
                             .weight(1f)
                             .clip(RoundedCornerShape(10.dp))
                             .clickable(onClick = onOpenSettings),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
                     ) {
                         Text(
                             currentUser.name,
                             style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onBackground,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Surface(
-                            shape = CircleShape,
-                            color = UzAccents.Violet.copy(alpha = 0.16f),
-                            border = BorderStroke(1.dp, UzAccents.Violet.copy(alpha = 0.40f)),
-                        ) {
-                            Row(
-                                Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    Icons.Default.DataUsage,
-                                    contentDescription = null,
-                                    tint = UzAccents.Violet,
-                                    modifier = Modifier.size(11.dp),
-                                )
-                                Text(
-                                    stringResource(
-                                        CoreR.string.token_pill_label,
-                                        formatCompactDrawerTokens(tokenUsage.totalTokens),
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                                    color = if (tokenUsage.isBudgetExceeded) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
+                        Text(
+                            stringResource(
+                                CoreR.string.token_pill_label,
+                                formatCompactDrawerTokens(tokenUsage.totalTokens),
+                            ),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                            color = if (tokenUsage.isBudgetExceeded) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                        )
                     }
                     IconButton(
                         onClick = onOpenSettings,
@@ -659,6 +763,79 @@ private fun AppDrawerSheet(
             }
         }
     }
+
+    renamingChat?.let { conv ->
+        AlertDialog(
+            containerColor = MaterialTheme.colorScheme.surface,
+            onDismissRequest = { renamingChat = null },
+            title = { Text(stringResource(CoreR.string.drawer_rename_chat_title)) },
+            text = {
+                OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { renameText = it },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("drawer_rename_input"),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val clean = renameText.trim()
+                        if (clean.isNotEmpty()) {
+                            onRenameChat(conv.id, clean)
+                        }
+                        renamingChat = null
+                    },
+                    enabled = renameText.isNotBlank(),
+                ) {
+                    Text(stringResource(CoreR.string.save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renamingChat = null }) {
+                    Text(stringResource(CoreR.string.cancel))
+                }
+            },
+        )
+    }
+
+    deletingChat?.let { conv ->
+        AlertDialog(
+            containerColor = MaterialTheme.colorScheme.surface,
+            onDismissRequest = { deletingChat = null },
+            title = { Text(stringResource(CoreR.string.drawer_delete_chat_title)) },
+            text = { Text(stringResource(CoreR.string.drawer_delete_chat_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteChat(conv.id)
+                        deletingChat = null
+                    },
+                ) {
+                    Text(
+                        stringResource(CoreR.string.delete),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingChat = null }) {
+                    Text(stringResource(CoreR.string.cancel))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun DrawerGroupLabel(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 2.dp),
+    )
 }
 
 @Composable
@@ -668,18 +845,17 @@ private fun DrawerNavItem(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    badge: String? = null,
-    badgeColor: Color = UzAccents.Cyan,
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(12.dp)
     Row(
         modifier
             .fillMaxWidth()
-            .padding(vertical = 2.dp)
-            .heightIn(min = 48.dp)
+            .heightIn(min = 44.dp)
             .clip(shape)
-            .background(if (selected) UzAccents.ObsidianCard else Color.Transparent, shape)
-            .then(if (selected) Modifier.border(1.dp, UzAccents.softCardBorderBrush(), shape) else Modifier)
+            .background(
+                if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                shape,
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -688,32 +864,26 @@ private fun DrawerNavItem(
         Icon(
             icon,
             contentDescription = null,
-            tint = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = if (selected) {
+                MaterialTheme.colorScheme.onSecondaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
             modifier = Modifier.size(20.dp),
         )
         Text(
             label,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurface,
+            color = if (selected) {
+                MaterialTheme.colorScheme.onSecondaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (badge != null) {
-            Surface(
-                shape = CircleShape,
-                color = badgeColor.copy(alpha = 0.16f),
-                border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.45f)),
-            ) {
-                Text(
-                    badge,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = badgeColor,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                )
-            }
-        }
     }
 }
 

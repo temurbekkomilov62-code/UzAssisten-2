@@ -25,7 +25,7 @@ import uz.assistent.domain.repository.SettingsRepository
 
 @HiltViewModel
 class AppShellViewModel @Inject constructor(
-    conversations: ConversationRepository,
+    private val conversations: ConversationRepository,
     private val settingsRepository: SettingsRepository,
     private val config: ConfigRepository,
     inspector: ProviderInspector,
@@ -69,6 +69,16 @@ class AppShellViewModel @Inject constructor(
     val recentConversations: StateFlow<List<Conversation>> = conversations.conversations()
         .map { list -> list.take(12) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun renameConversation(id: Long, title: String) {
+        val clean = title.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch { conversations.rename(id, clean) }
+    }
+
+    fun deleteConversation(id: Long) {
+        viewModelScope.launch { conversations.delete(id) }
+    }
 
     val tokenUsage: StateFlow<TokenUsageStats> = settingsRepository.tokenUsage
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TokenUsageStats())
