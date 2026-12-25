@@ -45,50 +45,134 @@ export interface WebAgentTool extends AgentToolMetadata {
   execute: (args: Record<string, string>) => Promise<ToolExecutionResult>;
 }
 
-/** Generate a minimal valid single-page PDF blob cleanly in the browser with no external heavy libs */
-function buildMinimalPdfBlob(title: string, body: string): Blob {
-  const safe = (str: string) =>
-    str
-      .replace(/[^\x20-\x7E\n]/g, '?')
-      .replace(/\\/g, '\\\\')
-      .replace(/\(/g, '\\(')
-      .replace(/\)/g, '\\)');
+/** Multi-page PDF writer (Helvetica / WinAnsi) with correct byte offsets and simple layout */
+function buildPdfBlob(title: string, body: string): Blob {
+  const winAnsiMap: Record<string, number> = {
+    '\u2018': 0x91, '\u2019': 0x92, '\u201c': 0x93, '\u201d': 0x94,
+    '\u2013': 0x96, '\u2014': 0x97, '\u2026': 0x85, '\u2022': 0x95, '\u20ac': 0x80,
+  };
+  const toBytes = (str: string): number[] => {
+    const out: number[] = [];
+    for (const ch of str) {
+      const code = ch.codePointAt(0) ?? 0;
+      if (code === 10) { out.push(10); continue; }
+      if (code < 0x20) continue;
+      if (code <= 0x7e) { out.push(code); continue; }
+      const mapped = winAnsiMap[ch];
+      if (mapped !== undefined) { out.push(mapped); continue; }
+      if (code >= 0xa0 && code <= 0xff) { out.push(code); continue; }
+      out.push(0x3f);
+    }
+    return out;
+  };
+  const esc = (str: string): string => {
+    let out = '';
+    for (const b of toBytes(str)) {
+      if (b === 0x5c || b === 0x28 || b === 0x29) out += '\\' + String.fromCharCode(b);
+      else if (b < 0x20 || b > 0x7e) out += '\\' + b.toString(8).padStart(3, '0');
+      else out += String.fromCharCode(b);
+    }
+    return out;
+  };
 
-  const lines = [
-    ...(title ? [title, ''] : []),
-    ...body.split(/\r?\n/).flatMap((line) => {
-      if (line.length <= 82) return [line];
-      const chunks: string[] = [];
-      for (let i = 0; i < line.length; i += 82) chunks.push(line.slice(i, i + 82));
-      return chunks;
-    }),
-  ].slice(0, 48);
+  const maxChars = 86;
+  const sourceLines: string[] = [];
+  if (title) sourceLines.push(title, '');
+  for (const raw of body.split(/\r?\n/)) {
+    if (raw.length <= maxChars) { sourceLines.push(raw); continue; }
+    for (let i = 0; i < raw.length; i += maxChars) sourceLines.push(raw.slice(i, i + maxChars));
+  }
+  if (sourceLines.length === 0) sourceLines.push('');
 
-  const textOps = lines
-    .map((l, idx) => `BT /F1 ${idx === 0 && title ? 15 : 11} Tf 48 ${760 - idx * 14} Td (${safe(l)}) Tj ET`)
-    .join('\n');
+  const linesPerPage = 52;
+  const pages: string[][] = [];
+  for (let i = 0; i < sourceLines.length; i += linesPerPage) {
+    pages.push(sourceLines.slice(i, i + linesPerPage));
+  }
 
-  const objects = [
-    '1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj',
-    '2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj',
-    '3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj',
-    `4 0 obj << /Length ${textOps.length} >> stream\n${textOps}\nendstream endobj`,
-    '5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj',
-  ];
+  const objectBodies: string[] = [];
+  const pageIds = pages.map((_, i) => 4 + i * 2);
+  objectBodies.push('<< /Type /Catalog /Pages 2 0 R >>');
+  objectBodies.push(`<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pages.length} >>`);
+  objectBodies.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  pages.forEach((lines, pageIdx) => {
+    const contentId = 4 + pageIdx * 2 + 1;
+    const ops: string[] = [];
+    lines.forEach((line, idx) => {
+      const isTitle = pageIdx === 0 && idx === 0 && Boolean(title);
+      const size = isTitle ? 15 : 11;
+      const y = 796 - idx * 14.5;
+      ops.push(`BT /F1 ${size} Tf 48 ${y.toFixed(1)} Td (${esc(line)}) Tj ET`);
+    });
+    const stream = ops.join('\n');
+    objectBodies.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${contentId} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`);
+    objectBodies.push(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+  });
 
   let pdf = '%PDF-1.4\n';
   const offsets: number[] = [0];
-  objects.forEach((obj) => {
+  objectBodies.forEach((obj, idx) => {
     offsets.push(pdf.length);
-    pdf += obj + '\n';
+    pdf += `${idx + 1} 0 obj\n${obj}\nendobj\n`;
   });
   const xrefOffset = pdf.length;
-  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  pdf += `xref\n0 ${objectBodies.length + 1}\n0000000000 65535 f \n`;
   offsets.slice(1).forEach((off) => {
     pdf += `${String(off).padStart(10, '0')} 00000 n \n`;
   });
-  pdf += `trailer << /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
-  return new Blob([pdf], { type: 'application/pdf' });
+  pdf += `trailer << /Size ${objectBodies.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+  const bytes = new Uint8Array(pdf.length);
+  for (let i = 0; i < pdf.length; i++) bytes[i] = pdf.charCodeAt(i) & 0xff;
+  return new Blob([bytes], { type: 'application/pdf' });
+}
+
+/** RTF writer with unicode escapes (opens in Word, LibreOffice, Google Docs) */
+function buildRtfBlob(title: string, body: string): Blob {
+  const esc = (input: string): string => {
+    let out = '';
+    for (const ch of input) {
+      const code = ch.codePointAt(0) ?? 0;
+      if (ch === '\\') out += '\\\\';
+      else if (ch === '{') out += '\\{';
+      else if (ch === '}') out += '\\}';
+      else if (ch === '\n') out += '\\par\n';
+      else if (code < 128) out += ch;
+      else if (code <= 0xffff) out += `\\u${code}?`;
+      else out += '?';
+    }
+    return out;
+  };
+  const rtf = `{\\rtf1\\ansi\\ansicpg1252\\deff0\n{\\fonttbl{\\f0\\fswiss Helvetica;}}\n\\fs32\\b ${esc(title)}\\b0\\par\\par\n\\fs22 ${esc(body)}\\par\n}`;
+  return new Blob([rtf], { type: 'application/rtf' });
+}
+
+/** Extract first image reference from an OpenRouter/Gemini chat completion message */
+function extractImageFromMessage(message: Record<string, unknown> | undefined): string | null {
+  if (!message) return null;
+  const images = message['images'];
+  if (Array.isArray(images)) {
+    for (const item of images) {
+      const obj = item as Record<string, unknown>;
+      const nested = obj?.['image_url'] as Record<string, unknown> | string | undefined;
+      const nestedUrl = typeof nested === 'object' && nested ? nested['url'] : undefined;
+      const direct = obj?.['url'];
+      const found = (typeof nestedUrl === 'string' && nestedUrl) || (typeof direct === 'string' && direct) || '';
+      if (found) return found;
+    }
+  }
+  const content = message['content'];
+  if (Array.isArray(content)) {
+    for (const part of content) {
+      const obj = part as Record<string, unknown>;
+      const imageUrl = obj?.['image_url'] as Record<string, unknown> | string | undefined;
+      const url = typeof imageUrl === 'object' && imageUrl ? imageUrl['url'] : undefined;
+      if (typeof url === 'string' && url) return url;
+    }
+  }
+  const text = typeof content === 'string' ? content : '';
+  const dataMatch = text.match(/data:image\/[a-zA-Z0-9+.-]+;base64,[A-Za-z0-9+/=\r\n]+/);
+  if (dataMatch) return dataMatch[0].replace(/[\r\n]/g, '');
+  return null;
 }
 
 export function getAgentTools(): WebAgentTool[] {
@@ -171,30 +255,41 @@ export function getAgentTools(): WebAgentTool[] {
     },
     {
       name: 'create_file',
-      description: 'Yuklab olish mumkin bo‘lgan haqiqiy fayl yaratish (.pdf, .csv, .md, .txt, .html, .json); natija chat kartasida chiqadi va brauzerning Downloads jildiga saqlanadi',
+      description: 'Yuklab olish mumkin bo‘lgan haqiqiy fayl yaratish (.pdf, .rtf/.doc, .csv, .md, .txt, .html, .json); natija chat kartasida chiqadi va brauzerning Downloads jildiga saqlanadi',
       parametersHint: '{"filename": "hisobot.pdf", "title": "Sarlavha", "content": "Fayl matni"}',
       async execute(args) {
-        const filename = (args.filename || args.name || 'hujjat.txt').trim();
+        const rawName = (args.filename || args.name || 'hujjat.txt').trim();
+        const baseName = rawName.split(/[\\/]/).pop() || 'hujjat.txt';
+        const cleanedName = baseName.replace(/[^\p{L}\p{N}._-]+/gu, '_').replace(/^\.+/, '') || 'hujjat.txt';
+        const filename = /\.[a-z0-9]{1,5}$/i.test(cleanedName) ? cleanedName : `${cleanedName}.txt`;
         const title = (args.title || '').trim();
         const content = (args.content || args.body || args.text || '').trim();
         if (!content) return { output: "Fayl matni bo'sh", displayInput: filename, displayOutput: 'Xato' };
 
         const ext = filename.split('.').pop()?.toLowerCase() || 'txt';
+        const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         let blob: Blob;
         if (ext === 'pdf') {
-          blob = buildMinimalPdfBlob(title, content);
-        } else if (ext === 'html') {
-          const html = `<!doctype html><html><head><meta charset="utf-8"><title>${title || filename}</title></head><body><h1>${title}</h1><pre style="white-space:pre-wrap;font-family:sans-serif">${content}</pre></body></html>`;
-          blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+          blob = buildPdfBlob(title, content);
+        } else if (ext === 'doc' || ext === 'rtf') {
+          blob = buildRtfBlob(title || filename, content);
+        } else if (ext === 'html' || ext === 'htm') {
+          if (content.toLowerCase().includes('<html')) {
+            blob = new Blob([content], { type: 'text/html;charset=utf-8' });
+          } else {
+            const html = `<!doctype html><html lang="uz"><head><meta charset="utf-8"><title>${escHtml(title || filename)}</title></head><body><h1>${escHtml(title)}</h1><pre style="white-space:pre-wrap;font-family:sans-serif">${escHtml(content)}</pre></body></html>`;
+            blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+          }
+        } else if (ext === 'csv') {
+          const textBody = content.startsWith('\uFEFF') ? content : `\uFEFF${content}`;
+          blob = new Blob([textBody], { type: 'text/csv;charset=utf-8' });
         } else {
           const mime =
-            ext === 'csv'
-              ? 'text/csv;charset=utf-8'
-              : ext === 'json'
-                ? 'application/json;charset=utf-8'
-                : ext === 'md'
-                  ? 'text/markdown;charset=utf-8'
-                  : 'text/plain;charset=utf-8';
+            ext === 'json'
+              ? 'application/json;charset=utf-8'
+              : ext === 'md'
+                ? 'text/markdown;charset=utf-8'
+                : 'text/plain;charset=utf-8';
           const textBody = title ? `${title}\n\n${content}` : content;
           blob = new Blob([textBody], { type: mime });
         }
@@ -204,7 +299,7 @@ export function getAgentTools(): WebAgentTool[] {
           mimeType: blob.type || 'text/plain',
           blob,
           source: 'ai',
-        });
+        }).catch(() => undefined);
         const dataUrl = await new Promise<string>((resolve) => {
           const reader = new FileReader();
           reader.onloadend = () => resolve(String(reader.result || ''));
@@ -258,23 +353,103 @@ export function getAgentTools(): WebAgentTool[] {
         const cfg = StorageService.getAiConfig();
         const base = cfg.baseUrl.replace(/\/+$/, '');
         const lowerBase = base.toLowerCase();
+        const apiKey = cfg.apiKey.trim();
+        const discovered = StorageService.getDiscoveredModels();
+        const discoveredImageModel =
+          discovered.find((m) => m.supportsImageOutput && m.id.toLowerCase().includes('image'))?.id ||
+          discovered.find((m) => m.supportsImageOutput)?.id ||
+          '';
         const supportsOpenAiImages =
-          Boolean(cfg.apiKey.trim()) &&
+          Boolean(apiKey) &&
           !lowerBase.includes('openrouter.ai') &&
           !lowerBase.includes('generativelanguage.googleapis.com') &&
           !lowerBase.includes('groq.com') &&
           !lowerBase.includes('deepseek.com') &&
           !lowerBase.includes('mistral.ai');
 
+        // 1) OpenRouter chat-modalities image generation
+        if (apiKey && lowerBase.includes('openrouter.ai')) {
+          try {
+            const model = discoveredImageModel || 'google/gemini-2.5-flash-image';
+            const resp = await fetch(`${base}/chat/completions`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${apiKey}`,
+                'X-Title': 'UzAssistent',
+              },
+              body: JSON.stringify({
+                model,
+                messages: [{ role: 'user', content: prompt }],
+                modalities: ['image', 'text'],
+                stream: false,
+              }),
+            });
+            if (resp.ok) {
+              const json = await resp.json();
+              const msg = json?.choices?.[0]?.message as Record<string, unknown> | undefined;
+              const imgSrc = extractImageFromMessage(msg);
+              if (imgSrc) return await saveAndReturn(imgSrc, `OpenRouter • ${model}`);
+            }
+          } catch {
+            // fall through to next provider
+          }
+        }
+
+        // 2) Google Gemini native image generation (generateContent + responseModalities)
+        if (apiKey && lowerBase.includes('generativelanguage.googleapis.com')) {
+          try {
+            const gemBase = base.replace(/\/openai$/i, '');
+            const model =
+              discoveredImageModel && discoveredImageModel.toLowerCase().includes('gemini')
+                ? discoveredImageModel
+                : 'gemini-2.5-flash-image';
+            const resp = await fetch(`${gemBase}/models/${model}:generateContent`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': apiKey,
+              },
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: prompt }] }],
+                generationConfig: { responseModalities: ['TEXT', 'IMAGE'] },
+              }),
+            });
+            if (resp.ok) {
+              const json = await resp.json();
+              const parts = (json?.candidates?.[0]?.content?.parts || []) as Array<Record<string, unknown>>;
+              for (const part of parts) {
+                const inline = (part['inlineData'] || part['inline_data']) as Record<string, unknown> | undefined;
+                const data = typeof inline?.['data'] === 'string' ? (inline['data'] as string) : '';
+                const mime =
+                  (typeof inline?.['mimeType'] === 'string' && (inline['mimeType'] as string)) ||
+                  (typeof inline?.['mime_type'] === 'string' && (inline['mime_type'] as string)) ||
+                  'image/png';
+                if (data) {
+                  return await saveAndReturn(`data:${mime};base64,${data}`, `Gemini • ${model}`);
+                }
+              }
+            }
+          } catch {
+            // fall through to next provider
+          }
+        }
+
+        // 3) OpenAI-compatible /images/generations
         if (supportsOpenAiImages) {
           try {
+            const model = discoveredImageModel || 'dall-e-3';
+            const body: Record<string, unknown> = { model, prompt, size, n: 1 };
+            if (model.toLowerCase().includes('dall') || model.toLowerCase().includes('gpt-image') || lowerBase.includes('api.openai.com')) {
+              body['response_format'] = 'b64_json';
+            }
             const resp = await fetch(`${base}/images/generations`, {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
-                Authorization: `Bearer ${cfg.apiKey.trim()}`,
+                Authorization: `Bearer ${apiKey}`,
               },
-              body: JSON.stringify({ model: 'dall-e-3', prompt, size, n: 1, response_format: 'b64_json' }),
+              body: JSON.stringify(body),
             });
             if (resp.ok) {
               const json = await resp.json();
@@ -282,7 +457,7 @@ export function getAgentTools(): WebAgentTool[] {
               const url = json?.data?.[0]?.url;
               const imgSrc = b64 ? `data:image/png;base64,${b64}` : url;
               if (imgSrc) {
-                return await saveAndReturn(imgSrc, 'AI Image API');
+                return await saveAndReturn(imgSrc, `AI Image • ${model}`);
               }
             }
           } catch {
