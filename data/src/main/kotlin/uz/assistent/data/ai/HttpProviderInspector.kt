@@ -483,6 +483,7 @@ class HttpProviderInspector @Inject constructor(
                 lower.contains("api.siliconflow.cn") -> "black-forest-labs/FLUX.1-schnell"
                 lower.contains("api.fireworks.ai") -> "accounts/fireworks/models/flux-1-schnell-fp8"
                 lower.contains("api.x.ai") -> "grok-2-image"
+                lower.contains("generativelanguage.googleapis.com") -> "gemini-2.5-flash-image"
                 else -> null
             }
         }

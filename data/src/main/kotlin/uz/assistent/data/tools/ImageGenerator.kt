@@ -53,6 +53,7 @@ class ImageGenerator private constructor(
         val model: String,
         val size: String,
         val useOpenRouterChat: Boolean,
+        val useGemini: Boolean = false,
     )
 
     suspend fun generate(prompt: String, requestedSize: String = ""): Result<File> {
@@ -67,10 +68,70 @@ class ImageGenerator private constructor(
                 ),
             )
 
-        return if (endpoint.useOpenRouterChat) {
-            generateViaChatModalities(endpoint, cleanPrompt)
-        } else {
-            generateViaImagesEndpoint(endpoint, cleanPrompt, requestedSize)
+        return when {
+            endpoint.useGemini -> generateViaGemini(endpoint, cleanPrompt)
+            endpoint.useOpenRouterChat -> generateViaChatModalities(endpoint, cleanPrompt)
+            else -> generateViaImagesEndpoint(endpoint, cleanPrompt, requestedSize)
+        }
+    }
+
+    private fun generateViaGemini(endpoint: Endpoint, cleanPrompt: String): Result<File> {
+        val base = endpoint.baseUrl.trimEnd('/').removeSuffix("/openai").removeSuffix("/openai/")
+        val model = endpoint.model.trim().substringAfterLast('/')
+        val url = "$base/models/$model:generateContent"
+        val payload = buildJsonObject {
+            putJsonArray("contents") {
+                addJsonObject {
+                    putJsonArray("parts") {
+                        addJsonObject { put("text", cleanPrompt) }
+                    }
+                }
+            }
+            put(
+                "generationConfig",
+                buildJsonObject {
+                    putJsonArray("responseModalities") {
+                        add("TEXT")
+                        add("IMAGE")
+                    }
+                },
+            )
+        }.toString()
+
+        val req = Request.Builder()
+            .url(url)
+            .header("x-goog-api-key", endpoint.apiKey)
+            .post(payload.toRequestBody("application/json".toMediaType()))
+            .build()
+
+        return runCatching {
+            var mime = "image/png"
+            val bytes: ByteArray = client.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Gemini rasm HTTP ${resp.code}: ${raw.take(220)}")
+                }
+                val root = json.parseToJsonElement(raw).jsonObject
+                val parts = root["candidates"]?.jsonArray?.firstOrNull()?.jsonObject
+                    ?.get("content")?.jsonObject?.get("parts")?.jsonArray
+                    ?: throw IllegalStateException("Gemini javobida rasm topilmadi")
+                var found: String? = null
+                for (part in parts) {
+                    val obj = runCatching { part.jsonObject }.getOrNull() ?: continue
+                    val inline = obj["inlineData"]?.jsonObject ?: obj["inline_data"]?.jsonObject ?: continue
+                    val data = inline["data"]?.jsonPrimitive?.contentOrNull
+                    if (!data.isNullOrBlank()) {
+                        found = data
+                        mime = inline["mimeType"]?.jsonPrimitive?.contentOrNull
+                            ?: inline["mime_type"]?.jsonPrimitive?.contentOrNull
+                            ?: mime
+                        break
+                    }
+                }
+                val b64 = found ?: throw IllegalStateException("Model (${endpoint.model}) rasm qaytarmadi")
+                decodeBase64(b64)
+            }
+            saveImageBytes(bytes, mime)
         }
     }
 
@@ -229,10 +290,15 @@ class ImageGenerator private constructor(
         return out.toByteArray()
     }
 
-    private fun saveImageBytes(bytes: ByteArray): File {
+    private fun saveImageBytes(bytes: ByteArray, mime: String = "image/png"): File {
         if (bytes.isEmpty()) throw IllegalStateException("Bo'sh rasm fayli")
         val dir = outputDirProvider().apply { mkdirs() }
-        val out = File(dir, "uzimg_${System.currentTimeMillis()}.png")
+        val ext = when {
+            mime.contains("jpeg", ignoreCase = true) || mime.contains("jpg", ignoreCase = true) -> "jpg"
+            mime.contains("webp", ignoreCase = true) -> "webp"
+            else -> "png"
+        }
+        val out = File(dir, "uzimg_${System.currentTimeMillis()}.$ext")
         out.writeBytes(bytes)
         return out
     }
@@ -249,12 +315,21 @@ class ImageGenerator private constructor(
         val img = config.imageGen.value
         if (img.hasExplicitEndpoint) {
             val url = img.baseUrl.trimEnd('/')
+            val isGemini = url.lowercase().contains("generativelanguage.googleapis.com")
+            val explicitModel = img.model.trim().let { m ->
+                if (isGemini && (m.isBlank() || m.startsWith("dall-e", ignoreCase = true))) {
+                    defaultModelFor(url)
+                } else {
+                    m
+                }
+            }
             return Endpoint(
                 baseUrl = url,
                 apiKey = img.apiKey.trim(),
-                model = img.model.ifBlank { defaultModelFor(url) },
+                model = explicitModel.ifBlank { defaultModelFor(url) },
                 size = img.size.ifBlank { "1024x1024" },
                 useOpenRouterChat = url.lowercase().contains("openrouter.ai"),
+                useGemini = isGemini,
             )
         }
 
@@ -278,6 +353,7 @@ class ImageGenerator private constructor(
                     model = cached.imageGenModel!!,
                     size = "1024x1024",
                     useOpenRouterChat = url.lowercase().contains("openrouter.ai"),
+                    useGemini = url.lowercase().contains("generativelanguage.googleapis.com"),
                 )
             }
         }
@@ -296,6 +372,7 @@ class ImageGenerator private constructor(
                 model = discoveredModel ?: defaultModelFor(url),
                 size = "1024x1024",
                 useOpenRouterChat = url.lowercase().contains("openrouter.ai"),
+                useGemini = url.lowercase().contains("generativelanguage.googleapis.com"),
             )
         }
 
@@ -311,6 +388,7 @@ class ImageGenerator private constructor(
                         model = modelId,
                         size = "1024x1024",
                         useOpenRouterChat = url.lowercase().contains("openrouter.ai"),
+                        useGemini = url.lowercase().contains("generativelanguage.googleapis.com"),
                     )
                 }
             }
@@ -326,13 +404,15 @@ class ImageGenerator private constructor(
             lower.contains("api.together.xyz") ||
             lower.contains("api.fireworks.ai") ||
             lower.contains("api.siliconflow.cn") ||
-            lower.contains("api.x.ai")
+            lower.contains("api.x.ai") ||
+            lower.contains("generativelanguage.googleapis.com")
     }
 
     private fun defaultModelFor(url: String): String {
         val lower = url.lowercase()
         return when {
             lower.contains("openrouter.ai") -> "google/gemini-2.5-flash-image"
+            lower.contains("generativelanguage.googleapis.com") -> "gemini-2.5-flash-image"
             lower.contains("together") -> "black-forest-labs/FLUX.1-schnell"
             lower.contains("siliconflow") -> "black-forest-labs/FLUX.1-schnell"
             lower.contains("fireworks") -> "accounts/fireworks/models/flux-1-schnell-fp8"
