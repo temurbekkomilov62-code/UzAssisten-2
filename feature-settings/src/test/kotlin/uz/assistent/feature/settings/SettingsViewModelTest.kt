@@ -264,6 +264,10 @@ class SettingsViewModelTest {
             override fun pressHome(): Boolean = false
         },
         wakeWordController = wakeWordController,
+        backupRepository = object : uz.assistent.domain.repository.BackupRepository {
+            override suspend fun exportJson(): String = "{}"
+            override suspend fun importJson(raw: String): Int = 0
+        },
     )
 
     private class FakeWakeWordController(
