@@ -540,7 +540,7 @@ export const DeviceWorkspaceService = {
     };
   },
 
-  async editTextFile(params: {
+  async previewTextEdit(params: {
     filename: string;
     mode: 'overwrite' | 'append' | 'prepend' | 'replace';
     content?: string;
@@ -548,8 +548,10 @@ export const DeviceWorkspaceService = {
     replaceWith?: string;
   }): Promise<{
     ok: boolean;
-    entry?: DeviceWorkspaceEntry;
-    dataUrl?: string;
+    filename: string;
+    oldText: string;
+    newText: string;
+    exists: boolean;
     summary: string;
   }> {
     const existing = await DeviceWorkspaceService.getBlobAndEntry(params.filename);
@@ -566,20 +568,71 @@ export const DeviceWorkspaceService = {
       nextText = currText ? `${prefix}\n${currText}` : prefix;
     } else if (params.mode === 'replace') {
       if (!existing) {
-        return { ok: false, summary: `"${params.filename}" fayli topilmadi.` };
+        return {
+          ok: false,
+          filename: params.filename,
+          oldText: '',
+          newText: '',
+          exists: false,
+          summary: `"${params.filename}" fayli topilmadi.`,
+        };
       }
       if (!params.find) {
-        return { ok: false, summary: 'replace rejimi uchun find matni kerak.' };
+        return {
+          ok: false,
+          filename: existing.entry.name,
+          oldText: currText,
+          newText: currText,
+          exists: true,
+          summary: 'replace rejimi uchun find matni kerak.',
+        };
       }
       if (!currText.includes(params.find)) {
-        return { ok: false, summary: `"${params.find}" matni faylda topilmadi.` };
+        return {
+          ok: false,
+          filename: existing.entry.name,
+          oldText: currText,
+          newText: currText,
+          exists: true,
+          summary: `"${params.find}" matni faylda topilmadi.`,
+        };
       }
       nextText = currText.split(params.find).join(params.replaceWith ?? '');
     }
 
     const finalName = existing?.entry.name || params.filename;
+    return {
+      ok: true,
+      filename: finalName,
+      oldText: currText,
+      newText: nextText,
+      exists: Boolean(existing),
+      summary: existing
+        ? `"${finalName}" fayli uchun o‘zgarishlar diff ko‘rinishida tayyorlandi.`
+        : `"${finalName}" yangi fayli uchun diff tayyorlandi.`,
+    };
+  },
+
+  async editTextFile(params: {
+    filename: string;
+    mode: 'overwrite' | 'append' | 'prepend' | 'replace';
+    content?: string;
+    find?: string;
+    replaceWith?: string;
+  }): Promise<{
+    ok: boolean;
+    entry?: DeviceWorkspaceEntry;
+    dataUrl?: string;
+    summary: string;
+  }> {
+    const preview = await DeviceWorkspaceService.previewTextEdit(params);
+    if (!preview.ok) {
+      return { ok: false, summary: preview.summary };
+    }
+    const existing = await DeviceWorkspaceService.getBlobAndEntry(params.filename);
+    const finalName = preview.filename;
     const mime = existing?.entry.mimeType || inferMimeType(finalName, 'text/plain');
-    const newBlob = new Blob([nextText], { type: `${mime};charset=utf-8` });
+    const newBlob = new Blob([preview.newText], { type: `${mime};charset=utf-8` });
 
     // Write back directly to disk file handle if present
     let wroteToDisk = false;

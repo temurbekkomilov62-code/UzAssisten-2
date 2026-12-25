@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AppShell } from './components/AppShell';
 import { AppProvider, useApp } from './context/AppContext';
 import { AgentsScreen } from './screens/AgentsScreen';
@@ -12,10 +12,25 @@ import { LibraryScreen } from './screens/LibraryScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { SpacesScreen } from './screens/SpacesScreen';
 import { VoiceCallScreen } from './screens/VoiceCallScreen';
+import { initTelegramMiniApp, syncTelegramBackButton } from './services/telegramMiniApp';
 
 const MainRouter: React.FC = () => {
-  const { route } = useApp();
+  const { route, goBack } = useApp();
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    initTelegramMiniApp();
+  }, []);
+
+  useEffect(() => {
+    return syncTelegramBackButton(route !== 'home' || drawerOpen, () => {
+      if (drawerOpen) {
+        setDrawerOpen(false);
+        return;
+      }
+      goBack();
+    });
+  }, [route, drawerOpen, goBack]);
 
   const openMenu = () => setDrawerOpen(true);
 

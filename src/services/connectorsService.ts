@@ -5,7 +5,7 @@ import {
   listDriveFiles,
   readDriveFileText,
 } from './googleWorkspace';
-import { isCapacitorNativeApp } from './nativeBridge';
+import { isDirectServerlessRuntime } from './telegramMiniApp';
 import { StorageService } from './storage';
 
 export function getBackendBaseUrl(): string {
@@ -68,7 +68,7 @@ export function getCachedOAuthStatus(): OAuthStatusResponse {
 }
 
 export async function refreshOAuthStatus(): Promise<OAuthStatusResponse> {
-  if (isCapacitorNativeApp() && !getBackendBaseUrl()) {
+  if (isDirectServerlessRuntime() && !getBackendBaseUrl()) {
     return cachedOAuthStatus;
   }
   try {
@@ -118,10 +118,10 @@ export function startOAuthPopup(
 
   window.addEventListener('message', handleMessage);
 
-  if (isCapacitorNativeApp() && !getBackendBaseUrl()) {
+  if (isDirectServerlessRuntime() && !getBackendBaseUrl()) {
     cleanup();
     onError(
-      'APK rejimida OAuth ishlashi uchun Sozlamalar > Backend Server URL maydoniga server manzilini kiriting yoki "Token" tugmasidan foydalaning.',
+      'Serversiz APK rejimida "Token" orqali ulaning — alohida backend server talab qilinmaydi.',
     );
     return () => {
       closed = true;
@@ -188,7 +188,7 @@ export async function fetchGitHubRepos(username = ''): Promise<Array<Record<stri
   const gh = StorageService.getGitHubConfig();
   const q = username.trim() || gh.defaultUsername.trim();
 
-  if (isCapacitorNativeApp() && !getBackendBaseUrl()) {
+  if (isDirectServerlessRuntime() && !getBackendBaseUrl()) {
     const headers: Record<string, string> = { Accept: 'application/vnd.github+json' };
     if (gh.token.trim()) headers['Authorization'] = `Bearer ${gh.token.trim()}`;
     const directUrl = q
@@ -215,7 +215,7 @@ export async function fetchGitHubRepos(username = ''): Promise<Array<Record<stri
 export async function fetchGitHubFile(repo: string, filePath: string): Promise<string> {
   const gh = StorageService.getGitHubConfig();
 
-  if (isCapacitorNativeApp() && !getBackendBaseUrl()) {
+  if (isDirectServerlessRuntime() && !getBackendBaseUrl()) {
     const headers: Record<string, string> = { Accept: 'application/vnd.github+json' };
     if (gh.token.trim()) headers['Authorization'] = `Bearer ${gh.token.trim()}`;
     const cleanPath = filePath.replace(/^\/+/, '');
@@ -234,6 +234,44 @@ export async function fetchGitHubFile(repo: string, filePath: string): Promise<s
   const data = await resp.json();
   if (!resp.ok) throw new Error(data.error || `GitHub HTTP ${resp.status}`);
   return data.content ? atob(String(data.content).replace(/\n/g, '')).slice(0, 6000) : '';
+}
+
+export async function fetchGitHubRepoTree(repo: string): Promise<Array<{ path: string; size: number }>> {
+  const cleanRepo = repo.trim();
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(cleanRepo)) {
+    throw new Error('Repo formati owner/name ko‘rinishida bo‘lishi kerak.');
+  }
+  const gh = StorageService.getGitHubConfig();
+
+  if (isDirectServerlessRuntime() && !getBackendBaseUrl()) {
+    const headers: Record<string, string> = { Accept: 'application/vnd.github+json' };
+    if (gh.token.trim()) headers['Authorization'] = `Bearer ${gh.token.trim()}`;
+    const resp = await fetch(`https://api.github.com/repos/${cleanRepo}/git/trees/HEAD?recursive=1`, { headers });
+    const data = (await resp.json()) as {
+      tree?: Array<{ path?: string; type?: string; size?: number }>;
+      message?: string;
+    };
+    if (!resp.ok) throw new Error(data.message || `GitHub HTTP ${resp.status}`);
+    return Array.isArray(data.tree)
+      ? data.tree
+          .filter((item) => item.type === 'blob' && typeof item.path === 'string')
+          .slice(0, 400)
+          .map((item) => ({ path: String(item.path), size: Number(item.size || 0) }))
+      : [];
+  }
+
+  const headers: Record<string, string> = {};
+  if (gh.token.trim()) headers['x-connector-token'] = gh.token.trim();
+  const resp = await fetch(
+    apiUrl(`/api/connectors/github/tree?repo=${encodeURIComponent(cleanRepo)}`),
+    { credentials: 'include', headers },
+  );
+  const data = (await resp.json()) as {
+    files?: Array<{ path: string; size: number }>;
+    error?: string;
+  };
+  if (!resp.ok) throw new Error(data.error || `GitHub HTTP ${resp.status}`);
+  return Array.isArray(data.files) ? data.files : [];
 }
 
 export async function searchNotionPages(query: string): Promise<Array<{ id: string; title: string; url: string; object: string }>> {
@@ -380,7 +418,7 @@ export async function fetchTelegramUpdates(): Promise<{
   let rawBot: Record<string, unknown> = {};
   let rawUpdates: Array<Record<string, unknown>> = [];
 
-  if (isCapacitorNativeApp() && !getBackendBaseUrl()) {
+  if (isDirectServerlessRuntime() && !getBackendBaseUrl()) {
     const [meResp, updResp] = await Promise.all([
       fetch(`https://api.telegram.org/bot${token}/getMe`),
       fetch(`https://api.telegram.org/bot${token}/getUpdates?limit=12`),
@@ -436,7 +474,7 @@ export async function sendTelegramMessage(chatId: string, text: string): Promise
   if (!token) throw new Error('Telegram Bot token kiritilmagan.');
   if (!targetChat) throw new Error('Telegram Chat ID yoki @kanal nomi kerak.');
 
-  if (isCapacitorNativeApp() && !getBackendBaseUrl()) {
+  if (isDirectServerlessRuntime() && !getBackendBaseUrl()) {
     const resp = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -482,7 +520,7 @@ export async function fetchInstagramProfile(): Promise<InstagramProfileData> {
   let profileObj: Record<string, unknown> = {};
   let mediaArr: Array<Record<string, unknown>> = [];
 
-  if (isCapacitorNativeApp() && !getBackendBaseUrl()) {
+  if (isDirectServerlessRuntime() && !getBackendBaseUrl()) {
     const meParams = new URLSearchParams({
       fields: 'id,username,account_type,media_count',
       access_token: token,

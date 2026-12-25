@@ -10,6 +10,7 @@ import {
   Download,
   Edit3,
   ExternalLink,
+  FileDiff,
   FileDown,
   FileText,
   Globe,
@@ -22,6 +23,7 @@ import {
   SlidersHorizontal,
   Square,
   Trash2,
+  Users,
   Volume2,
   VolumeX,
   Wrench,
@@ -31,12 +33,16 @@ import {
   DangerousActionSheetCard,
   formatCompactTokens,
 } from '../components/BrandWidgets';
+import { DiffViewerCard } from '../components/DiffViewerCard';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
+import { TaskProgressCard } from '../components/TaskProgressCard';
 import { useApp } from '../context/AppContext';
 import { ApiConfigPolicy } from '../domain/apiConfigPolicy';
 import { PipelineStepStatus, runAskPipeline } from '../domain/askPipeline';
 import { DangerousActionPolicy } from '../domain/dangerousActionPolicy';
+import type { FileDiffPayload } from '../domain/diffUtils';
 import { buildDocumentRagContext } from '../domain/documentRag';
+import { runMultiAgentTeamPipeline } from '../domain/multiAgentTeam';
 import {
   buildConnectorsSummary,
   runCustomWebhookConnector,
@@ -108,6 +114,10 @@ export const ChatScreen: React.FC = () => {
   const [showTokenSheet, setShowTokenSheet] = useState(false);
   const [showModelSheet, setShowModelSheet] = useState(false);
   const [canvasData, setCanvasData] = useState<{ title: string; code: string; lang: string } | null>(null);
+  const [canvasDiffMode, setCanvasDiffMode] = useState(false);
+  const [canvasCompareText, setCanvasCompareText] = useState('');
+  const [canvasWorkspaceFiles, setCanvasWorkspaceFiles] = useState<string[]>([]);
+  const [canvasSelectedFile, setCanvasSelectedFile] = useState('');
   const [isListening, setIsListening] = useState(false);
   const [voiceInterim, setVoiceInterim] = useState('');
   const [autoSendVoice, setAutoSendVoice] = useState(true);
@@ -283,56 +293,72 @@ export const ChatScreen: React.FC = () => {
     const AUTO_DOWNLOAD_TOOLS = new Set([
       'create_file',
       'generate_image',
-      'edit_device_file',
       'edit_device_image',
     ]);
 
     try {
-      const result = await runAskPipeline({
-        history: existingMsgs,
-        question: cleanText,
-        mode,
-        ctx,
-        attachments: extraAttachments,
-        useTools: settings.agentToolsEnabled,
-        useWebSearch: settings.webSearchFallbackEnabled,
-        signal: controller.signal,
-        callbacks: {
-          onStatus: (step) => setStatusStep(step),
-          onToolStep: (step) => {
-            patchAssistant((m) => ({ ...m, toolSteps: [...m.toolSteps, step] }));
-            if (step.isDangerous) {
-              setPendingDanger({
-                step,
-                question: DangerousActionPolicy.confirmQuestion(step),
-                title: step.inputSummary,
-                detail: step.outputSummary,
-                targetName: step.toolName,
-              });
-            } else if (!step.isBlocked && step.actionPayload) {
-              if (
-                AUTO_DOWNLOAD_TOOLS.has(step.toolName) &&
-                (step.actionType === 'OPEN_FILE' || step.actionType === 'GENERATED_IMAGE')
-              ) {
-                handleRunToolAction(step);
-              } else if (
-                settings.autoRunAppActions &&
-                (step.actionType === 'OPEN_APP' ||
-                  step.actionType === 'APP_ACTION' ||
-                  step.actionType === 'OPEN_URL')
-              ) {
-                handleRunToolAction(step);
-              }
+      const commonCallbacks = {
+        onStatus: (step: PipelineStepStatus) => setStatusStep(step),
+        onToolStep: (step: ToolStep) => {
+          patchAssistant((m) => ({ ...m, toolSteps: [...m.toolSteps, step] }));
+          if (step.isDangerous) {
+            setPendingDanger({
+              step,
+              question: DangerousActionPolicy.confirmQuestion(step),
+              title: step.inputSummary,
+              detail: step.outputSummary,
+              targetName: step.toolName,
+            });
+          } else if (!step.isBlocked && step.actionPayload) {
+            if (
+              AUTO_DOWNLOAD_TOOLS.has(step.toolName) &&
+              (step.actionType === 'OPEN_FILE' || step.actionType === 'GENERATED_IMAGE')
+            ) {
+              handleRunToolAction(step);
+            } else if (
+              settings.autoRunAppActions &&
+              (step.actionType === 'OPEN_APP' ||
+                step.actionType === 'APP_ACTION' ||
+                step.actionType === 'OPEN_URL')
+            ) {
+              handleRunToolAction(step);
             }
-          },
-          onSources: (sources) => patchAssistant((m) => ({ ...m, sources })),
-          onToken: (chunk) => {
-            patchAssistant((m) => ({ ...m, content: m.content + chunk }));
-            speechQueueRef.current?.pushChunk(chunk);
-          },
-          onRelated: (related) => patchAssistant((m) => ({ ...m, related })),
+          }
         },
-      });
+        onSources: (sources: ChatMessage['sources']) => patchAssistant((m) => ({ ...m, sources })),
+        onToken: (chunk: string) => {
+          patchAssistant((m) => ({ ...m, content: m.content + chunk }));
+          speechQueueRef.current?.pushChunk(chunk);
+        },
+        onRelated: (related: string[]) => patchAssistant((m) => ({ ...m, related })),
+      };
+
+      const result = settings.multiAgentEnabled
+        ? await runMultiAgentTeamPipeline({
+            history: existingMsgs,
+            question: cleanText,
+            mode,
+            ctx,
+            attachments: extraAttachments,
+            useTools: settings.agentToolsEnabled,
+            useWebSearch: settings.webSearchFallbackEnabled,
+            signal: controller.signal,
+            callbacks: {
+              ...commonCallbacks,
+              onTaskSteps: (taskSteps) => patchAssistant((m) => ({ ...m, taskSteps })),
+            },
+          })
+        : await runAskPipeline({
+            history: existingMsgs,
+            question: cleanText,
+            mode,
+            ctx,
+            attachments: extraAttachments,
+            useTools: settings.agentToolsEnabled,
+            useWebSearch: settings.webSearchFallbackEnabled,
+            signal: controller.signal,
+            callbacks: commonCallbacks,
+          });
 
       speechQueueRef.current?.flush();
       StorageService.saveMessages(cid, runningList);
@@ -479,6 +505,76 @@ export const ChatScreen: React.FC = () => {
     }
   };
 
+  const handleApplyDiffStep = async (msgId: number, stepId: string, diff: FileDiffPayload) => {
+    try {
+      const res = await DeviceWorkspaceService.editTextFile({
+        filename: diff.filename,
+        mode: diff.mode,
+        content: diff.content,
+        find: diff.find,
+        replaceWith: diff.replaceWith,
+      });
+      if (!res.ok) {
+        setChatError({ code: 'UNKNOWN', detail: res.summary });
+        return;
+      }
+      const nextPayload: FileDiffPayload = { ...diff, status: 'applied', summary: res.summary };
+      const updated = messages.map((m) =>
+        m.id !== msgId
+          ? m
+          : {
+              ...m,
+              toolSteps: m.toolSteps.map((s) =>
+                s.id !== stepId
+                  ? s
+                  : {
+                      ...s,
+                      outputSummary: 'Qo‘llandi',
+                      actionPayload: JSON.stringify(nextPayload),
+                    },
+              ),
+            },
+      );
+      if (conversationId) persistMessages(conversationId, updated);
+      else setMessages(updated);
+      setActionNotice(res.summary);
+      window.setTimeout(() => setActionNotice(null), 4000);
+    } catch (err) {
+      setChatError({
+        code: 'UNKNOWN',
+        detail: err instanceof Error ? err.message : 'Faylni saqlashda xato.',
+      });
+    }
+  };
+
+  const handleRejectDiffStep = (msgId: number, stepId: string, diff: FileDiffPayload) => {
+    const nextPayload: FileDiffPayload = {
+      ...diff,
+      status: 'rejected',
+      summary: 'O‘zgarishlar bekor qilindi — fayl o‘zgartirilmadi.',
+    };
+    const updated = messages.map((m) =>
+      m.id !== msgId
+        ? m
+        : {
+            ...m,
+            toolSteps: m.toolSteps.map((s) =>
+              s.id !== stepId
+                ? s
+                : {
+                    ...s,
+                    outputSummary: 'Bekor qilindi',
+                    actionPayload: JSON.stringify(nextPayload),
+                  },
+            ),
+          },
+    );
+    if (conversationId) persistMessages(conversationId, updated);
+    else setMessages(updated);
+    setActionNotice(`"${diff.filename}" tahriri bekor qilindi.`);
+    window.setTimeout(() => setActionNotice(null), 3500);
+  };
+
   const handleExportMarkdown = () => {
     const title = activeConv?.title || 'UzAssistent Chat';
     const md = [
@@ -607,6 +703,20 @@ export const ChatScreen: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => updateSettings({ multiAgentEnabled: !settings.multiAgentEnabled })}
+            className={`h-8 px-2.5 rounded-full border text-xs inline-flex items-center gap-1 transition cursor-pointer ${
+              settings.multiAgentEnabled
+                ? 'bg-[#8B7CFF]/20 border-[#8B7CFF]/50 text-[#C4BDFF]'
+                : 'bg-[var(--surface-low)] border-[var(--outline-variant)] text-[var(--text-secondary)] hover:border-[var(--outline)]'
+            }`}
+            title="Jamoa rejimi: Kontekst → Rejalovchi → Ijrochi → Tekshiruvchi"
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Jamoa</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setShowModeSheet(true)}
@@ -762,10 +872,48 @@ export const ChatScreen: React.FC = () => {
             const isLast = idx === messages.length - 1;
             return (
               <div key={msg.id} className="space-y-3">
+                {/* Multi-Agent Live Task Progress Checklist */}
+                {msg.taskSteps && msg.taskSteps.length > 0 && (
+                  <TaskProgressCard steps={msg.taskSteps} />
+                )}
+
                 {/* Tool Execution Timeline */}
                 {msg.toolSteps.length > 0 && (
                   <div className="space-y-2">
-                    {msg.toolSteps.map((step) => (
+                    {msg.toolSteps.map((step) => {
+                      if (step.actionType === 'APPLY_FILE_DIFF' && step.actionPayload) {
+                        let parsedDiff: FileDiffPayload | null = null;
+                        try {
+                          parsedDiff = JSON.parse(step.actionPayload) as FileDiffPayload;
+                        } catch {
+                          parsedDiff = null;
+                        }
+                        if (parsedDiff) {
+                          return (
+                            <DiffViewerCard
+                              key={step.id}
+                              filename={parsedDiff.filename}
+                              oldText={parsedDiff.oldText}
+                              newText={parsedDiff.newText}
+                              modeLabel={parsedDiff.mode}
+                              status={parsedDiff.status || 'pending'}
+                              summary={parsedDiff.summary}
+                              onApply={
+                                (parsedDiff.status || 'pending') === 'pending'
+                                  ? () => void handleApplyDiffStep(msg.id, step.id, parsedDiff!)
+                                  : undefined
+                              }
+                              onReject={
+                                (parsedDiff.status || 'pending') === 'pending'
+                                  ? () => handleRejectDiffStep(msg.id, step.id, parsedDiff!)
+                                  : undefined
+                              }
+                            />
+                          );
+                        }
+                      }
+
+                      return (
                       <div
                         key={step.id}
                         className={`rounded-2xl border p-3 text-xs space-y-1.5 ${
@@ -827,7 +975,8 @@ export const ChatScreen: React.FC = () => {
                           </button>
                         )}
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
 
@@ -1200,6 +1349,34 @@ export const ChatScreen: React.FC = () => {
                 </button>
               ))}
             </div>
+            <button
+              type="button"
+              onClick={() => updateSettings({ multiAgentEnabled: !settings.multiAgentEnabled })}
+              className={`w-full p-3 rounded-2xl border text-left transition cursor-pointer ${
+                settings.multiAgentEnabled
+                  ? 'bg-[#8B7CFF]/15 border-[#8B7CFF]/50'
+                  : 'bg-[var(--surface-low)] border-[var(--outline-variant)]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold">
+                  <Users className="w-4 h-4 text-[#8B7CFF]" />
+                  <span>Jamoa rejimi (Multi-Agent)</span>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                    settings.multiAgentEnabled
+                      ? 'bg-[#2DD4BF]/20 text-[#2DD4BF]'
+                      : 'bg-[var(--surface-high)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {settings.multiAgentEnabled ? 'Yoqilgan' : 'O‘chiq'}
+                </span>
+              </div>
+              <p className="text-[11px] text-[var(--text-secondary)] mt-1">
+                Kontekst (Smart File Picker) → Rejalovchi → Ijrochi → Tekshiruvchi subagentlari ketma-ket ishlaydi.
+              </p>
+            </button>
           </div>
         </ModalDialog>
       )}
@@ -1308,9 +1485,31 @@ export const ChatScreen: React.FC = () => {
       {canvasData && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
           <div className="w-full max-w-4xl h-[85vh] rounded-3xl bg-[var(--surface)] border border-[var(--outline)] flex flex-col overflow-hidden">
-            <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--outline-variant)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-[var(--outline-variant)]">
               <span className="font-mono-code font-semibold text-sm">{canvasData.title}</span>
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !canvasDiffMode;
+                    setCanvasDiffMode(next);
+                    if (next) {
+                      void DeviceWorkspaceService.listEntries().then((items) => {
+                        setCanvasWorkspaceFiles(
+                          items.filter((i) => !i.isImage).map((i) => i.path || i.name),
+                        );
+                      });
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs cursor-pointer ${
+                    canvasDiffMode
+                      ? 'bg-[#38D3D8]/20 text-[#38D3D8] border border-[#38D3D8]/40'
+                      : 'bg-[var(--surface-mid)]'
+                  }`}
+                >
+                  <FileDiff className="w-3.5 h-3.5" />
+                  <span>Diff solishtirish</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => navigator.clipboard?.writeText(canvasData.code)}
@@ -1320,16 +1519,68 @@ export const ChatScreen: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setCanvasData(null)}
+                  onClick={() => {
+                    setCanvasData(null);
+                    setCanvasDiffMode(false);
+                    setCanvasCompareText('');
+                    setCanvasSelectedFile('');
+                  }}
                   className="p-1.5 rounded-lg hover:bg-[var(--surface-mid)] cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
-            <pre className="flex-1 overflow-auto p-4 font-mono-code text-xs sm:text-sm bg-[var(--code-bg)] text-[#E2E8F0]">
-              <code>{canvasData.code}</code>
-            </pre>
+            {canvasDiffMode ? (
+              <div className="flex-1 overflow-auto p-4 space-y-3 bg-[var(--bg)]">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
+                    <span>Asl kodni joylang yoki ish maydoni faylini tanlang:</span>
+                    {canvasWorkspaceFiles.length > 0 && (
+                      <select
+                        value={canvasSelectedFile}
+                        onChange={(e) => {
+                          const picked = e.target.value;
+                          setCanvasSelectedFile(picked);
+                          if (picked) {
+                            void DeviceWorkspaceService.readTextFile(picked).then((res) => {
+                              if (res.found && typeof res.content === 'string') {
+                                setCanvasCompareText(res.content);
+                              }
+                            });
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-[var(--surface-low)] border border-[var(--outline-variant)] text-xs text-[var(--text-primary)]"
+                      >
+                        <option value="">Fayl tanlash...</option>
+                        {canvasWorkspaceFiles.map((path) => (
+                          <option key={path} value={path}>
+                            {path}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                  <textarea
+                    value={canvasCompareText}
+                    onChange={(e) => setCanvasCompareText(e.target.value)}
+                    rows={5}
+                    placeholder="Solishtirish uchun asl kodni shu yerga qo‘ying..."
+                    className="w-full rounded-2xl bg-[var(--surface-low)] border border-[var(--outline-variant)] p-3 font-mono-code text-xs focus:outline-none"
+                  />
+                </div>
+                <DiffViewerCard
+                  filename={canvasSelectedFile || canvasData.title}
+                  oldText={canvasCompareText}
+                  newText={canvasData.code}
+                  modeLabel="compare"
+                />
+              </div>
+            ) : (
+              <pre className="flex-1 overflow-auto p-4 font-mono-code text-xs sm:text-sm bg-[var(--code-bg)] text-[#E2E8F0]">
+                <code>{canvasData.code}</code>
+              </pre>
+            )}
           </div>
         </div>
       )}

@@ -1,4 +1,5 @@
 import { BlockedAppsPolicy } from '../domain/blockedAppsPolicy';
+import { computeLineDiff, countDiffStats, type FileDiffPayload } from '../domain/diffUtils';
 import { evaluateMathExpression } from '../domain/mathEvaluator';
 import {
   fetchGitHubFile,
@@ -21,6 +22,11 @@ import {
 } from './googleWorkspace';
 import { scheduleAppReminder } from './nativeBridge';
 import { getAllPhoneApps, resolveCatalogApp } from './phoneAppsCatalog';
+import {
+  formatPickedFilesForPrompt,
+  pickRelevantGitHubFiles,
+  pickRelevantWorkspaceFiles,
+} from './smartFilePicker';
 import { StorageService } from './storage';
 import type { AgentToolMetadata } from '../domain/systemPrompts';
 import type { Attachment } from '../types/models';
@@ -550,7 +556,7 @@ export function getAgentTools(): WebAgentTool[] {
     },
     {
       name: 'edit_device_file',
-      description: 'Qurilma yoki ish maydonidagi matn/kod/MD/JSON/CSV faylni tahrirlash va saqlash (overwrite, append, prepend, replace)',
+      description: 'Qurilma yoki ish maydonidagi matn/kod/MD/JSON/CSV faylni diff ko‘rinishida tayyorlash va foydalanuvchi tasdig‘idan so‘ng saqlash (overwrite, append, prepend, replace)',
       parametersHint: '{"filename": "notes.txt", "mode": "replace|append|prepend|overwrite", "find": "eski", "replaceWith": "yangi", "content": "matn"}',
       async execute(args) {
         const filename = (args.filename || args.name || '').trim();
@@ -560,30 +566,82 @@ export function getAgentTools(): WebAgentTool[] {
           modeRaw === 'append' || modeRaw === 'prepend' || modeRaw === 'replace'
             ? modeRaw
             : 'overwrite';
-        const res = await DeviceWorkspaceService.editTextFile({
+        const content = args.content ?? args.text ?? args.body;
+        const replaceWith = args.replaceWith ?? args.replace_with ?? '';
+        const preview = await DeviceWorkspaceService.previewTextEdit({
           filename,
           mode,
-          content: args.content ?? args.text ?? args.body,
+          content,
           find: args.find,
-          replaceWith: args.replaceWith ?? args.replace_with ?? '',
+          replaceWith,
         });
-        if (!res.ok || !res.entry) {
-          const isMissing = res.summary.includes('topilmadi');
+        if (!preview.ok) {
+          const isMissing = preview.summary.includes('topilmadi');
           return {
-            output: res.summary,
+            output: preview.summary,
             displayInput: filename,
             displayOutput: isMissing ? 'Tanlash kerak' : 'Xato',
             actionType: isMissing ? 'PICK_DEVICE_FILES' : undefined,
             actionPayload: isMissing ? filename : undefined,
           };
         }
-        return {
-          output: res.summary,
-          displayInput: `${res.entry.name} (${mode})`,
-          displayOutput: 'Saqlandi',
-          actionType: 'OPEN_FILE',
-          actionPayload: res.dataUrl ? `${res.entry.name}|${res.dataUrl}` : undefined,
+        const diffLines = computeLineDiff(preview.oldText, preview.newText);
+        const stats = countDiffStats(diffLines);
+        const payload: FileDiffPayload = {
+          filename: preview.filename,
+          mode,
+          oldText: preview.oldText,
+          newText: preview.newText,
+          content,
+          find: args.find,
+          replaceWith,
+          status: 'pending',
+          summary: preview.summary,
         };
+        return {
+          output: `${preview.summary} (+${stats.added} / -${stats.removed} qator). O‘zgarishlar foydalanuvchi "Qo‘llash" tugmasini bosgandan so‘ng saqlanadi.`,
+          displayInput: `${preview.filename} (${mode})`,
+          displayOutput: `+${stats.added} -${stats.removed}`,
+          actionType: 'APPLY_FILE_DIFF',
+          actionPayload: JSON.stringify(payload),
+        };
+      },
+    },
+    {
+      name: 'smart_file_picker',
+      description: 'Loyiha yoki qurilma ish maydonidan so‘rovga eng mos fayllarni aqlli ravishda saralab olish (token tejash uchun)',
+      parametersHint: '{"query": "auth login", "repo": "owner/name (ixtiyoriy)", "maxFiles": "4"}',
+      async execute(args) {
+        const query = (args.query || args.topic || args.prompt || '').trim();
+        if (!query) return { output: 'query kiritilishi kerak.', displayInput: '', displayOutput: 'Xato' };
+        const repo = (args.repo || '').trim();
+        const maxFiles = Math.max(1, Math.min(6, Number(args.maxFiles) || 4));
+        try {
+          const picked = repo
+            ? await pickRelevantGitHubFiles(repo, query, maxFiles)
+            : await pickRelevantWorkspaceFiles(query, maxFiles);
+          if (picked.length === 0) {
+            return {
+              output: repo
+                ? `"${repo}" reposida "${query}" bo‘yicha mos fayl topilmadi.`
+                : `"${query}" bo‘yicha ish maydonida mos fayl topilmadi.`,
+              displayInput: repo ? `${repo}: ${query}` : query,
+              displayOutput: '0 ta fayl',
+            };
+          }
+          const summaryList = picked.map((f) => `- ${f.path} (${f.reason})`).join('\n');
+          return {
+            output: `${picked.length} ta eng mos fayl tanlandi:\n${summaryList}\n\n${formatPickedFilesForPrompt(picked)}`,
+            displayInput: repo ? `${repo}: ${query}` : query,
+            displayOutput: `${picked.length} ta fayl`,
+          };
+        } catch (err) {
+          return {
+            output: err instanceof Error ? err.message : 'Fayllarni saralashda xato.',
+            displayInput: query,
+            displayOutput: 'Xato',
+          };
+        }
       },
     },
     {

@@ -5,6 +5,7 @@ import { AiClient } from '../services/aiClient';
 import { getAgentTools } from '../services/agentTools';
 import { SearchClient } from '../services/searchClient';
 import { StorageService } from '../services/storage';
+import { selectRelevantTools } from './smartToolFilter';
 import type {
   Attachment,
   ChatMessage,
@@ -45,7 +46,13 @@ export async function runAskPipeline(params: {
       trimmedQ,
     );
 
-  const tools = useTools ? getAgentTools() : [];
+  const allTools = useTools ? getAgentTools() : [];
+  const lastUserHint = [...history]
+    .reverse()
+    .find((m) => m.role === 'USER')
+    ?.content.slice(0, 180) || '';
+  const filterText = trimmedQ.length < 28 && lastUserHint ? `${trimmedQ} ${lastUserHint}` : trimmedQ;
+  const tools = allTools.length > 0 ? selectRelevantTools(allTools, filterText, 8) : [];
   const toolImages: Attachment[] = [];
   const hasImages = attachments.some((a) => a.mimeType.startsWith('image/') && a.base64Data);
 

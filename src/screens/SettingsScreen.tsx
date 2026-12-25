@@ -13,7 +13,6 @@ import {
   MonitorSmartphone,
   Plus,
   RotateCcw,
-  Server,
   ShieldBan,
   Sparkles,
   Sun,
@@ -101,8 +100,7 @@ export const SettingsScreen: React.FC = () => {
   const [profileAvatar, setProfileAvatar] = useState<string | undefined>(currentUser.avatarPath);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
 
-  // APK Backend Bridge & Daily Briefing
-  const [backendUrlDraft, setBackendUrlDraft] = useState(settings.backendUrl || '');
+  // Daily Briefing
   const [briefingCfg, setBriefingCfg] = useState<BriefingConfig>(() => StorageService.getBriefingConfig());
   const [briefingRunning, setBriefingRunning] = useState(false);
 
@@ -776,6 +774,11 @@ export const SettingsScreen: React.FC = () => {
               checked={settings.autoSpeakReplies}
               onChange={(v) => updateSettings({ autoSpeakReplies: v })}
             />
+            <ToggleRow
+              label="Jamoa rejimi (Multi-Agent: Kontekst → Reja → Ijro → Tekshiruv)"
+              checked={settings.multiAgentEnabled}
+              onChange={(v) => updateSettings({ multiAgentEnabled: v })}
+            />
 
             <button
               type="button"
@@ -884,45 +887,6 @@ export const SettingsScreen: React.FC = () => {
             >
               {briefingRunning ? 'Tayyorlanmoqda...' : 'Hozir brifing tuzish'}
             </button>
-          </section>
-
-          {/* APK Backend Server Bridge Card */}
-          <section className="rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)] p-4 space-y-3">
-            <div className="flex items-center gap-2">
-              <Server className="w-4 h-4 text-[#38D3D8]" />
-              <h2 className="font-display font-semibold text-base">APK Backend Server URL</h2>
-            </div>
-            <p className="text-xs text-[var(--text-secondary)]">
-              Telefonga o‘rnatilgan Android APK ichida GitHub, Notion, Slack, Spotify OAuth va Webhooklar ishlashi uchun server manzilingizni kiriting (vebda bo‘sh qolishi mumkin).
-            </p>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="url"
-                value={backendUrlDraft}
-                onChange={(e) => setBackendUrlDraft(e.target.value)}
-                placeholder="https://...run.app"
-                className="flex-1 h-10 px-3 rounded-xl bg-[var(--surface-low)] border border-[var(--outline-variant)] text-xs font-mono-code"
-              />
-              {typeof window !== 'undefined' && window.location.protocol === 'https:' && window.location.hostname !== 'localhost' && (
-                <button
-                  type="button"
-                  onClick={() => setBackendUrlDraft(window.location.origin)}
-                  className="h-10 px-3 rounded-xl bg-[var(--surface-low)] border border-[var(--outline-variant)] text-xs cursor-pointer shrink-0"
-                >
-                  Joriy server
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  updateSettings({ backendUrl: backendUrlDraft.trim().replace(/\/+$/, '') });
-                  flashSaved(t('status_saved'));
-                }}
-                className="h-10 px-4 rounded-xl uz-primary-cta text-xs font-semibold cursor-pointer shrink-0"
-              >
-                {t('save')}
-              </button>
-            </div>
           </section>
 
           {/* Blocked Banking Apps Policy Card */}

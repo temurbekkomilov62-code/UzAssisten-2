@@ -212,6 +212,7 @@ export const defaultSettings: AppSettings = {
   screenIndicatorEnabled: true,
   backendUrl: '',
   autoSpeakReplies: false,
+  multiAgentEnabled: false,
 };
 
 export const defaultBriefingConfig: BriefingConfig = {

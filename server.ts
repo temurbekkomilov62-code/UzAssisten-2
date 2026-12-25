@@ -402,6 +402,37 @@ app.get('/api/connectors/github/file', async (req: Request, res: Response) => {
   }
 });
 
+app.get('/api/connectors/github/tree', async (req: Request, res: Response) => {
+  const repo = typeof req.query['repo'] === 'string' ? req.query['repo'].trim() : '';
+  if (!repo || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
+    res.status(400).json({ error: 'To‘g‘ri repo (owner/name) kerak.' });
+    return;
+  }
+  const token = resolveBearer(req, 'github');
+  const headers: Record<string, string> = {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'UzAssistent-Connectors',
+  };
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  try {
+    const resp = await fetch(`https://api.github.com/repos/${repo}/git/trees/HEAD?recursive=1`, { headers });
+    const data = (await resp.json()) as { tree?: Array<{ path?: string; type?: string; size?: number }>; message?: string };
+    if (!resp.ok) {
+      res.status(resp.status).json({ error: data.message || `GitHub HTTP ${resp.status}` });
+      return;
+    }
+    const items = Array.isArray(data.tree)
+      ? data.tree
+          .filter((item) => item.type === 'blob' && typeof item.path === 'string')
+          .slice(0, 400)
+          .map((item) => ({ path: String(item.path), size: Number(item.size || 0) }))
+      : [];
+    res.json({ repo, files: items });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'GitHub tree error' });
+  }
+});
+
 // 6. Notion Connector API proxy
 app.post('/api/connectors/notion/search', async (req: Request, res: Response) => {
   if (!isAllowedRequestOrigin(req.headers.origin)) {

@@ -36,10 +36,22 @@ export interface ToolStep {
   toolName: string;
   inputSummary: string;
   outputSummary: string;
-  actionType?: string; // OPEN_FILE | GENERATED_IMAGE | OPEN_URL | APP_ACTION | SET_REMINDER | SET_ALARM | SET_TIMER | SEND_SMS | MAKE_CALL | COMPOSE_EMAIL | SHARE_TEXT
+  actionType?: string; // OPEN_FILE | GENERATED_IMAGE | OPEN_URL | APP_ACTION | SET_REMINDER | SET_ALARM | SET_TIMER | SEND_SMS | MAKE_CALL | COMPOSE_EMAIL | SHARE_TEXT | APPLY_FILE_DIFF
   actionPayload?: string;
   isDangerous?: boolean;
   isBlocked?: boolean;
+}
+
+export type AgentTaskRole = 'PICKER' | 'PLANNER' | 'BUILDER' | 'REVIEWER';
+
+export type AgentTaskStatus = 'pending' | 'in_progress' | 'done' | 'failed';
+
+export interface AgentTaskStep {
+  id: string;
+  role: AgentTaskRole;
+  title: string;
+  status: AgentTaskStatus;
+  note?: string;
 }
 
 export interface Source {
@@ -61,6 +73,7 @@ export interface ChatMessage {
   related: string[];
   attachments: Attachment[];
   toolSteps: ToolStep[];
+  taskSteps?: AgentTaskStep[];
   promptTokens?: number;
   completionTokens?: number;
 }
@@ -168,6 +181,7 @@ export interface AppSettings {
   screenIndicatorEnabled: boolean;
   backendUrl: string;
   autoSpeakReplies: boolean;
+  multiAgentEnabled: boolean;
 }
 
 export interface BriefingConfig {
