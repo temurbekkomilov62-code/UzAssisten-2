@@ -3,8 +3,7 @@ name: Deploy Telegram Mini App (GitHub Pages)
 on:
   push:
     branches:
-      - main
-      - master
+      - telegram-web
   workflow_dispatch:
 
 permissions:
