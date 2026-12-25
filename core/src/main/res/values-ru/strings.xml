@@ -579,4 +579,15 @@
     <string name="background_agent_channel_desc">Запланированные задачи и постоянный помощник</string>
     <string name="background_agent_result_channel_name">Результаты фонового агента</string>
     <string name="background_agent_running">Фоновый агент работает</string>
+    <string name="drawer_reminders">Напоминания</string>
+    <string name="reminders_title">Напоминания</string>
+    <string name="reminders_empty">Пока нет напоминаний</string>
+    <string name="reminders_deleted">Напоминание удалено</string>
+    <string name="backup_title">Резервная копия</string>
+    <string name="backup_note">Чаты, память, напоминания и настройки в одном JSON-файле. Файл можно перенести между приложением и мини-приложением.</string>
+    <string name="backup_export">Сохранить резервную копию (JSON)</string>
+    <string name="backup_import">Восстановить из бэкапа (JSON)</string>
+    <string name="backup_exported">Резервная копия сохранена</string>
+    <string name="backup_imported">Резервная копия восстановлена: %1$d чатов</string>
+    <string name="backup_import_error">Файл повреждён или не читается</string>
 </resources>

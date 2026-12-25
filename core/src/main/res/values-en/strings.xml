@@ -579,4 +579,15 @@
     <string name="background_agent_channel_desc">Scheduled tasks and always-on assistant</string>
     <string name="background_agent_result_channel_name">Background agent results</string>
     <string name="background_agent_running">Background agent is running</string>
+    <string name="drawer_reminders">Reminders</string>
+    <string name="reminders_title">Reminders</string>
+    <string name="reminders_empty">No reminders yet</string>
+    <string name="reminders_deleted">Reminder deleted</string>
+    <string name="backup_title">Backup</string>
+    <string name="backup_note">Chats, memory, reminders and settings in one JSON file. Move the file between the app and the mini app.</string>
+    <string name="backup_export">Save JSON backup</string>
+    <string name="backup_import">Restore from JSON backup</string>
+    <string name="backup_exported">Backup saved</string>
+    <string name="backup_imported">Backup restored: %1$d chats</string>
+    <string name="backup_import_error">The file is invalid or could not be read</string>
 </resources>

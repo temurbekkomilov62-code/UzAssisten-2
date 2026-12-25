@@ -34,6 +34,7 @@ import uz.assistent.domain.model.TtsProviderType
 import uz.assistent.domain.model.UserAccountProfile
 import uz.assistent.domain.model.VoiceConfig
 import uz.assistent.domain.model.WakeWordConfig
+import uz.assistent.domain.repository.BackupRepository
 import uz.assistent.domain.repository.SettingsRepository
 import uz.assistent.domain.tools.ActiveProviderTracker
 
@@ -45,6 +46,7 @@ class SettingsViewModel @Inject constructor(
     private val inspector: ProviderInspector,
     private val screenAgentController: ScreenAgentController,
     private val wakeWordController: WakeWordController,
+    private val backupRepository: BackupRepository,
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = repository.settings
@@ -411,4 +413,8 @@ class SettingsViewModel @Inject constructor(
     fun clearSttApiKey() {
         config.saveStt(config.stt.value.copy(apiKey = ""))
     }
+
+    suspend fun exportBackupJson(): String = backupRepository.exportJson()
+
+    suspend fun importBackupJson(raw: String): Result<Int> = runCatching { backupRepository.importJson(raw) }
 }

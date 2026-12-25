@@ -6,6 +6,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
@@ -100,6 +101,24 @@ interface ChatDao {
 
     @Query("DELETE FROM messages WHERE conversationId = :conversationId AND id >= :fromId")
     suspend fun deleteMessagesFrom(conversationId: Long, fromId: Long)
+
+    @Query("SELECT * FROM conversations ORDER BY id")
+    suspend fun allConversations(): List<ConversationEntity>
+
+    @Query("SELECT * FROM messages ORDER BY id")
+    suspend fun allMessages(): List<MessageEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertConversations(entities: List<ConversationEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMessages(entities: List<MessageEntity>)
+
+    @Query("DELETE FROM messages")
+    suspend fun deleteAllMessages()
+
+    @Query("DELETE FROM conversations")
+    suspend fun deleteAllConversations()
 }
 
 @Dao
@@ -124,6 +143,15 @@ interface SpaceDao {
 
     @Query("DELETE FROM spaces WHERE id = :id")
     suspend fun delete(id: Long)
+
+    @Query("SELECT * FROM spaces ORDER BY id")
+    suspend fun all(): List<SpaceEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAllReplace(entities: List<SpaceEntity>)
+
+    @Query("DELETE FROM spaces")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -142,6 +170,15 @@ interface MemoryDao {
 
     @Query("DELETE FROM memory_facts")
     suspend fun clear()
+
+    @Query("SELECT * FROM memory_facts ORDER BY id")
+    suspend fun all(): List<MemoryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(entities: List<MemoryEntity>)
+
+    @Query("DELETE FROM memory_facts")
+    suspend fun deleteAll()
 }
 
 @Entity(tableName = "tool_logs")

@@ -177,6 +177,51 @@ fun SettingsScreen(
     var editedNameError by remember { mutableStateOf<String?>(null) }
 
     val uiScope = rememberCoroutineScope()
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        uiScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val json = viewModel.exportBackupJson()
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    } ?: error("stream")
+                }.isSuccess
+            }
+            Toast.makeText(
+                context,
+                context.getString(if (ok) CoreR.string.backup_exported else CoreR.string.backup_import_error),
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        uiScope.launch {
+            val raw = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                }.getOrNull()
+            }
+            if (raw.isNullOrBlank()) {
+                Toast.makeText(context, context.getString(CoreR.string.backup_import_error), Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val count = viewModel.importBackupJson(raw).getOrNull()
+            val msg = if (count != null) {
+                context.getString(CoreR.string.backup_imported, count)
+            } else {
+                context.getString(CoreR.string.backup_import_error)
+            }
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
     val avatarPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
@@ -579,6 +624,34 @@ fun SettingsScreen(
             )
 
             SettingsGroupHeader(stringResource(CoreR.string.settings_group_system))
+
+            SectionCard(
+                title = stringResource(CoreR.string.backup_title),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        stringResource(CoreR.string.backup_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(
+                        onClick = { exportBackupLauncher.launch("uzassistent-backup.json") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_backup_export"),
+                    ) {
+                        Text(stringResource(CoreR.string.backup_export))
+                    }
+                    OutlinedButton(
+                        onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/plain")) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_backup_import"),
+                    ) {
+                        Text(stringResource(CoreR.string.backup_import))
+                    }
+                }
+            }
 
             SectionCard(
                 title = stringResource(CoreR.string.settings_about_title),

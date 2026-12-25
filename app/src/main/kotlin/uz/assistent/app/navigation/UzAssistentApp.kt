@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -130,6 +131,7 @@ import uz.assistent.feature.home.HomeScreen
 import uz.assistent.feature.library.LibraryScreen
 import uz.assistent.feature.settings.AgentsScreen
 import uz.assistent.feature.settings.ConnectedAppsScreen
+import uz.assistent.feature.settings.RemindersScreen
 import uz.assistent.feature.settings.SettingsScreen
 import uz.assistent.feature.settings.SettingsViewModel
 import uz.assistent.feature.spaces.SpacesScreen
@@ -148,6 +150,7 @@ enum class TopDestination(
 
 object Routes {
     const val SETTINGS = "settings"
+    const val REMINDERS = "reminders"
     const val APPS = "connected_apps"
     const val AGENTS = "agents"
     const val VOICE_CALL = "voice_call"
@@ -249,6 +252,10 @@ fun UzAssistentApp(
                 onOpenAgents = {
                     scope.launch { drawerState.close() }
                     navController.navigate(Routes.AGENTS)
+                },
+                onOpenReminders = {
+                    scope.launch { drawerState.close() }
+                    navController.navigate(Routes.REMINDERS)
                 },
                 onOpenChat = { id ->
                     scope.launch { drawerState.close() }
@@ -353,6 +360,9 @@ fun UzAssistentApp(
                         },
                     )
                 }
+                composable(Routes.REMINDERS) {
+                    RemindersScreen(onBack = { navController.popBackStack() })
+                }
                 composable(Routes.APPS) {
                     ConnectedAppsScreen(
                         onBack = { navController.popBackStack() },
@@ -388,6 +398,7 @@ private fun AppDrawerSheet(
     onOpenVoiceCall: () -> Unit,
     onOpenConnectedApps: () -> Unit,
     onOpenAgents: () -> Unit,
+    onOpenReminders: () -> Unit,
     onOpenChat: (Long) -> Unit,
     onOpenSettings: () -> Unit,
     onRenameChat: (Long, String) -> Unit,
@@ -498,6 +509,13 @@ private fun AppDrawerSheet(
                 selected = currentRoute == TopDestination.SPACES.route,
                 onClick = { onNavigateTop(TopDestination.SPACES.route) },
                 modifier = Modifier.testTag("nav_tab_spaces"),
+            )
+            DrawerNavItem(
+                icon = Icons.Default.NotificationsActive,
+                label = stringResource(CoreR.string.drawer_reminders),
+                selected = currentRoute == Routes.REMINDERS,
+                onClick = onOpenReminders,
+                modifier = Modifier.testTag("drawer_reminders_button"),
             )
             DrawerNavItem(
                 icon = Icons.Default.Key,

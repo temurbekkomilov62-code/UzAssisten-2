@@ -1242,6 +1242,10 @@ private class ScheduleReminderTool(private val context: Context) : AgentTool {
             )
             val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
             am?.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+            uz.assistent.core.ui.ReminderStore.save(
+                context,
+                uz.assistent.core.ui.SavedReminder(id, title, message, triggerAt),
+            )
         }
 
         val formattedTime = SimpleDateFormat("HH:mm (dd.MM)", Locale.getDefault()).format(Date(triggerAt))

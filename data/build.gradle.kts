@@ -11,6 +11,7 @@ android {
 
 dependencies {
     api(project(":domain"))
+    implementation(project(":core"))
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.security.crypto)
     implementation(libs.kotlinx.coroutines.android)

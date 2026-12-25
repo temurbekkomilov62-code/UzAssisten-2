@@ -64,6 +64,7 @@ import uz.assistent.domain.repository.SettingsRepository
 abstract class DataModule {
     @Binds abstract fun auth(impl: RoomAuthRepository): AuthRepository
     @Binds abstract fun settings(impl: DataStoreSettingsRepository): SettingsRepository
+    @Binds abstract fun backup(impl: uz.assistent.data.backup.BackupManager): uz.assistent.domain.repository.BackupRepository
     @Binds abstract fun config(impl: SecureConfigRepository): ConfigRepository
     @Binds abstract fun providerInspector(impl: HttpProviderInspector): ProviderInspector
     @Binds abstract fun conversations(impl: RoomConversationRepository): ConversationRepository

@@ -579,4 +579,15 @@
     <string name="background_agent_channel_desc">Rejali vazifalar va doimiy yordamchi</string>
     <string name="background_agent_result_channel_name">Fon agenti natijalari</string>
     <string name="background_agent_running">Fon agenti ishlayapti</string>
+    <string name="drawer_reminders">Eslatmalar</string>
+    <string name="reminders_title">Eslatmalar</string>
+    <string name="reminders_empty">Hozircha eslatmalar yo\'q</string>
+    <string name="reminders_deleted">Eslatma o\'chirildi</string>
+    <string name="backup_title">Zaxira nusxa</string>
+    <string name="backup_note">Suhbatlar, xotira, eslatmalar va sozlamalar bitta JSON faylda. Faylni ilova va mini-app o\'rtasida ko\'chirish mumkin.</string>
+    <string name="backup_export">Zaxira nusxasini saqlash (JSON)</string>
+    <string name="backup_import">Zaxira nusxasidan tiklash (JSON)</string>
+    <string name="backup_exported">Zaxira nusxasi saqlandi</string>
+    <string name="backup_imported">Zaxira nusxasi tiklandi: %1$d ta suhbat</string>
+    <string name="backup_import_error">Fayl noto\'g\'ri yoki o\'qilmadi</string>
 </resources>
