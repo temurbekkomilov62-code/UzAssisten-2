@@ -9,6 +9,7 @@ import { DeviceFilesScreen } from './screens/DeviceFilesScreen';
 import { DiscoverScreen } from './screens/DiscoverScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { LibraryScreen } from './screens/LibraryScreen';
+import { RemindersScreen } from './screens/RemindersScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { SpacesScreen } from './screens/SpacesScreen';
 import { VoiceCallScreen } from './screens/VoiceCallScreen';
@@ -45,6 +46,7 @@ const MainRouter: React.FC = () => {
       {route === 'voice_call' && <VoiceCallScreen />}
       {route === 'settings' && <SettingsScreen />}
       {route === 'connected_apps' && <ConnectedAppsScreen />}
+      {route === 'reminders' && <RemindersScreen />}
       {route === 'device_files' && <DeviceFilesScreen onOpenMenu={openMenu} />}
       {route === 'connectors' && <ConnectorsScreen />}
     </AppShell>

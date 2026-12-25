@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Cpu,
   Database,
+  Download,
   Edit3,
   Globe,
   KeyRound,
@@ -99,6 +100,7 @@ export const SettingsScreen: React.FC = () => {
   const [profileName, setProfileName] = useState(currentUser.name);
   const [profileAvatar, setProfileAvatar] = useState<string | undefined>(currentUser.avatarPath);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const backupInputRef = useRef<HTMLInputElement | null>(null);
 
   // Daily Briefing
   const [briefingCfg, setBriefingCfg] = useState<BriefingConfig>(() => StorageService.getBriefingConfig());
@@ -112,6 +114,33 @@ export const SettingsScreen: React.FC = () => {
   };
 
   const aiTraining = StorageService.getAiTraining();
+
+  const handleExportBackup = () => {
+    try {
+      const { json } = StorageService.exportWorkspaceSnapshotJson();
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = 'uzassistent-backup.json';
+      anchor.click();
+      URL.revokeObjectURL(url);
+      flashSaved(t('backup_exported'));
+    } catch {
+      flashSaved(t('backup_import_error'));
+    }
+  };
+
+  const handleImportBackupFile = async (file: File) => {
+    try {
+      const raw = await file.text();
+      const meta = StorageService.importWorkspaceSnapshotJson(raw);
+      flashSaved(t('backup_imported', meta.conversationsCount));
+      window.setTimeout(() => window.location.reload(), 900);
+    } catch {
+      flashSaved(t('backup_import_error'));
+    }
+  };
 
   const handleSaveAi = () => {
     const nextCfg = {
@@ -638,6 +667,44 @@ export const SettingsScreen: React.FC = () => {
             >
               {t('save')}
             </button>
+          </section>
+
+          {/* Backup (JSON) */}
+          <section className="rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)] p-4 space-y-3">
+            <div className="flex items-center gap-2">
+              <Database className="w-4 h-4 text-[#38D3D8]" />
+              <h2 className="font-display font-semibold text-base">{t('backup_title')}</h2>
+            </div>
+            <p className="text-xs text-[var(--text-secondary)]">{t('backup_note')}</p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleExportBackup}
+                className="h-10 px-4 rounded-full uz-primary-cta text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+                <span>{t('backup_export')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => backupInputRef.current?.click()}
+                className="h-10 px-4 rounded-full border border-[var(--outline)] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[var(--surface-mid)] cursor-pointer"
+              >
+                <Upload className="w-4 h-4" />
+                <span>{t('backup_import')}</span>
+              </button>
+              <input
+                ref={backupInputRef}
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) void handleImportBackupFile(file);
+                }}
+              />
+            </div>
           </section>
 
           {/* AI Memory Facts */}

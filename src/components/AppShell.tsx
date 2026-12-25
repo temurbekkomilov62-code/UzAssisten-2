@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AudioLines,
+  BellRing,
   Database,
   Edit3,
   KeyRound,
@@ -163,6 +164,12 @@ export const AppShell: React.FC<AppShellProps> = ({
             label="Connectors"
             selected={route === 'connectors'}
             onClick={() => go('connectors')}
+          />
+          <DrawerNavItem
+            icon={<BellRing className="w-5 h-5" />}
+            label={t('drawer_reminders')}
+            selected={route === 'reminders'}
+            onClick={() => go('reminders')}
           />
           <DrawerNavItem
             icon={<KeyRound className="w-5 h-5" />}

@@ -520,11 +520,16 @@ export function getAgentTools(): WebAgentTool[] {
         const triggerAt = Date.now() + delayMin * 60_000;
         const formatted = new Date(triggerAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
+        const reminderId = Math.floor((Date.now() % 1_000_000) + Math.random() * 1000);
         const res = await scheduleAppReminder({
+          id: reminderId,
           title,
           body: message,
           triggerAtMs: triggerAt,
         });
+        if (res.scheduled) {
+          StorageService.saveReminder({ id: reminderId, title, message, triggerAt });
+        }
 
         const viaLabel =
           res.via === 'capacitor'

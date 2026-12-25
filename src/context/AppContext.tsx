@@ -30,6 +30,7 @@ export type RouteName =
   | 'voice_call'
   | 'settings'
   | 'connected_apps'
+  | 'reminders'
   | 'device_files'
   | 'connectors'
   | 'agents';

@@ -53,6 +53,7 @@ const KEYS = {
   MANUAL_CONNECTOR_TOKENS: 'uz_manual_connector_tokens',
   CLOUD_SYNC_META: 'uz_cloud_sync_meta',
   BRIEFING_CONFIG: 'uz_briefing_config',
+  REMINDERS: 'uz_reminders',
   NEXT_ID: 'uz_next_id',
 };
 
@@ -113,6 +114,13 @@ const BUILTIN_SPACES: Space[] = [
     isBuiltIn: true,
   },
 ];
+
+export interface StoredReminder {
+  id: number;
+  title: string;
+  message: string;
+  triggerAt: number;
+}
 
 const DEFAULT_USER: UserAccount = {
   id: 1,
@@ -629,6 +637,17 @@ ${discoverLines}
     writeJson(KEYS.CLOUD_SYNC_META, meta);
   },
 
+  // Smart Reminders
+  getReminders: (): StoredReminder[] =>
+    [...readJson<StoredReminder[]>(KEYS.REMINDERS, [])].sort((a, b) => a.triggerAt - b.triggerAt),
+  saveReminder(reminder: StoredReminder) {
+    const list = StorageService.getReminders().filter((r) => r.id !== reminder.id);
+    writeJson(KEYS.REMINDERS, [...list, reminder]);
+  },
+  deleteReminder(id: number) {
+    writeJson(KEYS.REMINDERS, StorageService.getReminders().filter((r) => r.id !== id));
+  },
+
   // Daily Smart Briefing
   getBriefingConfig: (): BriefingConfig => ({
     ...defaultBriefingConfig,
@@ -650,8 +669,10 @@ ${discoverLines}
       ...c,
       authHeader: '', // never back up secrets into Drive JSON
     }));
+    const reminders = StorageService.getReminders();
     const payload = {
-      version: 1,
+      version: 2,
+      app: 'UzAssisten',
       exportedAt: Date.now(),
       conversations,
       messages,
@@ -659,6 +680,7 @@ ${discoverLines}
       memoryFacts,
       settings,
       routines,
+      reminders,
       customApps,
       customConnectors,
     };
@@ -674,24 +696,105 @@ ${discoverLines}
 
   importWorkspaceSnapshotJson(rawJson: string): Omit<CloudSyncMeta, 'lastSyncedAt' | 'driveFileId'> {
     const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+    const now = Date.now();
+    let conversationsCount = 0;
+    let spacesCount = 0;
+    let memoryCount = 0;
+
     if (Array.isArray(parsed['conversations'])) {
-      writeJson(KEYS.CONVERSATIONS, parsed['conversations']);
+      const conversations = (parsed['conversations'] as Array<Record<string, unknown>>).map((c) => ({
+        id: Number(c['id']) || nextId(),
+        title: String(c['title'] ?? 'Chat'),
+        createdAt: Number(c['createdAt'] ?? c['updatedAt'] ?? now),
+        updatedAt: Number(c['updatedAt'] ?? now),
+        pinned: Boolean(c['pinned']),
+        spaceId: c['spaceId'] === null || c['spaceId'] === undefined ? null : Number(c['spaceId']),
+      }));
+      conversationsCount = conversations.length;
+      writeJson(KEYS.CONVERSATIONS, conversations);
     }
-    if (parsed['messages'] && typeof parsed['messages'] === 'object') {
-      writeJson(KEYS.MESSAGES, parsed['messages']);
+
+    const rawMessages = parsed['messages'];
+    if (Array.isArray(rawMessages)) {
+      // Android app formati: xabarlar tekis massiv, conversationId bilan
+      const grouped: Record<string, ChatMessage[]> = {};
+      (rawMessages as Array<Record<string, unknown>>).forEach((m) => {
+        const convId = Number(m['conversationId']);
+        if (!convId) return;
+        const rawRole = String(m['role'] ?? 'USER').toUpperCase();
+        const role: ChatMessage['role'] =
+          rawRole === 'ASSISTANT' || rawRole === 'SYSTEM' || rawRole === 'TOOL' ? rawRole : 'USER';
+        const msg: ChatMessage = {
+          id: Number(m['id']) || nextId(),
+          conversationId: convId,
+          role,
+          content: String(m['content'] ?? ''),
+          createdAt: Number(m['createdAt'] ?? now),
+          sources: Array.isArray(m['sources']) ? (m['sources'] as ChatMessage['sources']) : [],
+          related: Array.isArray(m['related']) ? (m['related'] as string[]) : [],
+          attachments: Array.isArray(m['attachments']) ? (m['attachments'] as ChatMessage['attachments']) : [],
+          toolSteps: Array.isArray(m['toolSteps']) ? (m['toolSteps'] as ChatMessage['toolSteps']) : [],
+        };
+        if (!grouped[String(convId)]) grouped[String(convId)] = [];
+        grouped[String(convId)].push(msg);
+      });
+      writeJson(KEYS.MESSAGES, grouped);
+    } else if (rawMessages && typeof rawMessages === 'object') {
+      writeJson(KEYS.MESSAGES, rawMessages);
     }
+
     if (Array.isArray(parsed['spaces'])) {
-      writeJson(KEYS.SPACES, parsed['spaces']);
+      const spaces = (parsed['spaces'] as Array<Record<string, unknown>>).map((s, idx) => ({
+        id: Number(s['id']) || idx + 1,
+        name: String(s['name'] ?? 'Space'),
+        description: String(s['description'] ?? ''),
+        systemInstructions: String(s['systemInstructions'] ?? s['instructions'] ?? ''),
+        iconName: String(s['iconName'] ?? s['iconKey'] ?? 'spark'),
+        defaultFocus: String(s['defaultFocus'] ?? 'ALL') as unknown as Space['defaultFocus'],
+        createdAt: Number(s['createdAt'] ?? s['updatedAt'] ?? now),
+        isBuiltIn: Boolean(s['isBuiltIn'] ?? s['isBuiltin'] ?? false),
+      }));
+      spacesCount = spaces.length;
+      writeJson(KEYS.SPACES, spaces);
     }
+
     if (Array.isArray(parsed['memoryFacts'])) {
-      writeJson(KEYS.MEMORY, parsed['memoryFacts']);
+      const facts = (parsed['memoryFacts'] as Array<Record<string, unknown>>)
+        .map((m, idx) => ({
+          id: Number(m['id']) || idx + 1,
+          content: String(m['content'] ?? m['fact'] ?? ''),
+          createdAt: Number(m['createdAt'] ?? now),
+        }))
+        .filter((m) => m.content.trim().length > 0);
+      memoryCount = facts.length;
+      writeJson(KEYS.MEMORY, facts);
     }
+
     if (parsed['settings'] && typeof parsed['settings'] === 'object') {
-      writeJson(KEYS.SETTINGS, { ...defaultSettings, ...(parsed['settings'] as Partial<AppSettings>) });
+      const rawSettings = parsed['settings'] as Record<string, unknown>;
+      const nextSettings = { ...rawSettings } as Partial<AppSettings>;
+      if (!nextSettings.responseLanguage || nextSettings.responseLanguage === ('SYSTEM' as unknown as AppSettings['responseLanguage'])) {
+        nextSettings.responseLanguage = 'AUTO';
+      }
+      writeJson(KEYS.SETTINGS, { ...defaultSettings, ...nextSettings });
     }
+
     if (Array.isArray(parsed['routines'])) {
       writeJson(KEYS.ROUTINES, parsed['routines']);
     }
+
+    if (Array.isArray(parsed['reminders'])) {
+      const reminders: StoredReminder[] = (parsed['reminders'] as Array<Record<string, unknown>>)
+        .map((r, idx) => ({
+          id: Number(r['id']) || idx + 1,
+          title: String(r['title'] ?? ''),
+          message: String(r['message'] ?? r['body'] ?? ''),
+          triggerAt: Number(r['triggerAt'] ?? r['triggerAtMs'] ?? 0),
+        }))
+        .filter((r) => r.title.trim().length > 0 && r.triggerAt > now);
+      writeJson(KEYS.REMINDERS, reminders);
+    }
+
     if (Array.isArray(parsed['customApps'])) {
       writeJson(KEYS.CUSTOM_APPS, parsed['customApps']);
     }
@@ -704,9 +807,9 @@ ${discoverLines}
       writeJson(KEYS.CUSTOM_CONNECTORS, merged);
     }
     return {
-      conversationsCount: Array.isArray(parsed['conversations']) ? parsed['conversations'].length : 0,
-      spacesCount: Array.isArray(parsed['spaces']) ? parsed['spaces'].length : 0,
-      memoryCount: Array.isArray(parsed['memoryFacts']) ? parsed['memoryFacts'].length : 0,
+      conversationsCount,
+      spacesCount,
+      memoryCount,
     };
   },
 };
