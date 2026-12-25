@@ -8,7 +8,7 @@ export const UzStarLogo: React.FC<{ size?: number; className?: string }> = ({
   className = '',
 }) => (
   <img
-    src="/assets/images/uz_assistent_logo.png"
+    src="./assets/uz_assistent_logo.png"
     alt="UzAssistent"
     style={{ width: size, height: size }}
     className={`rounded-xl object-cover shrink-0 ${className}`}
