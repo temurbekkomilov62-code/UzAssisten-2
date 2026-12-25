@@ -23,6 +23,7 @@ data class AppSettings(
     val themeStyle: ThemeStyle = ThemeStyle.MONO,
     val darkMode: DarkMode = DarkMode.DARK,
     val language: AppLanguage = AppLanguage.SYSTEM,
+    val responseLanguage: AppLanguage = AppLanguage.SYSTEM,
     val agentToolsEnabled: Boolean = true,
     val webSearchFallbackEnabled: Boolean = true,
     val streamAnimationsEnabled: Boolean = true,

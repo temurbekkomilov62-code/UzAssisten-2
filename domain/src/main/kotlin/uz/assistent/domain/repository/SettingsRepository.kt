@@ -15,6 +15,7 @@ interface SettingsRepository {
     suspend fun setThemeStyle(value: ThemeStyle)
     suspend fun setDarkMode(value: DarkMode)
     suspend fun setLanguage(value: AppLanguage)
+    suspend fun setResponseLanguage(value: AppLanguage) = Unit
     suspend fun setAgentToolsEnabled(enabled: Boolean)
     suspend fun setWebSearchFallbackEnabled(enabled: Boolean)
     suspend fun setStreamAnimationsEnabled(enabled: Boolean)

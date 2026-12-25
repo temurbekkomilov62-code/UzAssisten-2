@@ -534,6 +534,20 @@ fun SettingsScreen(
                 title = stringResource(CoreR.string.settings_general_title),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        stringResource(CoreR.string.response_language_title),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppLanguage.entries.forEach { lang ->
+                            FilterChip(
+                                selected = s.responseLanguage == lang,
+                                onClick = { viewModel.setResponseLanguage(lang) },
+                                label = { Text(lang.label()) },
+                            )
+                        }
+                    }
                     ToggleRow(
                         label = stringResource(CoreR.string.toggle_agent_tools),
                         checked = s.agentToolsEnabled,

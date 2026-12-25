@@ -36,6 +36,7 @@ class DataStoreSettingsRepository @Inject constructor(
         val theme = stringPreferencesKey("theme_style")
         val dark = stringPreferencesKey("dark_mode")
         val language = stringPreferencesKey("language")
+        val responseLanguage = stringPreferencesKey("response_language")
         val agentTools = booleanPreferencesKey("agent_tools_enabled")
         val webFallback = booleanPreferencesKey("web_search_fallback_enabled")
         val streamAnimations = booleanPreferencesKey("stream_animations_enabled")
@@ -76,6 +77,10 @@ class DataStoreSettingsRepository @Inject constructor(
 
     override suspend fun setLanguage(value: AppLanguage) {
         context.settingsStore.edit { it[Keys.language] = value.name }
+    }
+
+    override suspend fun setResponseLanguage(value: AppLanguage) {
+        context.settingsStore.edit { it[Keys.responseLanguage] = value.name }
     }
 
     override suspend fun setAgentToolsEnabled(enabled: Boolean) {
@@ -180,6 +185,7 @@ class DataStoreSettingsRepository @Inject constructor(
         themeStyle = enumOrDefault(this[Keys.theme], ThemeStyle.MONO),
         darkMode = enumOrDefault(this[Keys.dark], DarkMode.DARK),
         language = enumOrDefault(this[Keys.language], AppLanguage.SYSTEM),
+        responseLanguage = enumOrDefault(this[Keys.responseLanguage], AppLanguage.SYSTEM),
         agentToolsEnabled = this[Keys.agentTools] ?: true,
         webSearchFallbackEnabled = this[Keys.webFallback] ?: true,
         streamAnimationsEnabled = this[Keys.streamAnimations] ?: true,

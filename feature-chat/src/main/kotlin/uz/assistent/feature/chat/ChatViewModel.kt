@@ -538,7 +538,11 @@ class ChatViewModel @Inject constructor(
     private fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
     private suspend fun promptLang(): PromptLang {
-        val selected = runCatching { settingsRepository.settings.first().language }.getOrDefault(AppLanguage.SYSTEM)
+        val appSettings = runCatching { settingsRepository.settings.first() }.getOrNull()
+        val selected = appSettings?.responseLanguage
+            ?.takeIf { it != AppLanguage.SYSTEM }
+            ?: appSettings?.language
+            ?: AppLanguage.SYSTEM
         return when (selected) {
             AppLanguage.UZ -> PromptLang.UZ
             AppLanguage.RU -> PromptLang.RU

@@ -229,6 +229,10 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { repository.resetTokenUsage() }
     }
 
+    fun setResponseLanguage(value: AppLanguage) {
+        viewModelScope.launch { repository.setResponseLanguage(value) }
+    }
+
     fun setLanguage(value: AppLanguage) {
         viewModelScope.launch { repository.setLanguage(value) }
         val locales = if (value.tag.isEmpty()) {

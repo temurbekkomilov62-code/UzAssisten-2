@@ -31,6 +31,7 @@
     <string name="dark_light">Light</string>
     <string name="dark_dark">Dark</string>
     <string name="settings_language">Language</string>
+    <string name="response_language_title">Response language</string>
     <string name="lang_system">System</string>
     <string name="lang_uz">O\'zbekcha</string>
     <string name="lang_ru">Русский</string>
@@ -530,11 +531,6 @@
     <string name="drawer_delete_chat_title">Delete chat</string>
     <string name="drawer_delete_chat_message">This chat and its messages will be deleted. Continue?</string>
     <string name="drawer_settings">API &amp; settings</string>
-    <string name="drawer_quick_prompts">Quick prompts</string>
-    <string name="quick_prompt_news">Today\'s news in brief</string>
-    <string name="quick_prompt_translate">Translate into English: </string>
-    <string name="quick_prompt_image">Create an image of: </string>
-    <string name="quick_prompt_file">Create a hisobot.pdf file:</string>
     <string name="tab_room">Room</string>
     <string name="tab_chats">Chats</string>
     <string name="tab_studio">Studio</string>
