@@ -31,6 +31,7 @@ object ApiConfigPolicy {
     const val ERROR_TIMEOUT = "Javob kelmadi. Internetni tekshiring."
     const val ERROR_NO_INTERNET = "Internet aloqasi yo'q."
     const val ERROR_EMPTY_KEY = "API kalit kiritilmagan."
+    const val ERROR_FREE_LIMIT = "Bepul rejimda har 45 soniyada 1 javob beriladi. Biroz kuting yoki Sozlamalarda API kalit kiriting."
     const val NO_TOOL_CALLING_WARNING = "Bu model amallarni bajara olmaydi."
     const val UNVERIFIED_BADGE = "tekshirilmagan"
 

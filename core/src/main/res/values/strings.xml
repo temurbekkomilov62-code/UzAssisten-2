@@ -46,7 +46,7 @@
     <string name="tools_used_title">Bajarilgan amallar</string>
     <string name="err_not_configured">API kalit kiritilmagan. Sozlamalarda kiriting.</string>
     <string name="err_auth">Kalit noto\'g\'ri yoki ruxsat yo\'q.</string>
-    <string name="err_rate">Limit tugadi yoki so\'rovlar juda ko\'p. Keyinroq urinib ko\'ring.</string>
+    <string name="err_rate">Limit tugadi yoki so\'rovlar juda ko\'p. Bepul rejimda har 45 soniyada 1 javob beriladi — biroz kuting yoki API kalit kiriting.</string>
     <string name="err_network">Tarmoq xatosi. Ulanishni tekshiring.</string>
     <string name="err_unknown">Xatolik yuz berdi.</string>
     <string name="open_settings">Sozlamalarni ochish</string>
@@ -196,9 +196,9 @@
     <string name="tab_ai_models">AI &amp; Modellar</string>
     <string name="tab_voice_media">Ovoz &amp; Media</string>
     <string name="tab_github">GitHub</string>
-    <string name="home_setup_banner_title">AI provayderni ulang</string>
-    <string name="home_setup_banner_desc">Chat va agent vositalari ishlashi uchun OpenAI, Gemini, Groq yoki lokal Ollama manzilini kiriting.</string>
-    <string name="home_setup_banner_cta">Sozlash</string>
+    <string name="home_setup_banner_title">Bepul rejim yoqilgan</string>
+    <string name="home_setup_banner_desc">API kalitsiz oddiy chat ishlaydi. To\'liq imkoniyatlar uchun OpenAI, Gemini, Groq yoki Ollama kalitini kiriting.</string>
+    <string name="home_setup_banner_cta">Kalit qo\'shish</string>
     <string name="cap_detect_btn">Tekshirish va aniqlash</string>
     <string name="cap_detecting">Modellar va modullar tekshirilmoqda…</string>
     <string name="cap_card_title">Avtomatik aniqlangan imkoniyatlar</string>
@@ -454,7 +454,7 @@
     <string name="api_active_provider_label">Hozir faol: %1$s</string>
     <string name="api_active_provider_fallback">Hozir faol (zaxira): %1$s</string>
     <string name="api_voice_mode_label">Ovozli rejim: %1$s</string>
-    <string name="api_key_empty_message">API kalit kiritilmagan.</string>
+    <string name="api_key_empty_message">API kalit kiritilmagan. Bepul rejim ishlaydi: kuniga 100 javob, har 45 soniyada 1 ta.</string>
     <string name="api_badge_verified">tasdiqlangan</string>
     <string name="voice_no_speech_detected">Ovoz eshitilmadi. Qaytadan gapiring.</string>
     <string name="settings_voice_stt_title">Tashqi TTS va Ovoz (STT)</string>

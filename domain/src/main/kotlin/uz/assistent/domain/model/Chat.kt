@@ -99,8 +99,17 @@ data class AiConfig(
     val isLocal: Boolean
         get() = VoiceConfig.isLocalUrl(baseUrl)
 
+    val isFreeMode: Boolean
+        get() = baseUrl.trim().lowercase().contains("text.pollinations.ai")
+
     /** Kalit bor yoki manzil lokal bo'lsa (kalit shart emas), so'rov yuborish mumkin. */
-    val isUsable: Boolean get() = baseUrl.isNotBlank() && (apiKey.isNotBlank() || isLocal)
+    val isUsable: Boolean get() = baseUrl.isNotBlank() && (apiKey.isNotBlank() || isLocal || isFreeMode)
+
+    companion object {
+        const val FREE_MODE_BASE_URL = "https://text.pollinations.ai"
+        const val FREE_MODE_MODEL = "openai-fast"
+        val Free = AiConfig(baseUrl = FREE_MODE_BASE_URL, apiKey = "", model = FREE_MODE_MODEL)
+    }
 }
 
 data class SearchConfig(val tavilyKey: String = "")

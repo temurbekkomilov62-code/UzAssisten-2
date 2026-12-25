@@ -14,6 +14,7 @@ import uz.assistent.data.ai.GeminiCodec
 import uz.assistent.data.ai.GeminiProvider
 import uz.assistent.data.ai.HttpProviderInspector
 import uz.assistent.data.ai.OpenAiCompatProvider
+import uz.assistent.data.ai.PollinationsFreeProvider
 import uz.assistent.domain.model.AiConfig
 import uz.assistent.domain.tools.ActiveProviderTracker
 import uz.assistent.data.search.FallbackWebSearchProvider
@@ -55,11 +56,12 @@ class PipelineFactoryImpl @Inject constructor(
             .map { it.toAiConfig() }
             .filterNot { it.baseUrl == primary.baseUrl && it.model == primary.model }
 
-        val chainConfigs = buildList {
+        val usableConfigs = buildList {
             if (primary.isUsable) add(primary)
             addAll(fallbacks)
         }
-        if (chainConfigs.isEmpty()) return null
+        val useFreeMode = usableConfigs.isEmpty()
+        val chainConfigs = if (useFreeMode) listOf(AiConfig.Free) else usableConfigs
 
         val recordUsage: (Long, Long) -> Unit = { promptTok, completionTok ->
             usageScope.launch {
@@ -69,14 +71,14 @@ class PipelineFactoryImpl @Inject constructor(
 
         val appSettings = settings.settings.first()
         val key = config.search.value.tavilyKey
-        val search = when {
+        val search = if (useFreeMode) null else when {
             key.isNotBlank() -> TavilySearchProvider(key, client)
             appSettings.webSearchFallbackEnabled -> FallbackWebSearchProvider(client)
             else -> null
         }
         val blockedPackages = appSettings.blockedApps
         BlockedAppsRuntimeGuard.blockedPackages = blockedPackages
-        val activeTools = if (appSettings.agentToolsEnabled) {
+        val activeTools = if (!useFreeMode && appSettings.agentToolsEnabled) {
             val baseTools = tools.allTools.map { tool ->
                 if (tool.name == "open_app") {
                     SmartOpenAppTool(phoneAppsGateway, blockedPackages)
@@ -99,16 +101,21 @@ class PipelineFactoryImpl @Inject constructor(
         }
 
         val providerNames = chainConfigs.map { cfg ->
-            val label = HttpProviderInspector.providerDisplayName(cfg.baseUrl).ifBlank { "Custom API" }
-            "$label · ${cfg.model.substringAfterLast('/')}"
+            if (cfg.isFreeMode) {
+                "Bepul rejim · ${cfg.model.substringAfterLast('/')}"
+            } else {
+                val label = HttpProviderInspector.providerDisplayName(cfg.baseUrl).ifBlank { "Custom API" }
+                "$label · ${cfg.model.substringAfterLast('/')}"
+            }
         }
         ActiveProviderTracker.setActive(providerNames.first(), isFallback = false)
 
         fun buildProvider(cfg: AiConfig): AiProvider =
-            if (GeminiCodec.isGeminiUrl(cfg.baseUrl)) {
-                GeminiProvider(cfg, client, tools = activeTools, onUsage = recordUsage)
-            } else {
-                OpenAiCompatProvider(cfg, client, onUsage = recordUsage)
+            when {
+                cfg.isFreeMode -> PollinationsFreeProvider(client, cfg, onUsage = recordUsage)
+                GeminiCodec.isGeminiUrl(cfg.baseUrl) ->
+                    GeminiProvider(cfg, client, tools = activeTools, onUsage = recordUsage)
+                else -> OpenAiCompatProvider(cfg, client, onUsage = recordUsage)
             }
 
         val aiProvider: AiProvider = if (chainConfigs.size == 1) {

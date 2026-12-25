@@ -46,7 +46,7 @@
     <string name="tools_used_title">Agent Actions</string>
     <string name="err_not_configured">No API key set. Enter it in Settings.</string>
     <string name="err_auth">Invalid key or access denied.</string>
-    <string name="err_rate">Limit reached or too many requests. Try again later.</string>
+    <string name="err_rate">Limit reached or too many requests. Free mode allows 1 reply every 45 seconds — wait or enter an API key.</string>
     <string name="err_network">Network error. Check your connection.</string>
     <string name="err_unknown">Something went wrong.</string>
     <string name="open_settings">Open settings</string>
@@ -196,9 +196,9 @@
     <string name="tab_ai_models">AI &amp; Models</string>
     <string name="tab_voice_media">Voice &amp; Media</string>
     <string name="tab_github">GitHub</string>
-    <string name="home_setup_banner_title">Connect an AI provider</string>
-    <string name="home_setup_banner_desc">Add an OpenAI, Gemini, Groq key or local Ollama endpoint to start chatting and using agent tools.</string>
-    <string name="home_setup_banner_cta">Configure</string>
+    <string name="home_setup_banner_title">Free mode is on</string>
+    <string name="home_setup_banner_desc">Simple chat works without an API key. Add an OpenAI, Gemini, Groq or Ollama key for full features.</string>
+    <string name="home_setup_banner_cta">Add key</string>
     <string name="cap_detect_btn">Test &amp; auto-detect</string>
     <string name="cap_detecting">Inspecting models and capabilities…</string>
     <string name="cap_card_title">Auto-detected capabilities</string>
@@ -454,7 +454,7 @@
     <string name="api_active_provider_label">Active: %1$s</string>
     <string name="api_active_provider_fallback">Active (fallback): %1$s</string>
     <string name="api_voice_mode_label">Voice mode: %1$s</string>
-    <string name="api_key_empty_message">API kalit kiritilmagan.</string>
+    <string name="api_key_empty_message">No API key. Free mode is on: 100 replies per day, 1 every 45 seconds.</string>
     <string name="voice_mic_rationale">Ovoz buyrug\'i uchun mikrofon kerak</string>
     <string name="jarvis_status_wake_active">Jarvis: yoqilgan</string>
     <string name="jarvis_status_wake_needs_key">Jarvis: kalit kerak</string>

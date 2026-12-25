@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import uz.assistent.domain.ai.AgentTool
 import uz.assistent.domain.ai.AiProvider
+import uz.assistent.domain.ai.FreeAiProvider
 import uz.assistent.domain.ai.NativeToolCallingProvider
 import uz.assistent.domain.ai.SearchProvider
 import uz.assistent.domain.model.Attachment
@@ -54,8 +55,9 @@ class AskPipeline(
             RegexOption.IGNORE_CASE,
         ).matches(trimmedQ)
 
+        val freeMode = ai is FreeAiProvider
         val usesNativeTools = ai is NativeToolCallingProvider
-        if (!usesNativeTools && tools.isNotEmpty() && attachments.none { it.base64Data.isNotEmpty() } && !isConversational) {
+        if (!freeMode && !usesNativeTools && tools.isNotEmpty() && attachments.none { it.base64Data.isNotEmpty() } && !isConversational) {
             emit(PipelineEvent.Status(PipelineEvent.Step.USING_TOOLS))
             val toolMap = tools.associateBy { it.name }
             val scratch = StringBuilder()
@@ -140,7 +142,7 @@ class AskPipeline(
             toolSteps.none { it.toolName == "fetch_url" }
 
         var sources = emptyList<Source>()
-        if (search != null && !handledLocally) {
+        if (search != null && !handledLocally && !freeMode) {
             emit(PipelineEvent.Status(PipelineEvent.Step.REFORMULATING))
             val plan = planQueries(history, question, mode, ctx)
             if (plan.needsSearch && plan.queries.isNotEmpty()) {
@@ -190,7 +192,7 @@ class AskPipeline(
             answer.append(it)
             emit(PipelineEvent.Token(it))
         }
-        if (answer.isNotBlank()) {
+        if (answer.isNotBlank() && !freeMode) {
             val related = safe { relatedQuestions(question, answer.toString(), ctx) }.orEmpty()
             if (related.isNotEmpty()) emit(PipelineEvent.Related(related))
         }
@@ -198,6 +200,7 @@ class AskPipeline(
 
     /** Suhbat uchun 3-6 so'zli sarlavha. Xato bo'lsa savolning boshi. */
     suspend fun title(question: String, ctx: PromptContext): String {
+        if (ai is FreeAiProvider) return question.trim().take(40)
         val raw = safe {
             ai.complete(
                 listOf(

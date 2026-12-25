@@ -46,7 +46,7 @@
     <string name="tools_used_title">Действия агента</string>
     <string name="err_not_configured">API-ключ не указан. Введите его в настройках.</string>
     <string name="err_auth">Неверный ключ или нет доступа.</string>
-    <string name="err_rate">Лимит исчерпан или слишком много запросов. Попробуйте позже.</string>
+    <string name="err_rate">Лимит исчерпан или слишком много запросов. В бесплатном режиме 1 ответ каждые 45 секунд — подождите или введите API-ключ.</string>
     <string name="err_network">Ошибка сети. Проверьте подключение.</string>
     <string name="err_unknown">Произошла ошибка.</string>
     <string name="open_settings">Открыть настройки</string>
@@ -196,9 +196,9 @@
     <string name="tab_ai_models">ИИ и Модели</string>
     <string name="tab_voice_media">Голос и Медиа</string>
     <string name="tab_github">GitHub</string>
-    <string name="home_setup_banner_title">Подключите ИИ-провайдер</string>
-    <string name="home_setup_banner_desc">Укажите ключ OpenAI, Gemini, Groq или адрес локального сервера Ollama для работы чата и агента.</string>
-    <string name="home_setup_banner_cta">Настроить</string>
+    <string name="home_setup_banner_title">Бесплатный режим включён</string>
+    <string name="home_setup_banner_desc">Простой чат работает без API-ключа. Для полных возможностей введите ключ OpenAI, Gemini, Groq или Ollama.</string>
+    <string name="home_setup_banner_cta">Добавить ключ</string>
     <string name="cap_detect_btn">Проверить и определить</string>
     <string name="cap_detecting">Проверка моделей и модулей…</string>
     <string name="cap_card_title">Автоматически определённые модули</string>
@@ -454,7 +454,7 @@
     <string name="api_active_provider_label">Активен: %1$s</string>
     <string name="api_active_provider_fallback">Активен (резерв): %1$s</string>
     <string name="api_voice_mode_label">Голосовой режим: %1$s</string>
-    <string name="api_key_empty_message">API kalit kiritilmagan.</string>
+    <string name="api_key_empty_message">API-ключ не указан. Бесплатный режим включён: 100 ответов в день, 1 каждые 45 секунд.</string>
     <string name="voice_mic_rationale">Ovoz buyrug\'i uchun mikrofon kerak</string>
     <string name="jarvis_status_wake_active">Jarvis: yoqilgan</string>
     <string name="jarvis_status_wake_needs_key">Jarvis: kalit kerak</string>

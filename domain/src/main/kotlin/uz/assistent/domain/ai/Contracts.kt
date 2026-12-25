@@ -52,6 +52,9 @@ interface AiProvider {
     suspend fun complete(messages: List<ChatMessage>): String
 }
 
+/** Kalitsiz oddiy rejim provayderi: bitta so'rov, vositalar va qidiruvsiz. */
+interface FreeAiProvider : AiProvider
+
 /** Native function calling (masalan Gemini API) qo'llab-quvvatlaydigan provayderlar uchun. */
 interface NativeToolCallingProvider : AiProvider {
     fun streamWithTools(
