@@ -87,6 +87,11 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import uz.assistent.data.briefing.BriefingStore
+import uz.assistent.data.briefing.DailyBriefingService
+import uz.assistent.data.routines.RoutineStore
+import uz.assistent.domain.model.BriefingConfig
+import uz.assistent.domain.model.PromptLang
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -95,8 +100,11 @@ import java.text.NumberFormat
 import java.util.Locale
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.emptyFlow
 import uz.assistent.core.R as CoreR
 import uz.assistent.core.ui.components.UzTopBar
 import uz.assistent.core.ui.AvatarStorage
@@ -178,6 +186,10 @@ fun SettingsScreen(
     var showAddModelDialog by remember { mutableStateOf(false) }
     var showModelPickerDialog by remember { mutableStateOf(false) }
     var newMemory by remember { mutableStateOf("") }
+
+    val briefingStore = remember { BriefingStore(context) }
+    var briefingCfg by remember { mutableStateOf(briefingStore.get()) }
+    var briefingRunning by remember { mutableStateOf(false) }
     var tavilyDraft by remember { mutableStateOf("") }
     var ghTokenDraft by remember { mutableStateOf("") }
     var ghUsername by remember(githubConfig.defaultUsername) { mutableStateOf(githubConfig.defaultUsername) }
@@ -723,6 +735,90 @@ fun SettingsScreen(
                             }
                         }
                     }
+                }
+            }
+
+            SectionCard(
+                title = "Daily briefing",
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Yoqish", style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = briefingCfg.enabled, onCheckedChange = { v ->
+                            val next = briefingCfg.copy(enabled = v)
+                            briefingCfg = next
+                            briefingStore.save(next)
+                        })
+                    }
+                    OutlinedTextField(
+                        value = "${briefingCfg.hour.toString().padStart(2, '0')}:${briefingCfg.minute.toString().padStart(2, '0')}",
+                        onValueChange = { txt ->
+                            val parts = txt.split(":")
+                            val h = parts.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 23)
+                            val m = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59)
+                            if (h != null && m != null) {
+                                val next = briefingCfg.copy(hour = h, minute = m)
+                                briefingCfg = next
+                                briefingStore.save(next)
+                            }
+                        },
+                        label = { Text("Vaqt (HH:mm)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = briefingCfg.city,
+                        onValueChange = { v ->
+                            val next = briefingCfg.copy(city = v)
+                            briefingCfg = next
+                            briefingStore.save(next)
+                        },
+                        label = { Text("Shahar") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Yangiliklar", style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = briefingCfg.includeNews, onCheckedChange = { v ->
+                            val next = briefingCfg.copy(includeNews = v)
+                            briefingCfg = next
+                            briefingStore.save(next)
+                        })
+                    }
+                    if (briefingCfg.lastSummary.isNotBlank()) {
+                        Text(briefingCfg.lastSummary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                    }
+                    UzPrimaryCta(
+                        text = if (briefingRunning) "Tayyorlanmoqda..." else "Hozir brifing tuzish",
+                        onClick = {
+                            briefingRunning = true
+                            uiScope.launch {
+                                try {
+                                    val svc = DailyBriefingService(
+                                        context,
+                                        null,
+                                        null,
+                                        object : uz.assistent.domain.ai.MemoryRepository {
+                                            override fun facts() = kotlinx.coroutines.flow.emptyFlow<List<uz.assistent.domain.model.MemoryFact>>()
+                                            override suspend fun snapshot() = emptyList<uz.assistent.domain.model.MemoryFact>()
+                                            override suspend fun add(fact: String): Long = 1L
+                                            override suspend fun delete(id: Long) = Unit
+                                            override suspend fun clear() = Unit
+                                        },
+                                        RoutineStore(context),
+                                        briefingStore,
+                                    )
+                                    val next = svc.generateDailyBriefing(PromptLang.UZ)
+                                    briefingCfg = next
+                                } finally {
+                                    briefingRunning = false
+                                }
+                            }
+                        },
+                        enabled = !briefingRunning,
+                    )
                 }
             }
 

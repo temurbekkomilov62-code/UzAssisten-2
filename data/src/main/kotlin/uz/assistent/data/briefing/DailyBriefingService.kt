@@ -26,13 +26,13 @@ import uz.assistent.data.routines.RoutineStore
 
 class DailyBriefingService(
     private val context: Context,
-    private val client: OkHttpClient,
-    private val ai: AiProvider?,
-    private val search: SearchProvider?,
+    private val ai: AiProvider? = null,
+    private val search: SearchProvider? = null,
     private val memory: MemoryRepository,
     private val routineStore: RoutineStore,
     private val store: BriefingStore,
 ) {
+    private val client = OkHttpClient()
     fun getTodayDateString(): String {
         val d = Date()
         val y = SimpleDateFormat("yyyy", Locale.US).format(d)
