@@ -577,6 +577,10 @@
     <string name="agent_apps_desc">Perform actions in apps</string>
     <string name="agent_open_settings">Settings</string>
     <string name="agent_open">Open</string>
+    <string name="agents_connectors_title">Connectors (Cloud, Git &amp; AI)</string>
+    <string name="agents_connectors_desc">Google Drive, Gmail, Calendar, GitHub, Notion, Slack, Spotify and Webhooks</string>
+    <string name="agents_device_files_title">Device files and images</string>
+    <string name="agents_device_files_desc">View, open and edit (%1$d files/images)</string>
     <string name="background_agent_channel_name">Background agent</string>
     <string name="background_agent_channel_desc">Scheduled tasks and always-on assistant</string>
     <string name="background_agent_result_channel_name">Background agent results</string>

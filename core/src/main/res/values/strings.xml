@@ -577,6 +577,10 @@
     <string name="agent_apps_desc">Ilovalarda amallar bajarish</string>
     <string name="agent_open_settings">Sozlamalar</string>
     <string name="agent_open">Ochish</string>
+    <string name="agents_connectors_title">Connectors (Bulut, Git &amp; AI)</string>
+    <string name="agents_connectors_desc">Google Drive, Gmail, Calendar, GitHub, Notion, Slack, Spotify va Webhooklar</string>
+    <string name="agents_device_files_title">Qurilma fayllari va rasmlar</string>
+    <string name="agents_device_files_desc">Ko‘rish, ochish va tahrirlash (%1$d ta fayl/rasm)</string>
     <string name="background_agent_channel_name">Fon agenti</string>
     <string name="background_agent_channel_desc">Rejali vazifalar va doimiy yordamchi</string>
     <string name="background_agent_result_channel_name">Fon agenti natijalari</string>

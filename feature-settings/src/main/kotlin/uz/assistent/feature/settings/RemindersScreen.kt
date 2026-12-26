@@ -1,16 +1,13 @@
 package uz.assistent.feature.settings
 
 import android.widget.Toast
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -19,13 +16,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,6 +40,9 @@ import java.util.Date
 import java.util.Locale
 import uz.assistent.core.R as CoreR
 import uz.assistent.core.ui.ReminderStore
+import uz.assistent.core.ui.components.UzIconTile
+import uz.assistent.core.ui.components.UzSoftBorderCard
+import uz.assistent.core.ui.components.UzTopBar
 import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
 
 /** Rejalashtirilgan eslatmalar ro'yxati: ko'rish va o'chirish. */
@@ -54,119 +52,110 @@ fun RemindersScreen(onBack: () -> Unit) {
     var reminders by remember { mutableStateOf(ReminderStore.all(context)) }
     val timeFormat = remember { SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()) }
 
-    Box(
-        modifier = Modifier
+    Column(
+        Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .navigationBarsPadding(),
-        contentAlignment = Alignment.TopCenter,
     ) {
-        Column(
+        UzTopBar(
+            title = stringResource(CoreR.string.reminders_title),
+            onBack = onBack,
+            backContentDesc = stringResource(CoreR.string.back),
+        )
+        Box(
             Modifier
-                .widthIn(max = 680.dp)
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter,
         ) {
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("reminders_back_button"),
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(CoreR.string.back),
-                        tint = MaterialTheme.colorScheme.onBackground,
+            Column(
+                Modifier
+                    .widthIn(max = 680.dp)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 48.dp),
+            ) {
+                if (reminders.isEmpty()) {
+                    Text(
+                        stringResource(CoreR.string.reminders_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp),
                     )
-                }
-                Text(
-                    stringResource(CoreR.string.reminders_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            if (reminders.isEmpty()) {
-                Text(
-                    stringResource(CoreR.string.reminders_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 24.dp),
-                )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    reminders.forEach { reminder ->
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        reminders.forEach { reminder ->
+                            UzSoftBorderCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                cornerRadius = 16.dp,
                             ) {
-                                Icon(
-                                    Icons.Default.NotificationsActive,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.tertiary,
-                                )
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        reminder.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    UzIconTile(
+                                        icon = Icons.Default.NotificationsActive,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        size = 40.dp,
+                                        cornerRadius = 12.dp,
                                     )
-                                    if (reminder.message.isNotBlank() && reminder.message != reminder.title) {
+                                    Column(Modifier.weight(1f)) {
                                         Text(
-                                            reminder.message,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2,
+                                            reminder.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
+                                        if (reminder.message.isNotBlank() && reminder.message != reminder.title) {
+                                            Text(
+                                                reminder.message,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        Text(
+                                            timeFormat.format(Date(reminder.triggerAt)),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
                                     }
-                                    Text(
-                                        timeFormat.format(Date(reminder.triggerAt)),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                IconButton(
-                                    onClick = {
-                                        ReminderStore.delete(context, reminder.id)
-                                        reminders = ReminderStore.all(context)
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(CoreR.string.reminders_deleted),
-                                            Toast.LENGTH_SHORT,
-                                        ).show()
-                                    },
-                                    modifier = Modifier.testTag("reminder_delete_${reminder.id}"),
-                                ) {
-                                    Icon(
-                                        Icons.Default.Delete,
-                                        contentDescription = stringResource(CoreR.string.delete),
-                                        tint = MaterialTheme.colorScheme.error,
-                                    )
+                                    IconButton(
+                                        onClick = {
+                                            ReminderStore.delete(context, reminder.id)
+                                            reminders = ReminderStore.all(context)
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(CoreR.string.reminders_deleted),
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        },
+                                        modifier = Modifier.testTag("reminder_delete_${reminder.id}"),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Delete,
+                                            contentDescription = stringResource(CoreR.string.delete),
+                                            tint = MaterialTheme.colorScheme.error,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-
-            Spacer(Modifier.height(24.dp))
         }
     }
 }

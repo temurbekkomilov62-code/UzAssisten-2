@@ -577,6 +577,10 @@
     <string name="agent_apps_desc">Действия в приложениях</string>
     <string name="agent_open_settings">Настройки</string>
     <string name="agent_open">Открыть</string>
+    <string name="agents_connectors_title">Connectors (облако, Git и AI)</string>
+    <string name="agents_connectors_desc">Google Drive, Gmail, Calendar, GitHub, Notion, Slack, Spotify и вебхуки</string>
+    <string name="agents_device_files_title">Файлы и изображения устройства</string>
+    <string name="agents_device_files_desc">Просмотр, открытие и редактирование (%1$d файлов/изображений)</string>
     <string name="background_agent_channel_name">Фоновый агент</string>
     <string name="background_agent_channel_desc">Запланированные задачи и постоянный помощник</string>
     <string name="background_agent_result_channel_name">Результаты фонового агента</string>

@@ -132,6 +132,7 @@ import uz.assistent.feature.home.HomeScreen
 import uz.assistent.feature.library.LibraryScreen
 import uz.assistent.feature.settings.AgentsScreen
 import uz.assistent.feature.settings.ConnectedAppsScreen
+import uz.assistent.feature.settings.ConnectedAppsViewModel
 import uz.assistent.feature.settings.ConnectorsScreen
 import uz.assistent.feature.settings.DeviceFilesScreen
 import uz.assistent.feature.settings.RemindersScreen
@@ -398,11 +399,22 @@ fun UzAssistentApp(
                 composable(Routes.AGENTS) {
                     val settingsViewModel: SettingsViewModel = hiltViewModel()
                     val isScreenAgentEnabled by settingsViewModel.isScreenAgentEnabled.collectAsStateWithLifecycle()
+                    val connectedAppsVm: ConnectedAppsViewModel = hiltViewModel()
+                    val connectedState by connectedAppsVm.uiState.collectAsStateWithLifecycle()
+                    val appContext = androidx.compose.ui.platform.LocalContext.current
+                    val deviceFilesCount = remember {
+                        uz.assistent.core.ui.DeviceWorkspaceStore.all(appContext).size
+                    }
                     AgentsScreen(
                         isScreenAgentEnabled = isScreenAgentEnabled,
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                         onOpenConnectedApps = { navController.navigate(Routes.APPS) },
                         onOpenVoiceCall = { navController.navigate(Routes.VOICE_CALL) },
+                        onOpenMenu = openDrawer,
+                        onOpenConnectors = { navController.navigate(Routes.CONNECTORS) },
+                        onOpenDeviceFiles = { navController.navigate(Routes.DEVICE_FILES) },
+                        connectedAppsCount = connectedState.connectedCount,
+                        deviceFilesCount = deviceFilesCount,
                     )
                 }
             }
@@ -442,8 +454,8 @@ private fun AppDrawerSheet(
     }
 
     ModalDrawerSheet(
-        drawerContainerColor = MaterialTheme.colorScheme.surface,
-        drawerContentColor = MaterialTheme.colorScheme.onSurface,
+        drawerContainerColor = MaterialTheme.colorScheme.background,
+        drawerContentColor = MaterialTheme.colorScheme.onBackground,
         modifier = Modifier.widthIn(max = 320.dp),
     ) {
         Column(
@@ -934,7 +946,7 @@ private fun DrawerNavItem(
             .heightIn(min = 44.dp)
             .clip(shape)
             .background(
-                if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                if (selected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
                 shape,
             )
             .clickable(onClick = onClick)
@@ -946,7 +958,7 @@ private fun DrawerNavItem(
             icon,
             contentDescription = null,
             tint = if (selected) {
-                MaterialTheme.colorScheme.onSecondaryContainer
+                MaterialTheme.colorScheme.onSurface
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             },
@@ -957,9 +969,9 @@ private fun DrawerNavItem(
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = if (selected) {
-                MaterialTheme.colorScheme.onSecondaryContainer
-            } else {
                 MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
             },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
