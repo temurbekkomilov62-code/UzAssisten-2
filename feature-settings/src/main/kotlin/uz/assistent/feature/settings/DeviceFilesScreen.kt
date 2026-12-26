@@ -84,6 +84,7 @@ import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import uz.assistent.core.R as CoreR
+import uz.assistent.core.ui.components.UzTopBar
 import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
 
 /** Mini app'dagi «Qurilma fayllari» ekranining Android nusxasi: qidirish, ochish, tahrirlash, ulashish. */
@@ -138,36 +139,20 @@ fun DeviceFilesScreen(
                 .fillMaxSize()
                 .padding(horizontal = 16.dp),
         ) {
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack, modifier = Modifier.testTag("device_files_back_button")) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(CoreR.string.back),
-                        tint = MaterialTheme.colorScheme.onBackground,
-                    )
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        stringResource(CoreR.string.device_files_title),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Text(
-                        stringResource(CoreR.string.device_files_count, state.items.size),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IconButton(onClick = { viewModel.refresh() }) {
-                    Icon(
-                        Icons.Default.Refresh,
-                        contentDescription = stringResource(CoreR.string.device_files_refresh),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            UzTopBar(
+                title = stringResource(CoreR.string.device_files_title),
+                subtitle = stringResource(CoreR.string.device_files_count, state.items.size),
+                onBack = onBack,
+                trailing = {
+                    IconButton(onClick = { viewModel.refresh() }) {
+                        Icon(
+                            Icons.Default.Refresh,
+                            contentDescription = stringResource(CoreR.string.device_files_refresh),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+            )
 
             Spacer(Modifier.height(8.dp))
 
