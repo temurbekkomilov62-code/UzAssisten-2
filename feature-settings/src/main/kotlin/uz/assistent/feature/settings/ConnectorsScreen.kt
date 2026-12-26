@@ -43,6 +43,9 @@ import uz.assistent.core.ui.ConnectorTokens
 import uz.assistent.core.ui.ConnectorTokensStore
 import uz.assistent.core.ui.CustomConnector
 import uz.assistent.core.ui.CustomConnectorStore
+import uz.assistent.core.ui.components.UzPrimaryCta
+import uz.assistent.core.ui.components.UzSoftBorderCard
+import uz.assistent.core.ui.components.UzTopBar
 
 @Composable
 fun ConnectorsScreen(onBack: () -> Unit) {
@@ -78,28 +81,11 @@ fun ConnectorsScreen(onBack: () -> Unit) {
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp),
     ) {
-        Spacer(Modifier.height(6.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("connectors_back_button")) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(CoreR.string.back),
-                    tint = MaterialTheme.colorScheme.onBackground,
-                )
-            }
-            Column {
-                Text(
-                    stringResource(CoreR.string.connectors_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Text(
-                    stringResource(CoreR.string.connectors_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        UzTopBar(
+            title = stringResource(CoreR.string.connectors_title),
+            subtitle = stringResource(CoreR.string.connectors_subtitle),
+            onBack = onBack,
+        )
         Spacer(Modifier.height(14.dp))
 
         @Composable
@@ -144,7 +130,8 @@ fun ConnectorsScreen(onBack: () -> Unit) {
         }
 
         Spacer(Modifier.height(16.dp))
-        Button(
+        UzPrimaryCta(
+            text = stringResource(CoreR.string.connectors_save),
             onClick = {
                 ConnectorTokensStore.save(
                     context,
@@ -167,10 +154,8 @@ fun ConnectorsScreen(onBack: () -> Unit) {
                 )
                 Toast.makeText(context, context.getString(CoreR.string.connectors_saved), Toast.LENGTH_SHORT).show()
             },
-            modifier = Modifier.fillMaxWidth().testTag("connectors_save_button"),
-        ) {
-            Text(stringResource(CoreR.string.connectors_save))
-        }
+            modifier = Modifier.fillMaxWidth(),
+        )
 
         Spacer(Modifier.height(24.dp))
         Text(
@@ -197,13 +182,13 @@ fun ConnectorsScreen(onBack: () -> Unit) {
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             customList.forEach { connector ->
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow, androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                UzSoftBorderCard(
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
+                    Column(
+                        Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                     Text(
                         "${connector.name} • ${connector.method}" + if (!connector.enabled) " (o'chirilgan)" else "",
                         style = MaterialTheme.typography.titleSmall,
@@ -237,6 +222,7 @@ fun ConnectorsScreen(onBack: () -> Unit) {
                         }
                     }
                 }
+                }
             }
         }
 
@@ -254,7 +240,8 @@ fun ConnectorsScreen(onBack: () -> Unit) {
             ) {
                 Text(stringResource(CoreR.string.connectors_custom_method, customMethod))
             }
-            Button(
+            UzPrimaryCta(
+                text = stringResource(CoreR.string.connectors_custom_add),
                 onClick = {
                     val name = customName.trim()
                     val url = customUrl.trim()
@@ -280,9 +267,7 @@ fun ConnectorsScreen(onBack: () -> Unit) {
                         Toast.makeText(context, context.getString(CoreR.string.connectors_custom_added), Toast.LENGTH_SHORT).show()
                     }
                 },
-            ) {
-                Text(stringResource(CoreR.string.connectors_custom_add))
-            }
+            )
         }
         Spacer(Modifier.height(24.dp))
     }
