@@ -27,6 +27,7 @@ import uz.assistent.domain.ai.PhoneAppsGateway
 import uz.assistent.domain.ai.PipelineFactory
 import uz.assistent.domain.ai.ScreenAgentBridge
 import uz.assistent.domain.ai.ScreenAgentController
+import uz.assistent.domain.core.SharedEventBus
 import uz.assistent.domain.pipeline.AskPipeline
 import uz.assistent.domain.repository.SettingsRepository
 import uz.assistent.domain.tools.BlockedAppsRuntimeGuard
@@ -36,6 +37,7 @@ import uz.assistent.domain.tools.ScreenAgentLoop
 import uz.assistent.domain.tools.SharedAgentLoop
 import uz.assistent.domain.tools.SmartOpenAppTool
 import uz.assistent.domain.tools.guardBlockedApps
+import uz.assistent.domain.traces.TraceStore
 
 @Singleton
 class PipelineFactoryImpl @Inject constructor(
@@ -45,6 +47,7 @@ class PipelineFactoryImpl @Inject constructor(
     private val phoneAppsGateway: PhoneAppsGateway,
     private val screenAgentController: ScreenAgentController,
     private val deviceControlGateway: DeviceControlGateway,
+    private val traceStore: TraceStore,
     private val client: OkHttpClient,
 ) : PipelineFactory {
     private val usageScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -138,6 +141,9 @@ class PipelineFactoryImpl @Inject constructor(
             tools = activeTools,
             loopGuard = SharedAgentLoop.guard,
             awaitScreenChange = awaitScreenChange,
+            eventBus = SharedEventBus.instance,
+            traceStore = traceStore,
+            selectedModelName = providerNames.first(),
         )
     }
 }

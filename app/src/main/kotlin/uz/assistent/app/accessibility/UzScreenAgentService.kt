@@ -23,11 +23,16 @@ import uz.assistent.domain.ai.ScreenAgentBridge
 import uz.assistent.domain.ai.ScreenAgentDriver
 import uz.assistent.domain.ai.ScreenNodeInfo
 import uz.assistent.domain.ai.ScreenSnapshot
+import uz.assistent.domain.core.JarvisEventType
+import uz.assistent.domain.core.SharedEventBus
+import uz.assistent.domain.skydive.SkydiveAnnotation
+import uz.assistent.domain.skydive.SkydiveRuntime
 import uz.assistent.domain.tools.BlockedAppsPolicy
 import uz.assistent.domain.tools.BlockedAppsRuntimeGuard
 import uz.assistent.domain.tools.HighlightBounds
 import uz.assistent.domain.tools.OverlayHighlightPolicy
 import uz.assistent.domain.tools.ScreenOverlayRuntimeGuard
+import uz.assistent.domain.ultron.UltronSafetyShield
 
 class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
 
@@ -46,6 +51,15 @@ class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
             val pkg = event.packageName?.toString().orEmpty()
             if (BlockedAppsPolicy.isBlockedPackage(pkg, BlockedAppsRuntimeGuard.blockedPackages)) {
                 overlayController?.hide()
+            }
+            ScreenAgentBridge.notifyScreenChanged()
+        } else if (type == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            val pkg = event.packageName?.toString().orEmpty()
+            if (pkg.isNotBlank() && pkg != packageName) {
+                val tookOver = SkydiveRuntime.coordinator.takeoverGuard.onUserInteraction("user_screen_touch")
+                if (tookOver) {
+                    overlayController?.hide()
+                }
             }
             ScreenAgentBridge.notifyScreenChanged()
         } else if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
@@ -110,6 +124,21 @@ class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
         return true
     }
 
+    override fun showAnnotations(annotations: List<SkydiveAnnotation>, durationMs: Long): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val activePkg = root.packageName?.toString().orEmpty()
+        if (!ScreenOverlayRuntimeGuard.enabled ||
+            BlockedAppsPolicy.isBlockedPackage(activePkg, BlockedAppsRuntimeGuard.blockedPackages)
+        ) {
+            overlayController?.hide()
+            return false
+        }
+        val valid = annotations.filter { it.bounds.isValid }
+        if (valid.isEmpty()) return false
+        overlayController?.showAnnotations(valid, durationMs)
+        return true
+    }
+
     override fun hideHighlight() {
         overlayController?.hide()
     }
@@ -119,10 +148,59 @@ class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
         val activePkg = root.packageName?.toString().orEmpty()
         if (BlockedAppsPolicy.isBlockedPackage(activePkg, BlockedAppsRuntimeGuard.blockedPackages)) {
             overlayController?.hide()
+            SharedEventBus.instance.publish(
+                JarvisEventType.SECURITY_ALERT,
+                source = "ultron",
+                payload = mapOf("action" to "tap", "package" to activePkg, "reason" to "blocked_app"),
+            )
             return false
         }
         val target = findTargetNode(root, query) ?: return false
-        return clickNodeOrParent(target)
+        SkydiveRuntime.coordinator.takeoverGuard.beginAgentAction()
+        return try {
+            if (clickNodeOrParent(target)) {
+                true
+            } else {
+                // Ba'zi Flutter/Unity/WebView tugmalari ACTION_CLICK qabul qilmaydi: koordinata bilan bosamiz.
+                val rect = Rect()
+                target.getBoundsInScreen(rect)
+                val bounds = HighlightBounds.fromRaw(rect.left, rect.top, rect.right, rect.bottom) ?: return false
+                tapAtInternal(bounds.centerX.toFloat(), bounds.centerY.toFloat())
+            }
+        } finally {
+            SkydiveRuntime.coordinator.takeoverGuard.endAgentAction()
+        }
+    }
+
+    override fun tapAt(x: Float, y: Float): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val activePkg = root.packageName?.toString().orEmpty()
+        if (BlockedAppsPolicy.isBlockedPackage(activePkg, BlockedAppsRuntimeGuard.blockedPackages)) {
+            overlayController?.hide()
+            SharedEventBus.instance.publish(
+                JarvisEventType.SECURITY_ALERT,
+                source = "ultron",
+                payload = mapOf("action" to "tap_at", "package" to activePkg, "reason" to "blocked_app"),
+            )
+            return false
+        }
+        SkydiveRuntime.coordinator.takeoverGuard.beginAgentAction()
+        return try {
+            tapAtInternal(x, y)
+        } finally {
+            SkydiveRuntime.coordinator.takeoverGuard.endAgentAction()
+        }
+    }
+
+    private fun tapAtInternal(x: Float, y: Float): Boolean {
+        val dm = resources.displayMetrics
+        val safeX = x.coerceIn(0f, (dm.widthPixels - 1).coerceAtLeast(1).toFloat())
+        val safeY = y.coerceIn(0f, (dm.heightPixels - 1).coerceAtLeast(1).toFloat())
+        val path = Path().apply { moveTo(safeX, safeY) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 60L))
+            .build()
+        return dispatchGesture(gesture, null, null)
     }
 
     private fun findTargetNode(root: AccessibilityNodeInfo, query: String): AccessibilityNodeInfo? {
@@ -142,7 +220,11 @@ class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
         val needle = clean.lowercase()
         val candidates = ArrayList<AccessibilityNodeInfo>()
         findMatchingNodes(root, needle, candidates)
-        return candidates.firstOrNull { it.isEnabled } ?: candidates.firstOrNull()
+        return candidates.firstOrNull { nodeLabel(it).lowercase() == needle && it.isEnabled && it.isClickable }
+            ?: candidates.firstOrNull { nodeLabel(it).lowercase() == needle && it.isEnabled }
+            ?: candidates.firstOrNull { it.isEnabled && it.isClickable }
+            ?: candidates.firstOrNull { it.isEnabled }
+            ?: candidates.firstOrNull()
     }
 
     override fun typeText(text: String, targetFieldQuery: String, submitAfter: Boolean): Boolean {
@@ -217,6 +299,19 @@ class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
         val root = rootInActiveWindow ?: return null
         val activePkg = root.packageName?.toString().orEmpty()
         if (BlockedAppsPolicy.isBlockedPackage(activePkg, BlockedAppsRuntimeGuard.blockedPackages)) return null
+        val risk = UltronSafetyShield.inspect(readScreen(), BlockedAppsRuntimeGuard.blockedPackages)
+        if (risk.isBlockedApp || risk.isSensitiveScreen) {
+            SharedEventBus.instance.publish(
+                JarvisEventType.SECURITY_ALERT,
+                source = "ultron",
+                payload = mapOf(
+                    "action" to "screenshot_blocked",
+                    "package" to activePkg,
+                    "signals" to risk.matchedSignals.joinToString(","),
+                ),
+            )
+            return null
+        }
         return suspendCancellableCoroutine { cont ->
             runCatching {
                 takeScreenshot(
@@ -268,6 +363,9 @@ class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
         }
     }
 
+    private fun shouldDisplayNode(node: AccessibilityNodeInfo, label: String): Boolean =
+        label.isNotBlank() || node.isEditable
+
     private fun collectDisplayNodes(
         node: AccessibilityNodeInfo,
         out: MutableList<ScreenNodeInfo>,
@@ -275,28 +373,20 @@ class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
         if (out.size >= 60 || node.isPassword) return
         val label = nodeLabel(node)
         val viewId = node.viewIdResourceName?.substringAfterLast('/').orEmpty()
-        val interesting = label.isNotBlank() || node.isEditable || node.isClickable
-        if (interesting && label.isNotBlank()) {
+        if (shouldDisplayNode(node, label)) {
+            val rect = Rect()
+            node.getBoundsInScreen(rect)
+            val bounds = HighlightBounds.fromRaw(rect.left, rect.top, rect.right, rect.bottom)
             out += ScreenNodeInfo(
                 index = out.size,
-                label = label.take(120),
+                label = label.ifBlank { "Kiritish maydoni" }.take(120),
                 className = node.className?.toString()?.substringAfterLast('.').orEmpty(),
                 clickable = node.isClickable,
                 editable = node.isEditable,
                 scrollable = node.isScrollable,
                 focused = node.isFocused,
                 viewId = viewId,
-            )
-        } else if (node.isEditable && label.isBlank()) {
-            out += ScreenNodeInfo(
-                index = out.size,
-                label = "Kiritish maydoni",
-                className = node.className?.toString()?.substringAfterLast('.').orEmpty(),
-                clickable = node.isClickable,
-                editable = true,
-                scrollable = node.isScrollable,
-                focused = node.isFocused,
-                viewId = viewId,
+                bounds = bounds,
             )
         }
         for (i in 0 until node.childCount) {
@@ -311,7 +401,7 @@ class UzScreenAgentService : AccessibilityService(), ScreenAgentDriver {
     ) {
         if (out.size >= 60 || node.isPassword) return
         val label = nodeLabel(node)
-        if (label.isNotBlank() || node.isEditable) {
+        if (shouldDisplayNode(node, label)) {
             out += node
         }
         for (i in 0 until node.childCount) {

@@ -8,6 +8,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -18,6 +19,8 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
+import uz.assistent.domain.skydive.AnnotationStyle
+import uz.assistent.domain.skydive.SkydiveAnnotation
 import uz.assistent.domain.tools.HighlightBounds
 import uz.assistent.domain.tools.HighlightTone
 import uz.assistent.domain.tools.OverlayHighlightPolicy
@@ -47,7 +50,33 @@ class OverlayHighlightController(
         tone: HighlightTone = HighlightTone.NORMAL,
     ) {
         if (!bounds.isValid) return
-        val run = Runnable { showInternal(bounds, label, tone) }
+        val style = if (tone == HighlightTone.DANGEROUS) {
+            AnnotationStyle.DANGER_WARNING
+        } else if (bounds.preferCircle) {
+            AnnotationStyle.CIRCLE_FOCUS
+        } else {
+            AnnotationStyle.HIGHLIGHT_BOX
+        }
+        showAnnotations(
+            annotations = listOf(
+                SkydiveAnnotation(
+                    bounds = bounds,
+                    label = label,
+                    style = style,
+                    tone = tone,
+                ),
+            ),
+            durationMs = OverlayHighlightPolicy.AUTO_HIDE_MS,
+        )
+    }
+
+    fun showAnnotations(
+        annotations: List<SkydiveAnnotation>,
+        durationMs: Long = 3_500L,
+    ) {
+        val valid = annotations.filter { it.bounds.isValid }
+        if (valid.isEmpty()) return
+        val run = Runnable { showAnnotationsInternal(valid, durationMs.coerceIn(500L, 12_000L)) }
         if (Looper.myLooper() == Looper.getMainLooper()) {
             run.run()
         } else {
@@ -78,21 +107,24 @@ class OverlayHighlightController(
         }
     }
 
-    private fun showInternal(
-        rawBounds: HighlightBounds,
-        label: String,
-        tone: HighlightTone,
+    private fun showAnnotationsInternal(
+        rawAnnotations: List<SkydiveAnnotation>,
+        durationMs: Long,
     ) {
         val wm = windowManager ?: return
         val view = overlayView ?: HighlightOverlayView(service).also { overlayView = it }
 
         val metrics = service.resources.displayMetrics
         val padPx = (6 * metrics.density).toInt()
-        val safeBounds = rawBounds.expandedAndClamped(
-            paddingPx = padPx,
-            screenWidth = metrics.widthPixels,
-            screenHeight = metrics.heightPixels,
-        )
+        val safeAnnotations = rawAnnotations.map { ann ->
+            ann.copy(
+                bounds = ann.bounds.expandedAndClamped(
+                    paddingPx = padPx,
+                    screenWidth = metrics.widthPixels,
+                    screenHeight = metrics.heightPixels,
+                ),
+            )
+        }
 
         if (!isAttached) {
             val lp = WindowManager.LayoutParams(
@@ -117,8 +149,8 @@ class OverlayHighlightController(
         }
 
         mainHandler.removeCallbacks(autoHideRunnable)
-        view.updateHighlight(safeBounds, label, tone)
-        mainHandler.postDelayed(autoHideRunnable, OverlayHighlightPolicy.AUTO_HIDE_MS)
+        view.updateAnnotations(safeAnnotations)
+        mainHandler.postDelayed(autoHideRunnable, durationMs)
     }
 
     private fun hideInternal() {
@@ -167,17 +199,27 @@ private class HighlightOverlayView(context: Context) : View(context) {
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
 
-    private var targetBounds: HighlightBounds? = null
-    private var labelText: String = ""
-    private var tone: HighlightTone = HighlightTone.NORMAL
+    private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val stepCirclePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.rgb(14, 165, 233)
+    }
+    private val stepTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 12f * density
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        textAlign = Paint.Align.CENTER
+    }
+    private val arrowPath = Path()
+
+    private var annotations: List<SkydiveAnnotation> = emptyList()
     private var animProgress: Float = 1f
     private var activeAnimator: ValueAnimator? = null
 
-    fun updateHighlight(bounds: HighlightBounds, label: String, tone: HighlightTone) {
-        this.targetBounds = bounds
-        this.labelText = label
-        this.tone = tone
-        applyToneColors(tone)
+    fun updateAnnotations(items: List<SkydiveAnnotation>) {
+        this.annotations = items
         startEnterAnimation()
     }
 
@@ -224,17 +266,29 @@ private class HighlightOverlayView(context: Context) : View(context) {
         super.onDetachedFromWindow()
     }
 
-    private fun applyToneColors(tone: HighlightTone) {
-        when (tone) {
-            HighlightTone.NORMAL -> {
-                strokePaint.color = Color.rgb(14, 165, 233)
-                fillPaint.color = Color.argb(38, 14, 165, 233)
-                badgePaint.color = Color.argb(232, 15, 23, 42)
-            }
-            HighlightTone.DANGEROUS -> {
+    private fun applyToneColors(tone: HighlightTone, style: AnnotationStyle) {
+        val isDanger = tone == HighlightTone.DANGEROUS || style == AnnotationStyle.DANGER_WARNING
+        when {
+            isDanger -> {
                 strokePaint.color = Color.rgb(220, 38, 38)
                 fillPaint.color = Color.argb(46, 220, 38, 38)
                 badgePaint.color = Color.argb(238, 127, 29, 29)
+                arrowPaint.color = Color.rgb(248, 113, 113)
+                stepCirclePaint.color = Color.rgb(220, 38, 38)
+            }
+            style == AnnotationStyle.STEP_BADGE -> {
+                strokePaint.color = Color.rgb(56, 211, 216)
+                fillPaint.color = Color.argb(38, 56, 211, 216)
+                badgePaint.color = Color.argb(236, 11, 22, 34)
+                arrowPaint.color = Color.rgb(56, 211, 216)
+                stepCirclePaint.color = Color.rgb(14, 165, 233)
+            }
+            else -> {
+                strokePaint.color = Color.rgb(14, 165, 233)
+                fillPaint.color = Color.argb(38, 14, 165, 233)
+                badgePaint.color = Color.argb(232, 15, 23, 42)
+                arrowPaint.color = Color.rgb(56, 211, 216)
+                stepCirclePaint.color = Color.rgb(14, 165, 233)
             }
         }
     }
@@ -259,29 +313,70 @@ private class HighlightOverlayView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        val b = targetBounds ?: return
+        if (annotations.isEmpty()) return
+        for (ann in annotations) {
+            drawAnnotation(canvas, ann)
+        }
+    }
+
+    private fun drawAnnotation(canvas: Canvas, ann: SkydiveAnnotation) {
+        val b = ann.bounds
         if (!b.isValid) return
+        applyToneColors(ann.tone, ann.style)
 
         val cx = b.centerX.toFloat()
         val cy = b.centerY.toFloat()
         val halfW = (b.width / 2f) * animProgress
         val halfH = (b.height / 2f) * animProgress
+        val corner = 14f * density
 
-        if (b.preferCircle) {
-            val radius = maxOf(halfW, halfH)
-            canvas.drawCircle(cx, cy, radius, fillPaint)
-            canvas.drawCircle(cx, cy, radius, strokePaint)
-        } else {
-            val corner = 14f * density
-            rect.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
-            canvas.drawRoundRect(rect, corner, corner, fillPaint)
-            canvas.drawRoundRect(rect, corner, corner, strokePaint)
+        when (ann.style) {
+            AnnotationStyle.CIRCLE_FOCUS -> {
+                val radius = maxOf(halfW, halfH)
+                canvas.drawCircle(cx, cy, radius, fillPaint)
+                canvas.drawCircle(cx, cy, radius, strokePaint)
+            }
+            AnnotationStyle.CALLOUT_LABEL -> {
+                val dotRadius = 6f * density
+                canvas.drawCircle(cx, cy, dotRadius, arrowPaint)
+            }
+            AnnotationStyle.POINTER_ARROW -> {
+                rect.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
+                canvas.drawRoundRect(rect, corner, corner, fillPaint)
+                canvas.drawRoundRect(rect, corner, corner, strokePaint)
+                drawPointerArrow(canvas, b)
+            }
+            AnnotationStyle.STEP_BADGE,
+            AnnotationStyle.HIGHLIGHT_BOX,
+            AnnotationStyle.DANGER_WARNING -> {
+                if (b.preferCircle && ann.style != AnnotationStyle.STEP_BADGE) {
+                    val radius = maxOf(halfW, halfH)
+                    canvas.drawCircle(cx, cy, radius, fillPaint)
+                    canvas.drawCircle(cx, cy, radius, strokePaint)
+                } else {
+                    rect.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
+                    canvas.drawRoundRect(rect, corner, corner, fillPaint)
+                    canvas.drawRoundRect(rect, corner, corner, strokePaint)
+                }
+            }
         }
 
+        val step = ann.stepNumber
+        if (step != null && step > 0) {
+            val badgeR = 13f * density
+            val bx = (b.left + badgeR * 0.6f).coerceIn(badgeR + 4f * density, (width - badgeR - 4f * density).coerceAtLeast(badgeR))
+            val by = (b.top - badgeR * 0.4f).coerceIn(badgeR + 4f * density, (height - badgeR - 4f * density).coerceAtLeast(badgeR))
+            canvas.drawCircle(bx, by, badgeR, stepCirclePaint)
+            val sfm = stepTextPaint.fontMetrics
+            val textY = by - (sfm.ascent + sfm.descent) / 2f
+            canvas.drawText(step.toString(), bx, textY, stepTextPaint)
+        }
+
+        val labelText = ann.label
         if (labelText.isBlank()) return
         val hPad = 12f * density
         val vPad = 6f * density
-        val gap = 8f * density
+        val gap = if (ann.style == AnnotationStyle.POINTER_ARROW) 22f * density else 8f * density
         val textW = textPaint.measureText(labelText)
         val fm = textPaint.fontMetrics
         val textH = fm.descent - fm.ascent
@@ -301,6 +396,27 @@ private class HighlightOverlayView(context: Context) : View(context) {
         canvas.drawRoundRect(labelRect, pillH / 2f, pillH / 2f, badgePaint)
         val baseline = pillTop + vPad - fm.ascent
         canvas.drawText(labelText, pillLeft + hPad, baseline, textPaint)
+    }
+
+    private fun drawPointerArrow(canvas: Canvas, b: HighlightBounds) {
+        val cx = b.centerX.toFloat()
+        val arrowLen = 14f * density
+        val arrowHalfW = 8f * density
+        val placeAbove = b.shouldPlaceLabelAbove(height, (56f * density).toInt())
+        arrowPath.reset()
+        if (placeAbove) {
+            val tipY = (b.top - 4f * density).coerceAtLeast(arrowLen + 4f * density)
+            arrowPath.moveTo(cx, tipY)
+            arrowPath.lineTo(cx - arrowHalfW, tipY - arrowLen)
+            arrowPath.lineTo(cx + arrowHalfW, tipY - arrowLen)
+        } else {
+            val tipY = (b.bottom + 4f * density).coerceAtMost((height - arrowLen - 4f * density).coerceAtLeast(4f * density))
+            arrowPath.moveTo(cx, tipY)
+            arrowPath.lineTo(cx - arrowHalfW, tipY + arrowLen)
+            arrowPath.lineTo(cx + arrowHalfW, tipY + arrowLen)
+        }
+        arrowPath.close()
+        canvas.drawPath(arrowPath, arrowPaint)
     }
 
     companion object {

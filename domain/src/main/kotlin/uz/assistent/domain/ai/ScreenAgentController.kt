@@ -5,6 +5,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import uz.assistent.domain.model.Attachment
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import uz.assistent.domain.skydive.SkydiveAnnotation
+import uz.assistent.domain.tools.HighlightBounds
 
 data class ScreenNodeInfo(
     val index: Int,
@@ -15,6 +17,7 @@ data class ScreenNodeInfo(
     val scrollable: Boolean,
     val focused: Boolean,
     val viewId: String = "",
+    val bounds: HighlightBounds? = null,
 )
 
 data class ScreenSnapshot(
@@ -39,7 +42,8 @@ data class ScreenSnapshot(
                     }.joinToString(",")
                     val tag = if (flags.isNotBlank()) " [$flags]" else ""
                     val idTag = if (node.viewId.isNotBlank()) " (id=${node.viewId})" else ""
-                    appendLine("#${node.index}: ${node.label}$idTag$tag")
+                    val coordTag = node.bounds?.takeIf { it.isValid }?.let { " @(${it.centerX},${it.centerY})" }.orEmpty()
+                    appendLine("#${node.index}: ${node.label}$idTag$coordTag$tag")
                 }
             }
         }.trim()
@@ -49,8 +53,12 @@ data class ScreenSnapshot(
 interface ScreenAgentDriver {
     fun readScreen(): ScreenSnapshot
     fun highlightTarget(query: String, dangerous: Boolean = false): Boolean = false
+    fun showAnnotation(annotation: SkydiveAnnotation): Boolean =
+        showAnnotations(listOf(annotation))
+    fun showAnnotations(annotations: List<SkydiveAnnotation>, durationMs: Long = 3_500L): Boolean = false
     fun hideHighlight() = Unit
     fun tap(query: String): Boolean
+    fun tapAt(x: Float, y: Float): Boolean = false
     fun typeText(text: String, targetFieldQuery: String = "", submitAfter: Boolean = false): Boolean
     fun scroll(forward: Boolean = true): Boolean
     fun pressBack(): Boolean
@@ -93,8 +101,12 @@ interface ScreenAgentController {
     fun isEnabled(): Boolean
     fun readScreen(): ScreenSnapshot?
     fun highlightTarget(query: String, dangerous: Boolean = false): Boolean = false
+    fun showAnnotation(annotation: SkydiveAnnotation): Boolean =
+        showAnnotations(listOf(annotation))
+    fun showAnnotations(annotations: List<SkydiveAnnotation>, durationMs: Long = 3_500L): Boolean = false
     fun hideHighlight() = Unit
     fun tap(query: String): Boolean
+    fun tapAt(x: Float, y: Float): Boolean = false
     fun typeText(text: String, targetFieldQuery: String = "", submitAfter: Boolean = false): Boolean
     fun scroll(forward: Boolean = true): Boolean
     fun pressBack(): Boolean

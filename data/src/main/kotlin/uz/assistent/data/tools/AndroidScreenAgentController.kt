@@ -10,6 +10,12 @@ import kotlinx.coroutines.flow.StateFlow
 import uz.assistent.domain.ai.ScreenAgentBridge
 import uz.assistent.domain.ai.ScreenAgentController
 import uz.assistent.domain.ai.ScreenSnapshot
+import uz.assistent.domain.skydive.SkydiveAnnotation
+import uz.assistent.domain.tools.BlockedAppsRuntimeGuard
+import uz.assistent.domain.ultron.ActionVerification
+import uz.assistent.domain.ultron.ScreenRiskAssessment
+import uz.assistent.domain.ultron.UltronSafetyShield
+import uz.assistent.domain.ultron.UltronScreenVerifier
 
 @Singleton
 class AndroidScreenAgentController @Inject constructor(
@@ -36,11 +42,20 @@ class AndroidScreenAgentController @Inject constructor(
     override fun highlightTarget(query: String, dangerous: Boolean): Boolean =
         ScreenAgentBridge.current()?.highlightTarget(query, dangerous) ?: false
 
+    override fun showAnnotation(annotation: SkydiveAnnotation): Boolean =
+        ScreenAgentBridge.current()?.showAnnotation(annotation) ?: false
+
+    override fun showAnnotations(annotations: List<SkydiveAnnotation>, durationMs: Long): Boolean =
+        ScreenAgentBridge.current()?.showAnnotations(annotations, durationMs) ?: false
+
     override fun hideHighlight() {
         ScreenAgentBridge.current()?.hideHighlight()
     }
 
     override fun tap(query: String): Boolean = ScreenAgentBridge.current()?.tap(query) ?: false
+
+    override fun tapAt(x: Float, y: Float): Boolean =
+        ScreenAgentBridge.current()?.tapAt(x, y) ?: false
 
     override fun typeText(text: String, targetFieldQuery: String, submitAfter: Boolean): Boolean =
         ScreenAgentBridge.current()?.typeText(text, targetFieldQuery, submitAfter) ?: false
@@ -54,4 +69,14 @@ class AndroidScreenAgentController @Inject constructor(
 
     override suspend fun captureScreenshot(): uz.assistent.domain.model.Attachment? =
         ScreenAgentBridge.current()?.captureScreenshot()
+
+    fun inspectScreenRisk(): ScreenRiskAssessment? {
+        val snapshot = readScreen() ?: return null
+        return UltronSafetyShield.inspect(snapshot, BlockedAppsRuntimeGuard.blockedPackages)
+    }
+
+    fun verifyLastAction(before: ScreenSnapshot, expectedPackage: String? = null): ActionVerification? {
+        val after = readScreen() ?: return null
+        return UltronScreenVerifier.verifyActionEffect(before, after, expectedPackage)
+    }
 }

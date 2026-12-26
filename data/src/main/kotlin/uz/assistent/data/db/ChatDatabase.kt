@@ -239,6 +239,41 @@ interface UserDao {
     suspend fun updateProfile(id: Long, name: String, avatarPath: String?)
 }
 
+@Entity(
+    tableName = "execution_traces",
+    indices = [Index(value = ["createdAtMs"])],
+)
+data class ExecutionTraceEntity(
+    @PrimaryKey val id: String,
+    val promptSummary: String,
+    val domain: String,
+    val complexityTier: String,
+    val selectedModel: String,
+    val usedToolsJson: String = "[]",
+    val spansJson: String = "[]",
+    val latencyMs: Long = 0L,
+    val promptTokens: Int = 0,
+    val completionTokens: Int = 0,
+    val succeeded: Boolean = true,
+    val errorSummary: String = "",
+    val createdAtMs: Long,
+)
+
+@Dao
+interface TraceDao {
+    @Query("SELECT * FROM execution_traces ORDER BY createdAtMs DESC LIMIT :limit")
+    fun observeRecent(limit: Int): Flow<List<ExecutionTraceEntity>>
+
+    @Query("SELECT * FROM execution_traces ORDER BY createdAtMs DESC LIMIT :limit")
+    suspend fun listRecent(limit: Int): List<ExecutionTraceEntity>
+
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: ExecutionTraceEntity)
+
+    @Query("DELETE FROM execution_traces")
+    suspend fun clear()
+}
+
 val MIGRATION_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE conversations ADD COLUMN spaceId INTEGER")
@@ -307,6 +342,31 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
     }
 }
 
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS execution_traces (
+                id TEXT NOT NULL PRIMARY KEY,
+                promptSummary TEXT NOT NULL,
+                domain TEXT NOT NULL,
+                complexityTier TEXT NOT NULL,
+                selectedModel TEXT NOT NULL,
+                usedToolsJson TEXT NOT NULL DEFAULT '[]',
+                spansJson TEXT NOT NULL DEFAULT '[]',
+                latencyMs INTEGER NOT NULL DEFAULT 0,
+                promptTokens INTEGER NOT NULL DEFAULT 0,
+                completionTokens INTEGER NOT NULL DEFAULT 0,
+                succeeded INTEGER NOT NULL DEFAULT 1,
+                errorSummary TEXT NOT NULL DEFAULT '',
+                createdAtMs INTEGER NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_execution_traces_createdAtMs ON execution_traces (createdAtMs)")
+    }
+}
+
 @Database(
     entities = [
         ConversationEntity::class,
@@ -315,8 +375,9 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
         MemoryEntity::class,
         ToolLogEntity::class,
         UserEntity::class,
+        ExecutionTraceEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -325,4 +386,5 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun memoryDao(): MemoryDao
     abstract fun toolLogDao(): ToolLogDao
     abstract fun userDao(): UserDao
+    abstract fun traceDao(): TraceDao
 }

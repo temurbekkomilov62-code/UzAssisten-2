@@ -49,13 +49,27 @@ import uz.assistent.domain.ai.ToolResult
 import uz.assistent.domain.model.PhoneAppActionKind
 import uz.assistent.domain.model.PhoneAppActionPayload
 import uz.assistent.domain.model.UserAccountProfile
+import uz.assistent.domain.freebuff.FileCandidate
+import uz.assistent.domain.freebuff.FreeBuffFilePicker
+import uz.assistent.domain.freebuff.FreeBuffOrchestrator
+import uz.assistent.domain.freebuff.FreeBuffPatchEngine
+import uz.assistent.domain.freebuff.FreeBuffReviewer
+import uz.assistent.domain.freebuff.PatchStatus
 import uz.assistent.domain.repository.SettingsRepository
+import uz.assistent.domain.skydive.AnnotationStyle
+import uz.assistent.domain.skydive.SkydiveActionKind
+import uz.assistent.domain.skydive.SkydiveAnnotation
+import uz.assistent.domain.skydive.SkydiveMode
+import uz.assistent.domain.skydive.SkydiveReflexEngine
+import uz.assistent.domain.skydive.SkydiveRuntime
 import uz.assistent.domain.tools.DangerousActionPolicy
+import uz.assistent.domain.tools.HighlightTone
 import uz.assistent.domain.tools.MakeCallTool
 import uz.assistent.domain.tools.MathEvaluator
 import uz.assistent.core.ui.ConnectorTokensStore
 import uz.assistent.domain.tools.SearchContactsTool
 import uz.assistent.domain.tools.SendSmsTool
+import uz.assistent.domain.ultron.UltronNodeGrounder
 
 @Singleton
 class AgentToolRegistry @Inject constructor(
@@ -105,6 +119,13 @@ class AgentToolRegistry @Inject constructor(
             ScreenScrollTool(screenAgent),
             ScreenNavigateTool(screenAgent),
             ScreenScreenshotTool(context, screenAgent),
+            ScreenAnnotateTool(screenAgent),
+            SkydiveModeTool(),
+            SkydiveReflexTool(screenAgent),
+            FreeBuffPlanTool(),
+            FreeBuffPickFilesTool(),
+            FreeBuffDiffTool(),
+            FreeBuffPatchTool(),
             ScheduleRoutineTool(context),
             ListRoutinesTool(context),
             CancelRoutineTool(context),
@@ -541,6 +562,13 @@ private class ScreenTapTool(
         if (!screenAgent.isEnabled()) {
             return ToolResult("Ekran agenti ruxsati yoqilmagan.", "Bosish", "Ruxsat yo'q")
         }
+        if (SkydiveRuntime.coordinator.takeoverGuard.takeoverActive.value) {
+            return ToolResult(
+                output = "Foydalanuvchi boshqaruvni qo'lga olgan. Davom etish uchun skydive_mode='resume' chaqiring.",
+                displayInput = "Takeover",
+                displayOutput = "To'xtatilgan",
+            )
+        }
         val query = (args["target"] ?: args["label"] ?: args["text"] ?: args.values.firstOrNull().orEmpty()).trim()
         if (query.isBlank()) return ToolResult("Bosiladigan element nomi berilmadi.", "", "Xato")
         if (DangerousActionPolicy.isDangerousScreenTap(query)) {
@@ -648,6 +676,277 @@ private class ScreenNavigateTool(
             output = if (ok) "Navigatsiya bajarildi: $act" else "Bajarib bo'lmadi.",
             displayInput = act,
             displayOutput = if (ok) "Bajarildi" else "Xato",
+        )
+    }
+}
+
+private class ScreenAnnotateTool(
+    private val screenAgent: ScreenAgentController,
+) : AgentTool {
+    override val name = "screen_annotate"
+    override val description = "Ekranga tegmasdan tugma yoki elementga strelka, ramka, doira yoki qadam raqami chizib ko'rsatish (Skydive vizual yo'riqnoma)"
+    override val parametersHint = "{\"target\": \"Wi-Fi\", \"label\": \"Shu yerni bosing\", \"style\": \"arrow|box|circle|step|danger\", \"step\": \"1\"}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult {
+        if (!screenAgent.isEnabled()) {
+            return ToolResult("Ekran agenti ruxsati yoqilmagan.", "Belgilash", "Ruxsat yo'q")
+        }
+        val query = (args["target"] ?: args["query"] ?: args.values.firstOrNull().orEmpty()).trim()
+        if (query.isBlank()) return ToolResult("Belgilash uchun element nomi berilmadi.", "", "Xato")
+        val snap = screenAgent.readScreen()
+            ?: return ToolResult("Ekranni o'qib bo'lmadi.", query, "Xato")
+        val grounded = UltronNodeGrounder.ground(snap, query)
+            ?: return ToolResult("Ekranda '$query' elementi topilmadi.", query, "Topilmadi")
+        val bounds = grounded.node.bounds?.takeIf { it.isValid }
+            ?: return ToolResult("Element koordinatalari aniqlanmadi.", query, "Koordinata yo'q")
+
+        val styleRaw = (args["style"] ?: "arrow").lowercase()
+        val style = when {
+            styleRaw.contains("box") -> AnnotationStyle.HIGHLIGHT_BOX
+            styleRaw.contains("circle") || styleRaw.contains("doira") -> AnnotationStyle.CIRCLE_FOCUS
+            styleRaw.contains("step") || styleRaw.contains("qadam") -> AnnotationStyle.STEP_BADGE
+            styleRaw.contains("danger") || styleRaw.contains("xavf") -> AnnotationStyle.DANGER_WARNING
+            styleRaw.contains("label") -> AnnotationStyle.CALLOUT_LABEL
+            else -> AnnotationStyle.POINTER_ARROW
+        }
+        val tone = if (style == AnnotationStyle.DANGER_WARNING || DangerousActionPolicy.isDangerousScreenTap(query)) {
+            HighlightTone.DANGEROUS
+        } else {
+            HighlightTone.NORMAL
+        }
+        val label = (args["label"] ?: grounded.node.label).trim()
+        val step = args["step"]?.toIntOrNull()
+        val shown = screenAgent.showAnnotation(
+            SkydiveAnnotation(
+                bounds = bounds,
+                label = label,
+                style = style,
+                tone = tone,
+                stepNumber = step,
+            ),
+        )
+        return ToolResult(
+            output = if (shown) "Ekranda '${grounded.node.label}' elementi vizual belgilandi." else "Overlay ruxsati yoki bloklangan ilova sababli belgilab bo'lmadi.",
+            displayInput = grounded.node.label,
+            displayOutput = if (shown) "Belgilandi" else "Bloklangan",
+        )
+    }
+}
+
+private class SkydiveModeTool : AgentTool {
+    override val name = "skydive_mode"
+    override val description = "Skydive ish rejimini boshqarish: observe (faqat kuzatish), guide (vizual yo'riqnoma), autopilot (bajarish), stop (to'xtatish), resume (davom ettirish)"
+    override val parametersHint = "{\"mode\": \"observe|guide|autopilot|stop|resume\"}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult {
+        val raw = (args["mode"] ?: args.values.firstOrNull().orEmpty()).trim().lowercase()
+        val coordinator = SkydiveRuntime.coordinator
+        return when {
+            raw.contains("stop") || raw.contains("to'xta") || raw.contains("pause") -> {
+                coordinator.takeoverGuard.triggerTakeover("tool_stop")
+                ToolResult("Skydive to'xtatildi, boshqaruv foydalanuvchida.", "stop", "To'xtatildi")
+            }
+            raw.contains("resume") || raw.contains("davom") -> {
+                coordinator.takeoverGuard.resumeControl()
+                ToolResult("Skydive boshqaruvi qayta yoqildi (${coordinator.mode.value.name}).", "resume", "Faol")
+            }
+            raw.contains("guide") || raw.contains("annotate") || raw.contains("ko'rsat") -> {
+                coordinator.setMode(SkydiveMode.ANNOTATE_GUIDE)
+                ToolResult("Skydive Yo'l ko'rsatuvchi (ANNOTATE_GUIDE) rejimiga o'tdi.", "guide", "Yo'riqnoma")
+            }
+            raw.contains("auto") || raw.contains("pilot") -> {
+                coordinator.setMode(SkydiveMode.AUTOPILOT)
+                coordinator.takeoverGuard.resumeControl()
+                ToolResult("Skydive Avtopilot (AUTOPILOT) rejimiga o'tdi.", "autopilot", "Avtopilot")
+            }
+            else -> {
+                coordinator.setMode(SkydiveMode.OBSERVE_ONLY)
+                ToolResult("Skydive Faqat kuzatish (OBSERVE_ONLY) rejimiga o'tdi.", "observe", "Kuzatish")
+            }
+        }
+    }
+}
+
+private class SkydiveReflexTool(
+    private val screenAgent: ScreenAgentController,
+) : AgentTool {
+    override val name = "skydive_reflex"
+    override val description = "Tezkor mahalliy Skydive refleks buyrug'ini bajarish (to'xta, ortga, bosh sahifa, pastga, tepaga, '<element> qayerda?')"
+    override val parametersHint = "{\"utterance\": \"Tungi rejim qayerda?\"}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult {
+        val utterance = (args["utterance"] ?: args["command"] ?: args.values.firstOrNull().orEmpty()).trim()
+        val snap = if (screenAgent.isEnabled()) screenAgent.readScreen() else null
+        val match = SkydiveReflexEngine.evaluate(utterance, snap)
+            ?: return ToolResult("Bu buyruq uchun tezkor refleks topilmadi.", utterance, "Refleks yo'q")
+
+        val coordinator = SkydiveRuntime.coordinator
+        val executed = when (match.action) {
+            SkydiveActionKind.STOP_TAKEOVER -> {
+                coordinator.takeoverGuard.triggerTakeover("reflex_stop")
+                screenAgent.hideHighlight()
+                true
+            }
+            SkydiveActionKind.BACK -> screenAgent.isEnabled() && screenAgent.pressBack()
+            SkydiveActionKind.HOME -> screenAgent.isEnabled() && screenAgent.pressHome()
+            SkydiveActionKind.SCROLL -> screenAgent.isEnabled() && screenAgent.scroll(match.scrollForward)
+            SkydiveActionKind.SWITCH_MODE -> {
+                match.newMode?.let { coordinator.setMode(it) }
+                true
+            }
+            SkydiveActionKind.ANNOTATE -> {
+                val ann = match.annotation
+                ann != null && screenAgent.isEnabled() && screenAgent.showAnnotation(ann)
+            }
+            SkydiveActionKind.READ_SCREEN -> snap != null
+            else -> false
+        }
+        return ToolResult(
+            output = if (executed) match.replyUz else "${match.replyUz} (bajarish uchun ruxsat yoki element yetishmadi)",
+            displayInput = utterance.take(40),
+            displayOutput = match.action.name,
+        )
+    }
+}
+
+private class FreeBuffPlanTool : AgentTool {
+    override val name = "freebuff_plan"
+    override val description = "FreeBuff ko'p agentli dasturlash rejasini tuzish (file-picker -> planner -> editor -> reviewer -> commander)"
+    override val parametersHint = "{\"task\": \"Vazifa tavsifi\", \"files\": \"app/Main.kt, domain/Auth.kt\"}"
+
+    private val orchestrator = FreeBuffOrchestrator()
+
+    override suspend fun execute(args: Map<String, String>): ToolResult {
+        val task = (args["task"] ?: args["goal"] ?: args.values.firstOrNull().orEmpty()).trim()
+        if (task.isBlank()) return ToolResult("Vazifa tavsifi berilmadi.", "", "Xato")
+        val rawFiles = (args["files"] ?: "").split(',', '\n', ';')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        val candidates = rawFiles.map { FileCandidate(path = it) }
+        val plan = orchestrator.createPlan(task = task, candidates = candidates)
+        val out = buildString {
+            appendLine("FreeBuff rejasi: ${plan.task}")
+            if (plan.selectedFiles.isNotEmpty()) {
+                appendLine("Tanlangan fayllar (${plan.selectedFiles.size}):")
+                plan.selectedFiles.forEach { f ->
+                    appendLine("- ${f.path} (ball=${f.score}, ~${f.estimatedTokens} token)")
+                }
+            }
+            appendLine("Bosqichlar:")
+            plan.steps.forEach { s ->
+                appendLine("${s.order}. [${s.role.id}] ${s.titleUz} (${s.role.preferredTier.name}) — ${s.inputSummary}")
+            }
+        }.trim()
+        return ToolResult(
+            output = out,
+            displayInput = task.take(40),
+            displayOutput = "${plan.steps.size} bosqich",
+        )
+    }
+}
+
+private class FreeBuffPickFilesTool : AgentTool {
+    override val name = "freebuff_pick_files"
+    override val description = "Berilgan fayllar ro'yxatidan vazifaga eng moslarini token byudjeti bilan saralash (FreeBuff file-picker)"
+    override val parametersHint = "{\"query\": \"screen agent\", \"files\": \"a.kt, b.kt, c.kt\", \"max_files\": \"6\"}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult {
+        val query = (args["query"] ?: args["task"] ?: "").trim()
+        val rawFiles = (args["files"] ?: "").split(',', '\n', ';')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        val maxFiles = args["max_files"]?.toIntOrNull()?.coerceIn(1, 20) ?: 8
+        val budget = args["token_budget"]?.toIntOrNull()?.coerceIn(500, 64_000) ?: 12_000
+        if (rawFiles.isEmpty()) return ToolResult("Fayllar ro'yxati bo'sh.", query, "Xato")
+        val picked = FreeBuffFilePicker.pickFiles(
+            query = query,
+            candidates = rawFiles.map { FileCandidate(path = it) },
+            maxFiles = maxFiles,
+            tokenBudget = budget,
+        )
+        val out = if (picked.isEmpty()) {
+            "Mos fayl topilmadi."
+        } else {
+            picked.joinToString("\n") { "- ${it.path} (ball=${it.score}, ~${it.estimatedTokens} token)" }
+        }
+        return ToolResult(
+            output = out,
+            displayInput = query.take(40),
+            displayOutput = "${picked.size} fayl",
+        )
+    }
+}
+
+private class FreeBuffDiffTool : AgentTool {
+    override val name = "freebuff_diff"
+    override val description = "Eski va yangi kod o'rtasida unified diff yaratish va FreeBuff reviewer orqali xavfsizlik/qavs/secret tekshiruvini bajarish"
+    override val parametersHint = "{\"path\": \"Demo.kt\", \"before\": \"...\", \"after\": \"...\"}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult {
+        val path = (args["path"] ?: "file.kt").trim().ifBlank { "file.kt" }
+        val before = args["before"] ?: ""
+        val after = args["after"] ?: ""
+        val diff = FreeBuffPatchEngine.createUnifiedDiff(path, before, after)
+        val report = FreeBuffReviewer.reviewPatch(path, before, after, diff)
+        val out = buildString {
+            appendLine("Reviewer: ${report.summaryUz} (xavf: ${report.riskLevel.name})")
+            if (report.issues.isNotEmpty()) {
+                report.issues.forEach { issue ->
+                    appendLine("! [${issue.code}] ${issue.messageUz}")
+                }
+            }
+            if (diff.isNotBlank()) {
+                appendLine()
+                append(diff)
+            } else {
+                appendLine("O'zgarish yo'q.")
+            }
+        }.trim()
+        return ToolResult(
+            output = out,
+            displayInput = path,
+            displayOutput = if (report.approved) "Tasdiqlandi" else "Rad etildi",
+        )
+    }
+}
+
+private class FreeBuffPatchTool : AgentTool {
+    override val name = "freebuff_patch"
+    override val description = "Strict str_replace yoki SEARCH/REPLACE bloki orqali aniq tahrir qo'llash va unified diff + review natijasini qaytarish"
+    override val parametersHint = "{\"path\": \"Demo.kt\", \"original\": \"...\", \"search\": \"...\", \"replace\": \"...\"}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult {
+        val path = (args["path"] ?: "file.kt").trim().ifBlank { "file.kt" }
+        val original = args["original"] ?: return ToolResult("original matn berilmadi.", path, "Xato")
+        val rawBlocks = args["blocks"].orEmpty()
+        val patch = if (rawBlocks.isNotBlank()) {
+            val blocks = FreeBuffPatchEngine.parseSearchReplaceBlocks(rawBlocks)
+            FreeBuffPatchEngine.applyBlocks(original, blocks, path)
+        } else {
+            val search = args["search"] ?: return ToolResult("search yoki blocks berilmadi.", path, "Xato")
+            val replace = args["replace"] ?: ""
+            FreeBuffPatchEngine.applyStrictReplace(original, search, replace, path)
+        }
+        if (patch.status != PatchStatus.APPLIED) {
+            return ToolResult(
+                output = "Patch qo'llanmadi (${patch.status.name}): ${patch.messageUz}",
+                displayInput = path,
+                displayOutput = patch.status.name,
+            )
+        }
+        val review = FreeBuffReviewer.reviewPatch(path, original, patch.updatedContent, patch.unifiedDiff)
+        val out = buildString {
+            appendLine(patch.messageUz)
+            appendLine("Reviewer: ${review.summaryUz}")
+            if (patch.unifiedDiff.isNotBlank()) {
+                appendLine()
+                append(patch.unifiedDiff)
+            }
+        }.trim()
+        return ToolResult(
+            output = out,
+            displayInput = path,
+            displayOutput = if (review.approved) "+${patch.addedLines}/-${patch.removedLines}" else "Review rad etdi",
         )
     }
 }

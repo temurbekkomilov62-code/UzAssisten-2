@@ -22,10 +22,13 @@ import uz.assistent.data.db.ChatDao
 import uz.assistent.data.db.MIGRATION_1_2
 import uz.assistent.data.db.MIGRATION_2_3
 import uz.assistent.data.db.MIGRATION_3_4
+import uz.assistent.data.db.MIGRATION_4_5
 import uz.assistent.data.db.MemoryDao
 import uz.assistent.data.db.SpaceDao
 import uz.assistent.data.db.ToolLogDao
+import uz.assistent.data.db.TraceDao
 import uz.assistent.data.db.UserDao
+import uz.assistent.data.mcp.HttpMcpClient
 import uz.assistent.data.memory.RoomMemoryRepository
 import uz.assistent.data.memory.RoomToolLogRepository
 import uz.assistent.data.settings.DataStoreSettingsRepository
@@ -36,6 +39,7 @@ import uz.assistent.data.tools.AndroidFilesGateway
 import uz.assistent.data.tools.AndroidPhoneAppsGateway
 import uz.assistent.data.tools.AndroidScreenAgentController
 import uz.assistent.data.tools.RealtimeToolExecutorImpl
+import uz.assistent.data.traces.RoomTraceStore
 import uz.assistent.data.voice.HttpSpeechTranscriptionEngine
 import uz.assistent.data.voice.HttpVoiceSynthesisEngine
 import uz.assistent.data.voice.WebSocketRealtimeProvider
@@ -57,7 +61,9 @@ import uz.assistent.domain.ai.SpeechTranscriptionEngine
 import uz.assistent.domain.ai.ToolLogRepository
 import uz.assistent.domain.ai.VoiceSynthesisEngine
 import uz.assistent.domain.auth.AuthRepository
+import uz.assistent.domain.mcp.McpClient
 import uz.assistent.domain.repository.SettingsRepository
+import uz.assistent.domain.traces.TraceStore
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -82,6 +88,8 @@ abstract class DataModule {
     @Binds abstract fun speechToTextEngine(impl: uz.assistent.data.voice.CompositeSpeechToTextEngine): uz.assistent.domain.ai.SpeechToTextEngine
     @Binds abstract fun realtimeProvider(impl: WebSocketRealtimeProvider): RealtimeProvider
     @Binds abstract fun realtimeToolExecutor(impl: RealtimeToolExecutorImpl): RealtimeToolExecutor
+    @Binds abstract fun traceStore(impl: RoomTraceStore): TraceStore
+    @Binds abstract fun mcpClient(impl: HttpMcpClient): McpClient
     @Binds abstract fun pipelineFactory(impl: PipelineFactoryImpl): PipelineFactory
 }
 
@@ -99,7 +107,7 @@ object ProvidesModule {
     @Singleton
     fun database(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, "uzassistent.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .build()
 
     @Provides
@@ -116,4 +124,7 @@ object ProvidesModule {
 
     @Provides
     fun userDao(db: AppDatabase): UserDao = db.userDao()
+
+    @Provides
+    fun traceDao(db: AppDatabase): TraceDao = db.traceDao()
 }

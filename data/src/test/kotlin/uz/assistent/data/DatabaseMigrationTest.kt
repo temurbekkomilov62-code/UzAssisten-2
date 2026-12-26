@@ -8,6 +8,7 @@ import org.junit.Test
 import uz.assistent.data.db.MIGRATION_1_2
 import uz.assistent.data.db.MIGRATION_2_3
 import uz.assistent.data.db.MIGRATION_3_4
+import uz.assistent.data.db.MIGRATION_4_5
 
 class DatabaseMigrationTest {
 
@@ -89,5 +90,23 @@ class DatabaseMigrationTest {
         assertTrue(createSql.contains("createdAt INTEGER NOT NULL"))
         val indexSql = sqls[1]
         assertTrue(indexSql.contains("CREATE UNIQUE INDEX IF NOT EXISTS index_users_email ON users (email)"))
+    }
+
+    @Test
+    fun migration4to5_createsExecutionTracesTableAndIndex() {
+        assertEquals(4, MIGRATION_4_5.startVersion)
+        assertEquals(5, MIGRATION_4_5.endVersion)
+
+        val sqls = mutableListOf<String>()
+        MIGRATION_4_5.migrate(recordingSqliteDb(sqls))
+
+        assertEquals(2, sqls.size)
+        val createSql = sqls[0]
+        assertTrue(createSql.contains("CREATE TABLE IF NOT EXISTS execution_traces"))
+        assertTrue(createSql.contains("id TEXT NOT NULL PRIMARY KEY"))
+        assertTrue(createSql.contains("selectedModel TEXT NOT NULL"))
+        assertTrue(createSql.contains("spansJson TEXT NOT NULL"))
+        assertTrue(createSql.contains("createdAtMs INTEGER NOT NULL"))
+        assertTrue(sqls[1].contains("CREATE INDEX IF NOT EXISTS index_execution_traces_createdAtMs"))
     }
 }
