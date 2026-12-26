@@ -98,6 +98,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uz.assistent.core.R as CoreR
+import uz.assistent.core.ui.components.UzTopBar
 import uz.assistent.core.ui.AttachmentReader
 import uz.assistent.core.ui.CanvasArtifact
 import uz.assistent.core.ui.CanvasArtifactSheet
@@ -461,23 +462,14 @@ fun ChatScreen(
             .navigationBarsPadding()
             .imePadding(),
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("chat_back_button")) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(CoreR.string.back))
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    state.activeSpace?.name ?: stringResource(CoreR.string.chat_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+        UzTopBar(
+            title = state.activeSpace?.name ?: stringResource(CoreR.string.chat_title),
+            onBack = onBack,
+            trailing = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -601,8 +593,9 @@ fun ChatScreen(
                     tint = MaterialTheme.colorScheme.primary,
                 )
             }
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                }
+            }
+        )
 
         val lastAssistantId = state.messages.lastOrNull { it.role == Role.ASSISTANT }?.id
         if (state.messages.isEmpty() && state.streaming == null && state.error == null) {
