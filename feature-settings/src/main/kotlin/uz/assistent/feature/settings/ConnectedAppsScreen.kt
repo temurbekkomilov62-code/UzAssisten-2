@@ -83,6 +83,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uz.assistent.core.R as CoreR
+import uz.assistent.core.ui.components.UzTopBar
 import uz.assistent.core.ui.PhoneAppActionExecutor
 import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
 import uz.assistent.domain.model.InstalledPhoneApp
@@ -129,54 +130,27 @@ fun ConnectedAppsScreen(
                 .fillMaxSize()
                 .padding(horizontal = 20.dp),
         ) {
-            Spacer(Modifier.height(6.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("connected_apps_back_button"),
+            UzTopBar(
+                title = stringResource(CoreR.string.nav_connected_apps),
+                subtitle = stringResource(CoreR.string.connected_apps_subtitle),
+                onBack = onBack,
+                trailing = {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
                     ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(CoreR.string.back),
-                            tint = MaterialTheme.colorScheme.onBackground,
+                        Text(
+                            stringResource(CoreR.string.connected_apps_count_badge, state.connectedCount),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }
-                    Text(
-                        stringResource(CoreR.string.nav_connected_apps),
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                ) {
-                    Text(
-                        stringResource(CoreR.string.connected_apps_count_badge, state.connectedCount),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
-                }
-            }
-
-            Text(
-                stringResource(CoreR.string.connected_apps_subtitle),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                },
             )
+
+            Spacer(Modifier.height(6.dp))
 
             Surface(
                 shape = RoundedCornerShape(16.dp),
