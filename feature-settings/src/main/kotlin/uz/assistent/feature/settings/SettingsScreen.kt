@@ -632,6 +632,16 @@ fun SettingsScreen(
                         onCheckedChange = viewModel::setStreamAnimationsEnabled,
                     )
                     ToggleRow(
+                        label = stringResource(CoreR.string.toggle_auto_speak),
+                        checked = s.autoSpeakReplies,
+                        onCheckedChange = viewModel::setAutoSpeakReplies,
+                    )
+                    ToggleRow(
+                        label = stringResource(CoreR.string.toggle_multi_agent),
+                        checked = s.multiAgentEnabled,
+                        onCheckedChange = viewModel::setMultiAgentEnabled,
+                    )
+                    ToggleRow(
                         label = stringResource(CoreR.string.toggle_screen_indicator),
                         checked = s.screenIndicatorEnabled,
                         onCheckedChange = viewModel::setScreenIndicatorEnabled,

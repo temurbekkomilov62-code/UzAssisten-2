@@ -184,6 +184,8 @@
     <string name="discover_spotlight_desc">PDF va Word yaratish, rasm chizish, GitHub, kod va aqlli eslatmalar — bir tegishda ishga tushiring</string>
     <string name="mode_and_focus">Qidiruv va Fokus</string>
     <string name="toggle_stream_animations">Javob matni yozilish animatsiyasi</string>
+    <string name="toggle_auto_speak">Chatda javoblarni jumlama-jumla ovozda o‘qish</string>
+    <string name="toggle_multi_agent">Jamoa rejimi (Multi-Agent: Kontekst → Reja → Javob)</string>
     <string name="greeting_morning">Xayrli tong!</string>
     <string name="greeting_afternoon">Xayrli kun!</string>
     <string name="greeting_evening">Xayrli oqshom!</string>

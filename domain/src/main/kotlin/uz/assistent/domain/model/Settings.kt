@@ -27,6 +27,8 @@ data class AppSettings(
     val agentToolsEnabled: Boolean = true,
     val webSearchFallbackEnabled: Boolean = true,
     val streamAnimationsEnabled: Boolean = true,
+    val autoSpeakReplies: Boolean = false,
+    val multiAgentEnabled: Boolean = false,
     val connectedApps: Set<String> = emptySet(),
     val autoRunAppActions: Boolean = true,
     val wakeWordEnabled: Boolean = false,

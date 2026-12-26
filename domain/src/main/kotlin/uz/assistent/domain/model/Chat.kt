@@ -6,6 +6,19 @@ enum class Role { SYSTEM, USER, ASSISTANT }
 
 enum class AttachmentKind { IMAGE, DOCUMENT }
 
+enum class AgentTaskRole { PICKER, PLANNER, BUILDER }
+
+enum class AgentTaskStatus { PENDING, IN_PROGRESS, DONE, FAILED }
+
+@Serializable
+data class AgentTaskStep(
+    val id: String,
+    val role: AgentTaskRole,
+    val title: String,
+    val status: AgentTaskStatus,
+    val note: String = "",
+)
+
 @Serializable
 data class Attachment(
     val id: String,
@@ -45,6 +58,7 @@ data class ChatMessage(
     val related: List<String> = emptyList(),
     val attachments: List<Attachment> = emptyList(),
     val toolSteps: List<ToolStep> = emptyList(),
+    val taskSteps: List<AgentTaskStep> = emptyList(),
 )
 
 data class Conversation(

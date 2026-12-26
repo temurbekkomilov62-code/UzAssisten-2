@@ -623,6 +623,9 @@ fun ChatScreen(
                             onDelete = { viewModel.deleteMessage(msg.id) },
                         )
                     } else {
+                        if (msg.taskSteps.isNotEmpty()) {
+                            TaskProgressCard(steps = msg.taskSteps)
+                        }
                         AssistantMessage(
                             text = msg.content,
                             sources = msg.sources,

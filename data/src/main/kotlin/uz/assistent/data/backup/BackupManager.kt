@@ -59,6 +59,8 @@ class BackupManager @Inject constructor(
                 put("agentToolsEnabled", settings.agentToolsEnabled)
                 put("webSearchFallbackEnabled", settings.webSearchFallbackEnabled)
                 put("streamAnimationsEnabled", settings.streamAnimationsEnabled)
+                put("autoSpeakReplies", settings.autoSpeakReplies)
+                put("multiAgentEnabled", settings.multiAgentEnabled)
                 put("autoRunAppActions", settings.autoRunAppActions)
                 put("wakeWordEnabled", settings.wakeWordEnabled)
                 put("screenIndicatorEnabled", settings.screenIndicatorEnabled)
@@ -307,6 +309,12 @@ class BackupManager @Inject constructor(
             }
             if (s.has("streamAnimationsEnabled")) {
                 settingsRepository.setStreamAnimationsEnabled(s.optBoolean("streamAnimationsEnabled", true))
+            }
+            if (s.has("autoSpeakReplies")) {
+                settingsRepository.setAutoSpeakReplies(s.optBoolean("autoSpeakReplies", false))
+            }
+            if (s.has("multiAgentEnabled")) {
+                settingsRepository.setMultiAgentEnabled(s.optBoolean("multiAgentEnabled", false))
             }
             if (s.has("autoRunAppActions")) {
                 settingsRepository.setAutoRunAppActions(s.optBoolean("autoRunAppActions", true))

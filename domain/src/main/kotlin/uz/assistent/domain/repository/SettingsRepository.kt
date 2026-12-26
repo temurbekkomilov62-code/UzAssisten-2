@@ -19,6 +19,8 @@ interface SettingsRepository {
     suspend fun setAgentToolsEnabled(enabled: Boolean)
     suspend fun setWebSearchFallbackEnabled(enabled: Boolean)
     suspend fun setStreamAnimationsEnabled(enabled: Boolean)
+    suspend fun setAutoSpeakReplies(enabled: Boolean) = Unit
+    suspend fun setMultiAgentEnabled(enabled: Boolean) = Unit
     suspend fun setAppConnected(packageName: String, connected: Boolean)
     suspend fun setAutoRunAppActions(enabled: Boolean)
     suspend fun setWakeWordEnabled(enabled: Boolean)

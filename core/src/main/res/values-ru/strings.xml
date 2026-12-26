@@ -184,6 +184,8 @@
     <string name="discover_spotlight_desc">Создание PDF и Word, генерация фото, GitHub, код и умные напоминания в одно касание</string>
     <string name="mode_and_focus">Поиск и Фокус</string>
     <string name="toggle_stream_animations">Анимация печати ответа</string>
+    <string name="toggle_auto_speak">Озвучивать ответы в чате по предложениям</string>
+    <string name="toggle_multi_agent">Командный режим (Multi-Agent: Контекст → План → Ответ)</string>
     <string name="greeting_morning">Доброе утро!</string>
     <string name="greeting_afternoon">Добрый день!</string>
     <string name="greeting_evening">Добрый вечер!</string>

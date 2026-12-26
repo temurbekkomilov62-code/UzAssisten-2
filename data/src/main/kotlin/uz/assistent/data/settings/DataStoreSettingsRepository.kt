@@ -40,6 +40,8 @@ class DataStoreSettingsRepository @Inject constructor(
         val agentTools = booleanPreferencesKey("agent_tools_enabled")
         val webFallback = booleanPreferencesKey("web_search_fallback_enabled")
         val streamAnimations = booleanPreferencesKey("stream_animations_enabled")
+        val autoSpeakReplies = booleanPreferencesKey("auto_speak_replies")
+        val multiAgentEnabled = booleanPreferencesKey("multi_agent_enabled")
         val connectedApps = stringSetPreferencesKey("connected_apps")
         val autoRunAppActions = booleanPreferencesKey("auto_run_app_actions")
         val wakeWordEnabled = booleanPreferencesKey("wake_word_enabled")
@@ -93,6 +95,14 @@ class DataStoreSettingsRepository @Inject constructor(
 
     override suspend fun setStreamAnimationsEnabled(enabled: Boolean) {
         context.settingsStore.edit { it[Keys.streamAnimations] = enabled }
+    }
+
+    override suspend fun setAutoSpeakReplies(enabled: Boolean) {
+        context.settingsStore.edit { it[Keys.autoSpeakReplies] = enabled }
+    }
+
+    override suspend fun setMultiAgentEnabled(enabled: Boolean) {
+        context.settingsStore.edit { it[Keys.multiAgentEnabled] = enabled }
     }
 
     override suspend fun setAppConnected(packageName: String, connected: Boolean) {
@@ -189,6 +199,8 @@ class DataStoreSettingsRepository @Inject constructor(
         agentToolsEnabled = this[Keys.agentTools] ?: true,
         webSearchFallbackEnabled = this[Keys.webFallback] ?: true,
         streamAnimationsEnabled = this[Keys.streamAnimations] ?: true,
+        autoSpeakReplies = this[Keys.autoSpeakReplies] ?: false,
+        multiAgentEnabled = this[Keys.multiAgentEnabled] ?: false,
         connectedApps = this[Keys.connectedApps].orEmpty(),
         autoRunAppActions = this[Keys.autoRunAppActions] ?: true,
         wakeWordEnabled = this[Keys.wakeWordEnabled] ?: false,

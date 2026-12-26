@@ -184,6 +184,8 @@
     <string name="discover_spotlight_desc">Generate PDF &amp; Word docs, draw images, inspect GitHub, code, and schedule smart reminders in one tap</string>
     <string name="mode_and_focus">Search &amp; Focus</string>
     <string name="toggle_stream_animations">Streaming text animation</string>
+    <string name="toggle_auto_speak">Speak chat replies sentence by sentence</string>
+    <string name="toggle_multi_agent">Team mode (Multi-Agent: Context → Plan → Answer)</string>
     <string name="greeting_morning">Good morning!</string>
     <string name="greeting_afternoon">Good afternoon!</string>
     <string name="greeting_evening">Good evening!</string>

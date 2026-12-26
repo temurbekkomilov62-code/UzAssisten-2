@@ -138,7 +138,6 @@ fun VoiceCallScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var showLangMenu by remember { mutableStateOf(false) }
     var liveAmplitude by remember { mutableFloatStateOf(0f) }
     var showMicRationale by remember { mutableStateOf(false) }
     var pendingListenAfterPermission by remember { mutableStateOf(false) }
@@ -716,18 +715,33 @@ fun VoiceCallScreen(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    UzStarLogo(size = 26.dp, showOrbitRing = false, contentDesc = null)
-                    Text(
-                        stringResource(CoreR.string.voice_live_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    LivePulseBadge(
-                        active = state.phase != VoicePhase.IDLE || state.isRealtimeMode || state.isCameraEnabled,
-                    )
+                    listOf("uz-UZ" to "UZ", "ru-RU" to "RU", "en-US" to "EN").forEach { (tag, label) ->
+                        val selected = state.speechLocaleTag == tag
+                        Surface(
+                            shape = CircleShape,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .height(32.dp)
+                                .clip(CircleShape)
+                                .clickable { viewModel.setSpeechLocale(tag) },
+                        ) {
+                            Box(
+                                Modifier.padding(horizontal = 10.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                 }
 
                 IconButton(onClick = onOpenSettings) {
@@ -748,49 +762,6 @@ fun VoiceCallScreen(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val locales = listOf("uz-UZ" to "O'zbek", "ru-RU" to "Русский", "en-US" to "English")
-                val activeLocaleLabel = locales.firstOrNull { it.first == state.speechLocaleTag }?.second ?: "O'zbek"
-                Box {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .height(36.dp)
-                            .clip(CircleShape)
-                            .clickable { showLangMenu = true },
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(
-                                Icons.Default.Language,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(15.dp),
-                            )
-                            Text(activeLocaleLabel, style = MaterialTheme.typography.labelMedium)
-                            Icon(Icons.Default.ExpandMore, contentDescription = null, modifier = Modifier.size(15.dp))
-                        }
-                    }
-                    DropdownMenu(expanded = showLangMenu, onDismissRequest = { showLangMenu = false }) {
-                        locales.forEach { (tag, label) ->
-                            DropdownMenuItem(
-                                text = { Text(label) },
-                                onClick = {
-                                    viewModel.setSpeechLocale(tag)
-                                    showLangMenu = false
-                                },
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.width(8.dp))
-
                 Surface(
                     shape = CircleShape,
                     color = if (state.handsFree) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,

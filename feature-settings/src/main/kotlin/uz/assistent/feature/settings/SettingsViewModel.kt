@@ -263,6 +263,14 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { repository.setStreamAnimationsEnabled(enabled) }
     }
 
+    fun setAutoSpeakReplies(enabled: Boolean) {
+        viewModelScope.launch { repository.setAutoSpeakReplies(enabled) }
+    }
+
+    fun setMultiAgentEnabled(enabled: Boolean) {
+        viewModelScope.launch { repository.setMultiAgentEnabled(enabled) }
+    }
+
     fun setScreenIndicatorEnabled(enabled: Boolean) {
         viewModelScope.launch { repository.setScreenIndicatorEnabled(enabled) }
     }
