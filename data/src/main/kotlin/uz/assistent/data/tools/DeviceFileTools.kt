@@ -55,6 +55,120 @@ class SmartFilePickerTool(
     }
 }
 
+class ListDeviceFilesTool(
+    private val filesGateway: FilesGateway,
+) : AgentTool {
+    override val name = "list_device_files"
+    override val description = "Telefondagi fayl va rasmlar ro'yxatini ko'rish yoki nom bo'yicha qidirish"
+    override val parametersHint = "{\"query\": \"ixtiyoriy qidiruv\", \"kind\": \"all|image|document\"}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult = withContext(Dispatchers.IO) {
+        val query = (args["query"] ?: args["name"] ?: "").trim()
+        val kind = (args["kind"] ?: "all").trim().lowercase()
+        val searchTerm = query.ifBlank { "." }
+        val found = runCatching { filesGateway.searchByName(searchTerm, 30) }.getOrDefault(emptyList())
+        val filtered = found.filter { f ->
+            when (kind) {
+                "image" -> f.mimeType.startsWith("image/") || Regex("(?i)\\.(jpg|jpeg|png|webp|gif)$").containsMatchIn(f.name)
+                "document" -> !f.mimeType.startsWith("image/") && !f.mimeType.startsWith("video/")
+                else -> true
+            }
+        }
+        if (filtered.isEmpty()) {
+            return@withContext ToolResult(
+                "Telefonda mos fayl topilmadi. Xotira ruxsatini tekshiring yoki boshqa nom bilan qidiring.",
+                query.ifBlank { kind },
+                "Bo'sh",
+            )
+        }
+        val lines = filtered.take(30).joinToString("\n") { f ->
+            "- ${f.name} [${(f.sizeBytes / 1024).coerceAtLeast(1)} KB, ${f.mimeType.ifBlank { "?" }}]"
+        }
+        ToolResult("Fayl va rasmlar (${filtered.size} ta):\n$lines", query.ifBlank { kind }, "${filtered.size} ta")
+    }
+}
+
+class ReadDeviceFileTool(
+    private val context: Context,
+    private val filesGateway: FilesGateway,
+) : AgentTool {
+    override val name = "read_device_file"
+    override val description = "Telefondagi matn/kod/JSON/CSV/MD faylini o'qish va mazmunini ko'rish"
+    override val parametersHint = "{\"filename\": \"notes.txt\"}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult = withContext(Dispatchers.IO) {
+        val query = (args["filename"] ?: args["name"] ?: args["path"] ?: args.values.firstOrNull().orEmpty()).trim()
+        if (query.isBlank()) return@withContext ToolResult("Fayl nomi kiritilmagan.", "", "Xato")
+        val match = resolveLocalFile(filesGateway, query)
+            ?: return@withContext ToolResult("\"$query\" fayli topilmadi. Xotira ruxsatini tekshiring.", query, "Topilmadi")
+        when (val read = filesGateway.readFile(match.uri, 8000)) {
+            is FileReadResult.Success -> ToolResult(
+                "Fayl: ${match.name} (${(match.sizeBytes / 1024).coerceAtLeast(1)} KB)\n\n${read.content.ifBlank { "(bo'sh)" }}",
+                match.name,
+                "${read.content.length} belgi",
+            )
+            is FileReadResult.PermissionRequired -> ToolResult(read.message, match.name, "Ruxsat yo'q")
+            is FileReadResult.NotFound -> ToolResult(read.message, match.name, "Topilmadi")
+            is FileReadResult.Error -> ToolResult(read.message, match.name, "Xato")
+        }
+    }
+}
+
+class OpenDeviceFileTool(
+    private val context: Context,
+    private val filesGateway: FilesGateway,
+) : AgentTool {
+    override val name = "open_device_file"
+    override val description = "Telefondagi fayl yoki rasmni chatda ochish (ko'rish yoki ulashish kartasi chiqadi)"
+    override val parametersHint = "{\"filename\": \"hisobot.pdf\"}"
+
+    override suspend fun execute(args: Map<String, String>): ToolResult = withContext(Dispatchers.IO) {
+        val query = (args["filename"] ?: args["name"] ?: args["path"] ?: "").trim()
+        if (query.isBlank()) return@withContext ToolResult("Fayl nomi kerak.", "", "Xato")
+        val match = resolveLocalFile(filesGateway, query)
+            ?: return@withContext ToolResult("\"$query\" topilmadi.", query, "Topilmadi")
+        runCatching {
+            val bytes = context.contentResolver.openInputStream(Uri.parse(match.uri))?.use { it.readBytes() }
+                ?: return@withContext ToolResult("Faylni ochib bo'lmadi.", match.name, "Xato")
+            val isImage = match.mimeType.startsWith("image/") ||
+                Regex("(?i)\\.(jpg|jpeg|png|webp|gif)$").containsMatchIn(match.name)
+            val dirName = if (isImage) "generated_images" else "generated_files"
+            val dir = File(context.filesDir, dirName).apply { mkdirs() }
+            val safeName = match.name.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "fayl" }
+            val outFile = File(dir, "${System.currentTimeMillis()}_$safeName")
+            outFile.writeBytes(bytes)
+            val kb = (bytes.size / 1024).coerceAtLeast(1)
+            if (isImage) {
+                ToolResult(
+                    "Rasm ochildi: ${match.name} ($kb KB).",
+                    match.name,
+                    "$kb KB",
+                    actionType = "GENERATED_IMAGE",
+                    actionPayload = "${outFile.absolutePath}|${match.name}",
+                )
+            } else {
+                val mime = match.mimeType.ifBlank {
+                    when (safeName.substringAfterLast('.', "").lowercase()) {
+                        "pdf" -> "application/pdf"
+                        "json" -> "application/json"
+                        "csv" -> "text/csv"
+                        "md", "txt" -> "text/plain"
+                        "html", "htm" -> "text/html"
+                        else -> "*/*"
+                    }
+                }
+                ToolResult(
+                    "Fayl ochildi: ${match.name} ($kb KB).",
+                    match.name,
+                    "$kb KB",
+                    actionType = "OPEN_FILE",
+                    actionPayload = "${outFile.absolutePath}|$mime",
+                )
+            }
+        }.getOrElse { e -> ToolResult("Faylni ochish xatosi: ${e.message}", match.name, "Xato") }
+    }
+}
+
 class InspectImageTool(
     private val context: Context,
     private val filesGateway: FilesGateway,

@@ -609,4 +609,18 @@
     <string name="connectors_onedrive">OneDrive (Microsoft) token</string>
     <string name="connectors_whatsapp">WhatsApp Business token</string>
     <string name="connectors_whatsapp_phone">WhatsApp Phone Number ID</string>
+    <string name="connectors_custom_title">Custom Webhook and REST connectors</string>
+    <string name="connectors_custom_hint">Connect n8n, Zapier or your own API endpoint. AI runs it with the custom_connector_call tool.</string>
+    <string name="connectors_custom_empty">No custom connectors yet</string>
+    <string name="connectors_custom_name">Connector name</string>
+    <string name="connectors_custom_url">URL address</string>
+    <string name="connectors_custom_desc">Description (optional)</string>
+    <string name="connectors_custom_auth">Authorization header (optional)</string>
+    <string name="connectors_custom_method">Method: %1$s</string>
+    <string name="connectors_custom_add">Add</string>
+    <string name="connectors_custom_added">Connector added</string>
+    <string name="connectors_custom_delete">Delete</string>
+    <string name="connectors_custom_enable">Enable</string>
+    <string name="connectors_custom_disable">Disable</string>
+    <string name="connectors_custom_need_name_url">Name and URL are required</string>
 </resources>

@@ -609,4 +609,18 @@
     <string name="connectors_onedrive">OneDrive (Microsoft) token</string>
     <string name="connectors_whatsapp">WhatsApp Business token</string>
     <string name="connectors_whatsapp_phone">WhatsApp Phone Number ID</string>
+    <string name="connectors_custom_title">Maxsus Webhook va REST ulagichlar</string>
+    <string name="connectors_custom_hint">n8n, Zapier yoki shaxsiy API endpointni ulang. AI custom_connector_call vositasi orqali ishga tushiradi.</string>
+    <string name="connectors_custom_empty">Hali maxsus ulagich qo\'shilmagan</string>
+    <string name="connectors_custom_name">Ulagich nomi</string>
+    <string name="connectors_custom_url">URL manzil</string>
+    <string name="connectors_custom_desc">Tavsif (ixtiyoriy)</string>
+    <string name="connectors_custom_auth">Authorization sarlavhasi (ixtiyoriy)</string>
+    <string name="connectors_custom_method">Usul: %1$s</string>
+    <string name="connectors_custom_add">Qo\'shish</string>
+    <string name="connectors_custom_added">Ulagich qo\'shildi</string>
+    <string name="connectors_custom_delete">O\'chirish</string>
+    <string name="connectors_custom_enable">Yoqish</string>
+    <string name="connectors_custom_disable">O\'chirish</string>
+    <string name="connectors_custom_need_name_url">Nom va URL kerak</string>
 </resources>

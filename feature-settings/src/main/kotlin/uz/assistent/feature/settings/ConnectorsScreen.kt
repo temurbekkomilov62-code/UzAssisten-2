@@ -24,6 +24,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import uz.assistent.core.R as CoreR
 import uz.assistent.core.ui.ConnectorTokens
 import uz.assistent.core.ui.ConnectorTokensStore
+import uz.assistent.core.ui.CustomConnector
+import uz.assistent.core.ui.CustomConnectorStore
 
 @Composable
 fun ConnectorsScreen(onBack: () -> Unit) {
@@ -59,6 +62,12 @@ fun ConnectorsScreen(onBack: () -> Unit) {
     var onedrive by remember { mutableStateOf(initial.onedriveToken) }
     var whatsapp by remember { mutableStateOf(initial.whatsappToken) }
     var whatsappPhone by remember { mutableStateOf(initial.whatsappPhoneId) }
+    var customList by remember { mutableStateOf(CustomConnectorStore.all(context)) }
+    var customName by remember { mutableStateOf("") }
+    var customUrl by remember { mutableStateOf("") }
+    var customDesc by remember { mutableStateOf("") }
+    var customAuth by remember { mutableStateOf("") }
+    var customMethod by remember { mutableStateOf("POST") }
 
     Column(
         Modifier
@@ -161,6 +170,119 @@ fun ConnectorsScreen(onBack: () -> Unit) {
             modifier = Modifier.fillMaxWidth().testTag("connectors_save_button"),
         ) {
             Text(stringResource(CoreR.string.connectors_save))
+        }
+
+        Spacer(Modifier.height(24.dp))
+        Text(
+            stringResource(CoreR.string.connectors_custom_title),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            stringResource(CoreR.string.connectors_custom_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(10.dp))
+
+        if (customList.isEmpty()) {
+            Text(
+                stringResource(CoreR.string.connectors_custom_empty),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            customList.forEach { connector ->
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow, androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        "${connector.name} • ${connector.method}" + if (!connector.enabled) " (o'chirilgan)" else "",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        connector.url + if (connector.lastStatus.isNotBlank()) " • ${connector.lastStatus}" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(
+                            onClick = {
+                                CustomConnectorStore.save(context, connector.copy(enabled = !connector.enabled))
+                                customList = CustomConnectorStore.all(context)
+                            },
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (connector.enabled) CoreR.string.connectors_custom_disable else CoreR.string.connectors_custom_enable,
+                                ),
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                CustomConnectorStore.delete(context, connector.id)
+                                customList = CustomConnectorStore.all(context)
+                            },
+                        ) {
+                            Text(stringResource(CoreR.string.connectors_custom_delete))
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            field(stringResource(CoreR.string.connectors_custom_name), customName, onChange = { customName = it }, secret = false)
+            field(stringResource(CoreR.string.connectors_custom_url), customUrl, onChange = { customUrl = it }, secret = false)
+            field(stringResource(CoreR.string.connectors_custom_desc), customDesc, onChange = { customDesc = it }, secret = false)
+            field(stringResource(CoreR.string.connectors_custom_auth), customAuth, onChange = { customAuth = it })
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TextButton(
+                onClick = { customMethod = if (customMethod == "POST") "GET" else "POST" },
+            ) {
+                Text(stringResource(CoreR.string.connectors_custom_method, customMethod))
+            }
+            Button(
+                onClick = {
+                    val name = customName.trim()
+                    val url = customUrl.trim()
+                    if (name.isBlank() || url.isBlank()) {
+                        Toast.makeText(context, context.getString(CoreR.string.connectors_custom_need_name_url), Toast.LENGTH_SHORT).show()
+                    } else {
+                        CustomConnectorStore.save(
+                            context,
+                            CustomConnector(
+                                name = name,
+                                url = url,
+                                method = customMethod,
+                                authHeader = customAuth.trim(),
+                                description = customDesc.trim(),
+                                enabled = true,
+                            ),
+                        )
+                        customList = CustomConnectorStore.all(context)
+                        customName = ""
+                        customUrl = ""
+                        customDesc = ""
+                        customAuth = ""
+                        Toast.makeText(context, context.getString(CoreR.string.connectors_custom_added), Toast.LENGTH_SHORT).show()
+                    }
+                },
+            ) {
+                Text(stringResource(CoreR.string.connectors_custom_add))
+            }
         }
         Spacer(Modifier.height(24.dp))
     }

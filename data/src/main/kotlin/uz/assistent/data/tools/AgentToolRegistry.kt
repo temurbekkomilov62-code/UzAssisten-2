@@ -170,6 +170,12 @@ class AgentToolRegistry @Inject constructor(
             GetCurrencyRateTool(client),
             TranslateTextTool(client),
             ReadDocumentTool(client),
+            CustomConnectorCallTool(context, client),
+            TelegramUpdatesTool(context, client),
+            TelegramSendTool(context, client),
+            ListDeviceFilesTool(filesGateway),
+            ReadDeviceFileTool(context, filesGateway),
+            OpenDeviceFileTool(context, filesGateway),
         )
     }
 }

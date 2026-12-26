@@ -609,4 +609,18 @@
     <string name="connectors_onedrive">Токен OneDrive (Microsoft)</string>
     <string name="connectors_whatsapp">Токен WhatsApp Business</string>
     <string name="connectors_whatsapp_phone">WhatsApp Phone Number ID</string>
+    <string name="connectors_custom_title">Пользовательские Webhook и REST коннекторы</string>
+    <string name="connectors_custom_hint">Подключите n8n, Zapier или свой API endpoint. ИИ запускает его через инструмент custom_connector_call.</string>
+    <string name="connectors_custom_empty">Пока нет пользовательских коннекторов</string>
+    <string name="connectors_custom_name">Название коннектора</string>
+    <string name="connectors_custom_url">URL адрес</string>
+    <string name="connectors_custom_desc">Описание (необязательно)</string>
+    <string name="connectors_custom_auth">Заголовок Authorization (необязательно)</string>
+    <string name="connectors_custom_method">Метод: %1$s</string>
+    <string name="connectors_custom_add">Добавить</string>
+    <string name="connectors_custom_added">Коннектор добавлен</string>
+    <string name="connectors_custom_delete">Удалить</string>
+    <string name="connectors_custom_enable">Включить</string>
+    <string name="connectors_custom_disable">Отключить</string>
+    <string name="connectors_custom_need_name_url">Нужны название и URL</string>
 </resources>
