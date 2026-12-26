@@ -111,6 +111,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import uz.assistent.data.briefing.BriefingStore
+import uz.assistent.data.briefing.DailyBriefingService
+import uz.assistent.data.routines.RoutineStore
+import uz.assistent.domain.model.BriefingConfig
+import uz.assistent.domain.model.PromptLang
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.Lifecycle
@@ -122,6 +127,7 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uz.assistent.core.R as CoreR
@@ -180,6 +186,10 @@ fun HomeScreen(
     var showAttachMenu by remember { mutableStateOf(false) }
     var showMicRationale by remember { mutableStateOf(false) }
     var startVoiceAfterPerm by remember { mutableStateOf(false) }
+
+    val briefingStore = remember { BriefingStore(context) }
+    var briefingCfg by remember { mutableStateOf(briefingStore.get()) }
+    var briefingRunning by remember { mutableStateOf(false) }
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -470,6 +480,21 @@ fun HomeScreen(
                         contentDescription = stringResource(CoreR.string.settings),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            }
+
+            if (briefingCfg.lastSummary.isNotBlank()) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Daily briefing", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Text(briefingCfg.lastSummary, style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
 
