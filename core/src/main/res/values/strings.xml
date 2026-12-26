@@ -527,6 +527,16 @@
     <string name="profile_name_updated">Ism yangilandi</string>
     <string name="drawer_brand_subtitle">Multi-AI Agent Platformasi</string>
     <string name="drawer_room_agents">Xona (Agentlar)</string>
+    <string name="drawer_group_main">Asosiy</string>
+    <string name="drawer_group_voice">Ovoz</string>
+    <string name="drawer_group_other">Boshqa</string>
+    <string name="drawer_settings">Sozlamalar</string>
+    <string name="drawer_search_hint">Suhbatlarni qidirish…</string>
+    <string name="drawer_no_search_results">Mos suhbat topilmadi</string>
+    <string name="drawer_chat_actions">Suhbat amallari</string>
+    <string name="drawer_rename_chat_title">Suhbat nomini o\'zgartirish</string>
+    <string name="drawer_delete_chat_title">Suhbatni o\'chirish</string>
+    <string name="drawer_delete_chat_message">Ushbu suhbatni o\'chirishni tasdiqlaysizmi?</string>
     <string name="drawer_chats">Suhbatlar</string>
     <string name="drawer_live_voice">Live Ovoz (Jonli)</string>
     <string name="drawer_studio">Studio</string>

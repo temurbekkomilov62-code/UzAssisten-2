@@ -527,6 +527,16 @@
     <string name="wake_word_status_ready_short">Готово</string>
     <string name="drawer_brand_subtitle">Мульти-AI агент платформа</string>
     <string name="drawer_room_agents">Комната (Агенты)</string>
+    <string name="drawer_group_main">Основное</string>
+    <string name="drawer_group_voice">Голос</string>
+    <string name="drawer_group_other">Другое</string>
+    <string name="drawer_settings">Настройки</string>
+    <string name="drawer_search_hint">Поиск чатов…</string>
+    <string name="drawer_no_search_results">Ничего не найдено</string>
+    <string name="drawer_chat_actions">Действия с чатом</string>
+    <string name="drawer_rename_chat_title">Переименовать чат</string>
+    <string name="drawer_delete_chat_title">Удалить чат</string>
+    <string name="drawer_delete_chat_message">Вы уверены, что хотите удалить этот чат?</string>
     <string name="drawer_chats">Чаты</string>
     <string name="drawer_live_voice">Живой голос</string>
     <string name="drawer_studio">Студия</string>

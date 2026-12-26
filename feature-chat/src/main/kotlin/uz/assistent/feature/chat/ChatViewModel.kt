@@ -61,6 +61,7 @@ import uz.assistent.domain.model.TokenUsageStats
 import uz.assistent.domain.model.ToolStep
 import uz.assistent.domain.model.FileDiffPayload
 import kotlinx.serialization.json.Json
+import uz.assistent.domain.hub.ThinkingTraceStep
 import uz.assistent.domain.pipeline.PipelineEvent
 import uz.assistent.domain.repository.SettingsRepository
 import uz.assistent.domain.tools.BlockedAppsPolicy
@@ -74,6 +75,7 @@ data class StreamingState(
     val text: String = "",
     val sources: List<Source> = emptyList(),
     val toolSteps: List<ToolStep> = emptyList(),
+    val thinkingSteps: List<ThinkingTraceStep> = emptyList(),
     val step: PipelineEvent.Step? = null,
 )
 
@@ -145,6 +147,8 @@ class ChatViewModel @Inject constructor(
 
     private val conversationId = MutableStateFlow(savedState.get<Long>("id") ?: -1L)
     private val streaming = MutableStateFlow<StreamingState?>(null)
+    private val _latestThinkingSteps = MutableStateFlow<List<ThinkingTraceStep>>(emptyList())
+    val latestThinkingSteps: StateFlow<List<ThinkingTraceStep>> = _latestThinkingSteps.asStateFlow()
     private val error = MutableStateFlow<Pair<ChatError, String>?>(null)
     private val activeSpace = MutableStateFlow<Space?>(null)
     private val focusState = MutableStateFlow(Focus.ALL)
@@ -351,10 +355,15 @@ class ChatViewModel @Inject constructor(
             var sources = emptyList<Source>()
             var related = emptyList<String>()
             val toolSteps = ArrayList<ToolStep>()
+            _latestThinkingSteps.value = emptyList()
             streaming.value = StreamingState()
             try {
                 pipeline.run(history, effectiveQuestion, mode, ctx, attachments).collect { event ->
                     when (event) {
+                        is PipelineEvent.Thinking -> {
+                            _latestThinkingSteps.value = event.steps
+                            streaming.update { it?.copy(thinkingSteps = event.steps) }
+                        }
                         is PipelineEvent.Status -> streaming.update { it?.copy(step = event.step) }
                         is PipelineEvent.ToolExecuted -> {
                             toolSteps += event.step

@@ -114,9 +114,12 @@ import uz.assistent.core.ui.shareText
 import uz.assistent.core.ui.theme.JarvisColors
 import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
 import uz.assistent.core.ui.theme.UzAccents
+import uz.assistent.domain.hub.ArtifactExtractor
+import uz.assistent.domain.hub.ExtractedArtifact
 import uz.assistent.domain.model.Attachment
 import uz.assistent.domain.model.Role
 import uz.assistent.domain.pipeline.PipelineEvent
+import uz.assistent.domain.skydive.SkydiveRuntime
 import uz.assistent.domain.tools.DangerousActionPolicy
 import uz.assistent.domain.tools.GoogleSpeechPolicy
 
@@ -141,11 +144,15 @@ fun ChatScreen(
     val isTranscribing by viewModel.isTranscribing.collectAsStateWithLifecycle()
     val autoRunAppActions by viewModel.autoRunAppActions.collectAsStateWithLifecycle()
     val autoSpeakReplies by viewModel.autoSpeakReplies.collectAsStateWithLifecycle()
+    val latestThinkingSteps by viewModel.latestThinkingSteps.collectAsStateWithLifecycle()
+    val skydiveMode by SkydiveRuntime.coordinator.mode.collectAsStateWithLifecycle()
+    val takeoverActive by SkydiveRuntime.coordinator.takeoverGuard.takeoverActive.collectAsStateWithLifecycle()
     val latestAutoRun by rememberUpdatedState(autoRunAppActions)
     var input by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf(viewModel.initialMode) }
     val attachments = remember { mutableStateListOf<Attachment>() }
     var canvasArtifact by remember { mutableStateOf<CanvasArtifact?>(null) }
+    var extractedArtifact by remember { mutableStateOf<ExtractedArtifact?>(null) }
     var speakingMessageId by remember { mutableStateOf<Long?>(null) }
     var showModelSheet by remember { mutableStateOf(false) }
     var showModeSheet by remember { mutableStateOf(false) }
@@ -616,6 +623,14 @@ fun ChatScreen(
             }
         )
 
+        UnifiedModeRibbon(
+            mode = skydiveMode,
+            takeoverActive = takeoverActive,
+            onSelectMode = { SkydiveRuntime.coordinator.setMode(it) },
+            onResume = { SkydiveRuntime.coordinator.takeoverGuard.resumeControl() },
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+
         val lastAssistantId = state.messages.lastOrNull { it.role == Role.ASSISTANT }?.id
         if (state.messages.isEmpty() && state.streaming == null && state.error == null) {
             ChatEmptyState(
@@ -642,56 +657,80 @@ fun ChatScreen(
                             onDelete = { viewModel.deleteMessage(msg.id) },
                         )
                     } else {
-                        if (msg.taskSteps.isNotEmpty()) {
-                            TaskProgressCard(steps = msg.taskSteps)
+                        val messageArtifacts = remember(msg.id, msg.content) {
+                            ArtifactExtractor.extract(msg.content)
                         }
-                        AssistantMessage(
-                            text = msg.content,
-                            sources = msg.sources,
-                            toolSteps = msg.toolSteps,
-                            related = if (msg.id == lastAssistantId && state.streaming == null) msg.related else emptyList(),
-                            isSpeaking = speakingMessageId == msg.id,
-                            onSpeakToggle = {
-                                if (speakingMessageId == msg.id) {
-                                    speechPlayer.stop()
-                                    speakingMessageId = null
-                                } else {
-                                    speechPlayer.speak(
-                                        text = msg.content,
-                                        onStart = { speakingMessageId = msg.id },
-                                        onComplete = {
-                                            if (speakingMessageId == msg.id) speakingMessageId = null
-                                        },
-                                    )
-                                }
-                            },
-                            onCopy = {
-                                copyToClipboard(context, msg.content)
-                                Toast.makeText(context, copiedToast, Toast.LENGTH_SHORT).show()
-                            },
-                            onShare = { shareText(context, "UzAssistent", msg.content) },
-                            onOpenCanvas = { canvasArtifact = it },
-                            onRunPhoneAction = { step -> viewModel.requestPhoneAction(step) },
-                            onApplyDiff = { step, diff ->
-                                val dir = File(context.filesDir, "generated_files").apply { mkdirs() }
-                                val safeName = diff.filename.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "fayl.txt" }
-                                val outFile = File(dir, "${System.currentTimeMillis()}_$safeName")
-                                outFile.writeText(diff.newText, Charsets.UTF_8)
-                                val summary = "\"${diff.filename}\" fayli tahrirlandi (${outFile.length()} bayt)."
-                                viewModel.applyDiffStep(msg.id, step, diff, summary)
-                            },
-                            onRejectDiff = { step, diff ->
-                                viewModel.rejectDiffStep(msg.id, step, diff)
-                            },
-                            onRelated = { viewModel.send(it, mode) },
-                            onRegenerate = { viewModel.regenerateFromAssistant(msg.id, mode) },
-                            onDelete = { viewModel.deleteMessage(msg.id) },
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (msg.id == lastAssistantId && state.streaming == null && latestThinkingSteps.isNotEmpty()) {
+                                UnifiedThinkingBlock(
+                                    steps = latestThinkingSteps,
+                                    isStreaming = false,
+                                )
+                            }
+                            if (msg.taskSteps.isNotEmpty()) {
+                                TaskProgressCard(steps = msg.taskSteps)
+                            }
+                            AssistantMessage(
+                                text = msg.content,
+                                sources = msg.sources,
+                                toolSteps = msg.toolSteps,
+                                related = if (msg.id == lastAssistantId && state.streaming == null) msg.related else emptyList(),
+                                isSpeaking = speakingMessageId == msg.id,
+                                onSpeakToggle = {
+                                    if (speakingMessageId == msg.id) {
+                                        speechPlayer.stop()
+                                        speakingMessageId = null
+                                    } else {
+                                        speechPlayer.speak(
+                                            text = msg.content,
+                                            onStart = { speakingMessageId = msg.id },
+                                            onComplete = {
+                                                if (speakingMessageId == msg.id) speakingMessageId = null
+                                            },
+                                        )
+                                    }
+                                },
+                                onCopy = {
+                                    copyToClipboard(context, msg.content)
+                                    Toast.makeText(context, copiedToast, Toast.LENGTH_SHORT).show()
+                                },
+                                onShare = { shareText(context, "UzAssistent", msg.content) },
+                                onOpenCanvas = { canvasArtifact = it },
+                                onRunPhoneAction = { step -> viewModel.requestPhoneAction(step) },
+                                onApplyDiff = { step, diff ->
+                                    val dir = File(context.filesDir, "generated_files").apply { mkdirs() }
+                                    val safeName = diff.filename.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "fayl.txt" }
+                                    val outFile = File(dir, "${System.currentTimeMillis()}_$safeName")
+                                    outFile.writeText(diff.newText, Charsets.UTF_8)
+                                    val summary = "\"${diff.filename}\" fayli tahrirlandi (${outFile.length()} bayt)."
+                                    viewModel.applyDiffStep(msg.id, step, diff, summary)
+                                },
+                                onRejectDiff = { step, diff ->
+                                    viewModel.rejectDiffStep(msg.id, step, diff)
+                                },
+                                onRelated = { viewModel.send(it, mode) },
+                                onRegenerate = { viewModel.regenerateFromAssistant(msg.id, mode) },
+                                onDelete = { viewModel.deleteMessage(msg.id) },
+                            )
+                            messageArtifacts.forEach { artifact ->
+                                ArtifactPreviewCard(
+                                    artifact = artifact,
+                                    onOpen = { extractedArtifact = it },
+                                )
+                            }
+                        }
                     }
                 }
                 state.streaming?.let { s ->
                     item(key = "streaming") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (s.thinkingSteps.isNotEmpty()) {
+                                UnifiedThinkingBlock(
+                                    steps = s.thinkingSteps,
+                                    isStreaming = true,
+                                    initiallyExpanded = true,
+                                )
+                            }
                             val stepRes = when (s.step) {
                                 PipelineEvent.Step.USING_TOOLS -> CoreR.string.step_using_tools
                                 PipelineEvent.Step.REFORMULATING -> CoreR.string.step_reformulating
@@ -1015,6 +1054,10 @@ fun ChatScreen(
 
     canvasArtifact?.let { artifact ->
         CanvasArtifactSheet(artifact = artifact, onDismiss = { canvasArtifact = null })
+    }
+
+    extractedArtifact?.let { artifact ->
+        UnifiedArtifactSheet(artifact = artifact, onDismiss = { extractedArtifact = null })
     }
 
     if (showModelSheet) {

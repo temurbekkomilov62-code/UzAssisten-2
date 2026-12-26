@@ -1,8 +1,12 @@
 package uz.assistent.feature.settings
 
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,18 +15,29 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,9 +50,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import uz.assistent.core.R as CoreR
 import uz.assistent.core.ui.ConnectorTokens
 import uz.assistent.core.ui.ConnectorTokensStore
@@ -46,6 +64,12 @@ import uz.assistent.core.ui.CustomConnectorStore
 import uz.assistent.core.ui.components.UzPrimaryCta
 import uz.assistent.core.ui.components.UzSoftBorderCard
 import uz.assistent.core.ui.components.UzTopBar
+import uz.assistent.core.ui.theme.JarvisColors
+import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
+import uz.assistent.core.ui.theme.UzAccents
+import uz.assistent.domain.connectors.ConnectorCatalog
+import uz.assistent.domain.connectors.ConnectorCategory
+import uz.assistent.domain.connectors.SharedConnectorStore
 
 @Composable
 fun ConnectorsScreen(onBack: () -> Unit) {
@@ -71,6 +95,17 @@ fun ConnectorsScreen(onBack: () -> Unit) {
     var customDesc by remember { mutableStateOf("") }
     var customAuth by remember { mutableStateOf("") }
     var customMethod by remember { mutableStateOf("POST") }
+    var showCatalogTab by remember { mutableStateOf(true) }
+
+    val connectorStore = remember { SharedConnectorStore.instance }
+    val enabledMap by connectorStore.enabledMap.collectAsStateWithLifecycle()
+    val customMcpServers by connectorStore.customMcpServers.collectAsStateWithLifecycle()
+    var selectedCategory by remember { mutableStateOf(ConnectorCategory.ALL) }
+    var catalogQuery by remember { mutableStateOf("") }
+    var showAddMcpDialog by remember { mutableStateOf(false) }
+    val filteredCatalog = remember(selectedCategory, catalogQuery) {
+        ConnectorCatalog.filter(selectedCategory, catalogQuery)
+    }
 
     Column(
         Modifier
@@ -86,6 +121,35 @@ fun ConnectorsScreen(onBack: () -> Unit) {
             subtitle = stringResource(CoreR.string.connectors_subtitle),
             onBack = onBack,
         )
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf(true to "Katalog & MCP", false to "Tokenlar & Webhook").forEach { (isCatalog, label) ->
+                val active = showCatalogTab == isCatalog
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (active) UzAccents.Cyan.copy(alpha = 0.16f) else JarvisColors.Surface,
+                    border = BorderStroke(
+                        1.dp,
+                        if (active) UzAccents.Cyan.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { showCatalogTab = isCatalog },
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (active) UzAccents.Cyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    )
+                }
+            }
+        }
         Spacer(Modifier.height(14.dp))
 
         @Composable
@@ -99,6 +163,141 @@ fun ConnectorsScreen(onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+
+        if (showCatalogTab) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = catalogQuery,
+                    onValueChange = { catalogQuery = it },
+                    placeholder = { Text("Ulagich qidirish…") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(onClick = { showAddMcpDialog = true }) {
+                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("MCP")
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ConnectorCategory.entries.forEach { cat ->
+                    val active = selectedCategory == cat
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (active) UzAccents.Cyan.copy(alpha = 0.16f) else JarvisColors.Surface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (active) UzAccents.Cyan.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant,
+                        ),
+                        modifier = Modifier.clickable { selectedCategory = cat },
+                    ) {
+                        Text(
+                            text = cat.labelUz,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (active) UzAccents.Cyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (selectedCategory == ConnectorCategory.ALL || selectedCategory == ConnectorCategory.MCP) {
+                    customMcpServers.forEach { server ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            color = JarvisColors.SurfaceMid,
+                            border = BorderStroke(1.dp, UzAccents.Violet.copy(alpha = 0.45f)),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(Icons.Outlined.Hub, contentDescription = null, tint = UzAccents.Violet)
+                                Column(Modifier.weight(1f)) {
+                                    Text(server.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        server.endpointUrl,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                IconButton(onClick = { connectorStore.removeMcpServer(server.id) }) {
+                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "O'chirish", tint = JarvisColors.Error)
+                                }
+                            }
+                        }
+                    }
+                }
+                filteredCatalog.forEach { item ->
+                    val enabled = enabledMap[item.id] == true
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = JarvisColors.Surface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (enabled) UzAccents.Cyan.copy(alpha = 0.38f) else MaterialTheme.colorScheme.outlineVariant,
+                        ),
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        item.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        "${item.authType.labelUz} · ${if (enabled) "Faol" else "O'chiq"}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (enabled) JarvisColors.Success else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Switch(
+                                    checked = enabled,
+                                    onCheckedChange = { connectorStore.setEnabled(item.id, it) },
+                                )
+                            }
+                            Text(
+                                item.subtitleUz,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                item.capabilities.joinToString(" · "),
+                                fontFamily = JetBrainsMonoFontFamily,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = UzAccents.Violet,
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        } else {
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             field(stringResource(CoreR.string.connectors_notion), notion, onChange = { notion = it })
@@ -270,5 +469,59 @@ fun ConnectorsScreen(onBack: () -> Unit) {
             )
         }
         Spacer(Modifier.height(24.dp))
+        }
+    }
+
+    if (showAddMcpDialog) {
+        var mcpName by remember { mutableStateOf("") }
+        var mcpUrl by remember { mutableStateOf("https://") }
+        var mcpToken by remember { mutableStateOf("") }
+        var mcpErr by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { showAddMcpDialog = false },
+            title = { Text("MCP Server qo'shish") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = mcpName,
+                        onValueChange = { mcpName = it; mcpErr = null },
+                        label = { Text("Server nomi") },
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = mcpUrl,
+                        onValueChange = { mcpUrl = it; mcpErr = null },
+                        label = { Text("Endpoint URL (https://)") },
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = mcpToken,
+                        onValueChange = { mcpToken = it },
+                        label = { Text("Bearer token (ixtiyoriy)") },
+                        singleLine = true,
+                    )
+                    if (mcpErr != null) {
+                        Text(mcpErr!!, style = MaterialTheme.typography.bodySmall, color = JarvisColors.Error)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val res = connectorStore.addMcpServer(mcpName, mcpUrl, mcpToken)
+                        if (res.isSuccess) showAddMcpDialog = false
+                        else mcpErr = res.exceptionOrNull()?.message
+                    },
+                ) {
+                    Text("Qo'shish")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddMcpDialog = false }) {
+                    Text("Bekor qilish")
+                }
+            },
+        )
     }
 }
