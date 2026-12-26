@@ -106,6 +106,7 @@ class AskPipeline(
                             outputSummary = result.displayOutput.ifBlank { result.output.take(180) },
                             actionType = result.actionType,
                             actionPayload = result.actionPayload,
+                            id = "step_$stepNumber",
                         )
                         toolSteps += step
                         emit(PipelineEvent.ToolExecuted(step))

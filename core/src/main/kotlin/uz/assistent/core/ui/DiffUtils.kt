@@ -1,5 +1,7 @@
 package uz.assistent.core.ui
 
+import kotlinx.serialization.Serializable
+
 data class DiffLine(
     val kind: String, // context/add/remove
     val oldLine: Int? = null,
@@ -124,3 +126,4 @@ object DiffUtils {
         return result
     }
 }
+

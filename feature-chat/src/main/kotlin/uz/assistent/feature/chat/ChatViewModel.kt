@@ -59,6 +59,8 @@ import uz.assistent.domain.model.Source
 import uz.assistent.domain.model.Space
 import uz.assistent.domain.model.TokenUsageStats
 import uz.assistent.domain.model.ToolStep
+import uz.assistent.domain.model.FileDiffPayload
+import kotlinx.serialization.json.Json
 import uz.assistent.domain.pipeline.PipelineEvent
 import uz.assistent.domain.repository.SettingsRepository
 import uz.assistent.domain.tools.BlockedAppsPolicy
@@ -436,6 +438,36 @@ class ChatViewModel @Inject constructor(
     fun deleteMessage(messageId: Long) {
         viewModelScope.launch {
             conversations.deleteMessage(messageId)
+        }
+    }
+
+    fun applyDiffStep(messageId: Long, step: ToolStep, diff: FileDiffPayload, summary: String) {
+        viewModelScope.launch {
+            val msg = state.value.messages.firstOrNull { it.id == messageId } ?: return@launch
+            val updated = msg.toolSteps.map { s ->
+                if (s === step || (s.id.isNotBlank() && s.id == step.id) || (s.id.isBlank() && s.actionPayload == step.actionPayload)) {
+                    s.copy(
+                        outputSummary = "Qo'llandi",
+                        actionPayload = Json.encodeToString(FileDiffPayload.serializer(), diff.copy(status = "applied", summary = summary)),
+                    )
+                } else s
+            }
+            conversations.updateMessageToolSteps(messageId, updated)
+        }
+    }
+
+    fun rejectDiffStep(messageId: Long, step: ToolStep, diff: FileDiffPayload) {
+        viewModelScope.launch {
+            val msg = state.value.messages.firstOrNull { it.id == messageId } ?: return@launch
+            val updated = msg.toolSteps.map { s ->
+                if (s === step || (s.id.isNotBlank() && s.id == step.id) || (s.id.isBlank() && s.actionPayload == step.actionPayload)) {
+                    s.copy(
+                        outputSummary = "Bekor qilindi",
+                        actionPayload = Json.encodeToString(FileDiffPayload.serializer(), diff.copy(status = "rejected", summary = "O'zgarishlar bekor qilindi - fayl o'zgartirilmadi.")),
+                    )
+                } else s
+            }
+            conversations.updateMessageToolSteps(messageId, updated)
         }
     }
 

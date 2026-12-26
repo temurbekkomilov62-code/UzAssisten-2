@@ -37,6 +37,7 @@ data class ToolStep(
     val outputSummary: String,
     val actionType: String = "",
     val actionPayload: String = "",
+    val id: String = "",
 )
 
 /** Qidiruv manbasi. [index] javobdagi [n] havolaga mos (1 dan boshlanadi). */
@@ -254,4 +255,17 @@ data class ProviderCapabilities(
     val ttsModel: String? = null,
     val models: List<DiscoveredModel> = emptyList(),
     val errorMessage: String = "",
+)
+
+@Serializable
+data class FileDiffPayload(
+    val filename: String,
+    val mode: String = "overwrite",
+    val oldText: String = "",
+    val newText: String = "",
+    val content: String? = null,
+    val find: String? = null,
+    val replaceWith: String? = null,
+    val status: String = "pending",
+    val summary: String? = null,
 )

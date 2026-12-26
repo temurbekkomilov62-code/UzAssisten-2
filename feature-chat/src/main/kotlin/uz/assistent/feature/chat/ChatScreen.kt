@@ -1,5 +1,6 @@
 package uz.assistent.feature.chat
 
+import java.io.File
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -671,6 +672,17 @@ fun ChatScreen(
                             onShare = { shareText(context, "UzAssistent", msg.content) },
                             onOpenCanvas = { canvasArtifact = it },
                             onRunPhoneAction = { step -> viewModel.requestPhoneAction(step) },
+                            onApplyDiff = { step, diff ->
+                                val dir = File(context.filesDir, "generated_files").apply { mkdirs() }
+                                val safeName = diff.filename.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "fayl.txt" }
+                                val outFile = File(dir, "${System.currentTimeMillis()}_$safeName")
+                                outFile.writeText(diff.newText, Charsets.UTF_8)
+                                val summary = "\"${diff.filename}\" fayli tahrirlandi (${outFile.length()} bayt)."
+                                viewModel.applyDiffStep(msg.id, step, diff, summary)
+                            },
+                            onRejectDiff = { step, diff ->
+                                viewModel.rejectDiffStep(msg.id, step, diff)
+                            },
                             onRelated = { viewModel.send(it, mode) },
                             onRegenerate = { viewModel.regenerateFromAssistant(msg.id, mode) },
                             onDelete = { viewModel.deleteMessage(msg.id) },

@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 import uz.assistent.domain.model.AiConfig
 import uz.assistent.domain.model.Attachment
 import uz.assistent.domain.model.ChatMessage
+import uz.assistent.domain.model.ToolStep
 import uz.assistent.domain.model.Conversation
 import uz.assistent.domain.model.DetectedProvider
 import uz.assistent.domain.model.Focus
@@ -130,6 +131,7 @@ interface ConversationRepository {
     suspend fun setPinned(id: Long, pinned: Boolean)
     suspend fun delete(id: Long)
     suspend fun deleteMessage(messageId: Long)
+    suspend fun updateMessageToolSteps(messageId: Long, toolSteps: List<ToolStep>)
     suspend fun deleteMessagesFrom(conversationId: Long, fromId: Long)
 }
 

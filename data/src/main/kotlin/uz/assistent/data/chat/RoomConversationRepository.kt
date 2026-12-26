@@ -73,6 +73,10 @@ class RoomConversationRepository @Inject constructor(private val dao: ChatDao) :
     override suspend fun setPinned(id: Long, pinned: Boolean) = dao.setPinned(id, pinned)
     override suspend fun delete(id: Long) = dao.delete(id)
     override suspend fun deleteMessage(messageId: Long) = dao.deleteMessage(messageId)
+
+    override suspend fun updateMessageToolSteps(messageId: Long, toolSteps: List<ToolStep>) {
+        dao.updateToolSteps(messageId, json.encodeToString(toolStepsSer, toolSteps))
+    }
     override suspend fun deleteMessagesFrom(conversationId: Long, fromId: Long) =
         dao.deleteMessagesFrom(conversationId, fromId)
 

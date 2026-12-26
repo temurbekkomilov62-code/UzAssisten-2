@@ -255,23 +255,25 @@ class EditDeviceFileTool(
                 else -> content
             }
             if (newText.isBlank()) return@withContext ToolResult("Yangi matn bo'sh.", targetName, "Xato")
-            val dir = File(context.filesDir, "generated_files").apply { mkdirs() }
-            val safeName = targetName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "fayl.txt" }
-            val outFile = File(dir, "${System.currentTimeMillis()}_$safeName")
-            outFile.writeText(newText, Charsets.UTF_8)
-            val mime = when (safeName.substringAfterLast('.', "").lowercase()) {
-                "json" -> "application/json"
-                "md", "txt" -> "text/plain"
-                "csv" -> "text/csv"
-                "html", "htm" -> "text/html"
-                else -> "text/plain"
-            }
+            val payload = uz.assistent.domain.model.FileDiffPayload(
+                filename = targetName,
+                mode = mode,
+                oldText = oldText,
+                newText = newText,
+                content = content,
+                find = find.ifBlank { null },
+                replaceWith = replaceWith.ifBlank { null },
+                status = "pending",
+                summary = "\"$targetName\" fayli uchun o'zgarishlar diff ko'rinishida tayyorlandi.",
+            )
+            val payloadJson = kotlinx.serialization.json.Json.encodeToString(uz.assistent.domain.model.FileDiffPayload.serializer(), payload)
+            val diffStats = uz.assistent.core.ui.DiffUtils.countDiffStats(uz.assistent.core.ui.DiffUtils.computeLineDiff(oldText, newText))
             ToolResult(
-                output = "Fayl tahrirlandi ($mode): $targetName → ${outFile.name} (${newText.length} belgi). Chatdagi kartadan ochish yoki ulashish mumkin.",
+                output = "\"$targetName\" uchun o'zgarishlar tayyorlandi (+${diffStats.added} / -${diffStats.removed} qator). O'zgarishlar foydalanuvchi \"Qo'llash\" tugmasini bosgandan so'ng saqlanadi.",
                 displayInput = "$targetName ($mode)",
-                displayOutput = "${newText.length} belgi",
-                actionType = "OPEN_FILE",
-                actionPayload = "${outFile.absolutePath}|$mime",
+                displayOutput = "+${diffStats.added} -${diffStats.removed}",
+                actionType = "APPLY_FILE_DIFF",
+                actionPayload = payloadJson,
             )
         } catch (e: Exception) {
             ToolResult("Fayl tahrirlash xatosi: ${e.message}", query, "Xato")

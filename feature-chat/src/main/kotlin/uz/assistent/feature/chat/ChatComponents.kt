@@ -95,6 +95,9 @@ import kotlinx.coroutines.withContext
 import uz.assistent.core.R as CoreR
 import uz.assistent.core.ui.AttachmentReader
 import uz.assistent.core.ui.CanvasArtifact
+import uz.assistent.core.ui.DiffViewerCard
+import uz.assistent.domain.model.FileDiffPayload
+import kotlinx.serialization.json.Json
 import uz.assistent.core.ui.MarkdownText
 import uz.assistent.core.ui.PhoneAppActionExecutor
 import uz.assistent.core.ui.ReminderScheduler
@@ -283,6 +286,8 @@ internal fun AssistantMessage(
     onOpenCanvas: (CanvasArtifact) -> Unit,
     onRunPhoneAction: (ToolStep) -> Unit,
     onRelated: (String) -> Unit,
+    onApplyDiff: ((ToolStep, FileDiffPayload) -> Unit)? = null,
+    onRejectDiff: ((ToolStep, FileDiffPayload) -> Unit)? = null,
     onRegenerate: () -> Unit = {},
     onDelete: () -> Unit = {},
     showFooterActions: Boolean = true,
@@ -308,7 +313,7 @@ internal fun AssistantMessage(
             )
         }
         if (sources.isNotEmpty()) SourcesRow(sources)
-        if (toolSteps.isNotEmpty()) ToolStepsSection(toolSteps, onRunPhoneAction)
+        if (toolSteps.isNotEmpty()) ToolStepsSection(toolSteps, onRunPhoneAction, onApplyDiff, onRejectDiff)
         if (text.isNotEmpty()) {
             Surface(
                 shape = RoundedCornerShape(topStart = 6.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 20.dp),
@@ -422,6 +427,8 @@ internal fun AssistantMessage(
 internal fun ToolStepsSection(
     steps: List<ToolStep>,
     onRunPhoneAction: (ToolStep) -> Unit,
+    onApplyDiff: ((ToolStep, FileDiffPayload) -> Unit)? = null,
+    onRejectDiff: ((ToolStep, FileDiffPayload) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var pendingSaveFile by remember { mutableStateOf<File?>(null) }
@@ -752,6 +759,29 @@ internal fun ToolStepsSection(
                                 Text(stringResource(CoreR.string.app_action_run_cta))
                             }
                         }
+                    }
+                }
+                "APPLY_FILE_DIFF" -> {
+                    val parsed: FileDiffPayload? = runCatching {
+                        Json.decodeFromString(FileDiffPayload.serializer(), step.actionPayload)
+                    }.getOrNull()
+                    if (parsed != null) {
+                        DiffViewerCard(
+                            filename = parsed.filename,
+                            oldText = parsed.oldText,
+                            newText = parsed.newText,
+                            modeLabel = parsed.mode,
+                            status = parsed.status ?: "pending",
+                            summary = parsed.summary,
+                            onApply = if (onApplyDiff != null && (parsed.status ?: "pending") == "pending") {
+                                { onApplyDiff!!(step, parsed) }
+                            } else null,
+                            onReject = if (onRejectDiff != null && (parsed.status ?: "pending") == "pending") {
+                                { onRejectDiff!!(step, parsed) }
+                            } else null,
+                        )
+                    } else {
+                        Text(step.outputSummary, style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 else -> {

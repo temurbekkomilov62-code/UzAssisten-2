@@ -96,6 +96,9 @@ interface ChatDao {
     @Query("DELETE FROM conversations WHERE id = :id")
     suspend fun delete(id: Long)
 
+    @Query("UPDATE messages SET toolStepsJson = :toolStepsJson WHERE id = :messageId")
+    suspend fun updateToolSteps(messageId: Long, toolStepsJson: String)
+
     @Query("DELETE FROM messages WHERE id = :messageId")
     suspend fun deleteMessage(messageId: Long)
 
