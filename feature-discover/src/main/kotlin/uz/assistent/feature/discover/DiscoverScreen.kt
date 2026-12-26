@@ -61,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import uz.assistent.core.R as CoreR
+import uz.assistent.core.ui.components.UzTopBar
 import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
 import uz.assistent.domain.model.Focus
 import uz.assistent.domain.model.SearchMode
@@ -216,29 +217,12 @@ fun DiscoverScreen(
                 .widthIn(max = 720.dp)
                 .fillMaxSize(),
         ) {
-            Column(Modifier.padding(start = 10.dp, end = 20.dp, top = 8.dp, bottom = 10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onOpenMenu) {
-                        Icon(
-                            Icons.Default.Menu,
-                            contentDescription = stringResource(CoreR.string.home_open_menu),
-                            tint = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                    Text(
-                        stringResource(CoreR.string.nav_discover),
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                }
-                Text(
-                    stringResource(CoreR.string.discover_subtitle),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 12.dp, top = 2.dp),
-                )
-            }
+            UzTopBar(
+                title = stringResource(CoreR.string.nav_discover),
+                subtitle = stringResource(CoreR.string.discover_subtitle),
+                onMenu = onOpenMenu,
+                menuContentDesc = stringResource(CoreR.string.home_open_menu),
+            )
 
             // Perplexity-style crisp pill filters (Black active, white bordered inactive)
             Row(
