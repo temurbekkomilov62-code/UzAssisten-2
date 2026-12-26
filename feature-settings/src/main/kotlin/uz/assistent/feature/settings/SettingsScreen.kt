@@ -98,6 +98,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uz.assistent.core.R as CoreR
+import uz.assistent.core.ui.components.UzTopBar
 import uz.assistent.core.ui.AvatarStorage
 import uz.assistent.core.ui.components.ObsidianGradientCard
 import uz.assistent.core.ui.components.UzPrimaryCta
@@ -291,49 +292,34 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp),
         ) {
-            Spacer(Modifier.height(6.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack, modifier = Modifier.testTag("settings_back_button")) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(CoreR.string.back),
-                            tint = MaterialTheme.colorScheme.onBackground,
-                        )
+            UzTopBar(
+                title = stringResource(CoreR.string.settings),
+                onBack = onBack,
+                trailing = {
+                    Button(
+                        onClick = {
+                            viewModel.saveAi(baseUrl, model, effectiveApiKey)
+                            viewModel.detectCapabilities(baseUrl, model, effectiveApiKey)
+                            apiKey = ""
+                            savedToast = true
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_save_button"),
+                    ) {
+                        if (savedToast) {
+                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(stringResource(if (savedToast) CoreR.string.saved else CoreR.string.save))
                     }
-                    Text(
-                        stringResource(CoreR.string.settings),
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                }
-                Button(
-                    onClick = {
-                        viewModel.saveAi(baseUrl, model, effectiveApiKey)
-                        viewModel.detectCapabilities(baseUrl, model, effectiveApiKey)
-                        apiKey = ""
-                        savedToast = true
-                    },
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("settings_save_button"),
-                ) {
-                    if (savedToast) {
-                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    Text(stringResource(if (savedToast) CoreR.string.saved else CoreR.string.save))
-                }
-            }
+                },
+            )
 
             if (currentUser != null) {
                 Spacer(Modifier.height(12.dp))
