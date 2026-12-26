@@ -131,6 +131,10 @@ class ChatViewModel @Inject constructor(
         .map { it.autoRunAppActions }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
+    val autoSpeakReplies: StateFlow<Boolean> = settingsRepository.settings
+        .map { it.autoSpeakReplies }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
     private val _liveAppActionStep = MutableSharedFlow<ToolStep>(extraBufferCapacity = 8)
     val liveAppActionStep: SharedFlow<ToolStep> = _liveAppActionStep.asSharedFlow()
 

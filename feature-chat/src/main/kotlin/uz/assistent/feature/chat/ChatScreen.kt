@@ -139,6 +139,7 @@ fun ChatScreen(
     val isCloudSttAvailable by viewModel.isCloudSttAvailable.collectAsStateWithLifecycle()
     val isTranscribing by viewModel.isTranscribing.collectAsStateWithLifecycle()
     val autoRunAppActions by viewModel.autoRunAppActions.collectAsStateWithLifecycle()
+    val autoSpeakReplies by viewModel.autoSpeakReplies.collectAsStateWithLifecycle()
     val latestAutoRun by rememberUpdatedState(autoRunAppActions)
     var input by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf(viewModel.initialMode) }
@@ -175,6 +176,23 @@ fun ChatScreen(
 
     val speechPlayer = remember {
         HybridSpeechPlayer(context, scope, viewModel.voiceEngine)
+    }
+
+    var wasStreaming by remember { mutableStateOf(false) }
+    LaunchedEffect(state.streaming) {
+        val streamingNow = state.streaming != null
+        if (wasStreaming && !streamingNow && autoSpeakReplies) {
+            val last = state.messages.lastOrNull { it.role == Role.ASSISTANT }
+            if (last != null && last.content.isNotBlank()) {
+                speakingMessageId = last.id
+                speechPlayer.speak(
+                    text = last.content,
+                    onStart = { speakingMessageId = last.id },
+                    onComplete = { if (speakingMessageId == last.id) speakingMessageId = null },
+                )
+            }
+        }
+        wasStreaming = streamingNow
     }
     val audioRecorder = remember { VoiceAudioRecorder(context) }
     val recognizer = remember {
