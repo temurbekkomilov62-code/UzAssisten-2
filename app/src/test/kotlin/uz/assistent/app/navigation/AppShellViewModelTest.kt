@@ -28,6 +28,7 @@ import uz.assistent.domain.model.AiConfig
 import uz.assistent.domain.model.AppLanguage
 import uz.assistent.domain.model.AppSettings
 import uz.assistent.domain.model.ChatMessage
+import uz.assistent.domain.model.ToolStep
 import uz.assistent.domain.model.Conversation
 import uz.assistent.domain.model.DarkMode
 import uz.assistent.domain.model.GitHubConfig
@@ -295,6 +296,7 @@ class AppShellViewModelTest {
         override suspend fun delete(id: Long) = Unit
         override suspend fun deleteMessage(messageId: Long) = Unit
         override suspend fun deleteMessagesFrom(conversationId: Long, fromId: Long) = Unit
+        override suspend fun updateMessageToolSteps(messageId: Long, toolSteps: List<ToolStep>) = Unit
     }
 
     private class FakeConfigRepository(
