@@ -340,6 +340,7 @@ class ChatViewModelTest {
         override suspend fun setPinned(id: Long, pinned: Boolean) = Unit
         override suspend fun delete(id: Long) = Unit
         override suspend fun deleteMessage(messageId: Long) = Unit
+        override suspend fun updateMessageToolSteps(messageId: Long, toolSteps: List<ToolStep>) = Unit
         override suspend fun deleteMessagesFrom(conversationId: Long, fromId: Long) = Unit
     }
 
