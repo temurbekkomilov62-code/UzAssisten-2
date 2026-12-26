@@ -5,8 +5,8 @@
   "scripts": {
     "dev": "node server.mjs",
     "start": "node server.mjs",
-    "build": "python3 scripts/static_check.py",
-    "lint": "python3 scripts/static_check.py"
+    "build": "vite build && python3 scripts/static_check.py",
+    "lint": "npx tsc --noEmit && python3 scripts/static_check.py"
   },
   "dependencies": {
     "@types/cookie-parser": "^1.4.10",

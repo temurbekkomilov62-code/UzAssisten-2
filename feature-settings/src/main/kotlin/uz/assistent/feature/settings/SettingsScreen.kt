@@ -100,11 +100,8 @@ import java.text.NumberFormat
 import java.util.Locale
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.flow.emptyFlow
 import uz.assistent.core.R as CoreR
 import uz.assistent.core.ui.components.UzTopBar
 import uz.assistent.core.ui.AvatarStorage

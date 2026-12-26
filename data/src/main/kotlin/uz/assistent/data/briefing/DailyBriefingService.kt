@@ -145,7 +145,8 @@ class DailyBriefingService(
         if (cfg.includeNews) {
             try {
                 val news = search?.search("${cfg.city.ifBlank { "Uzbekistan" }} today news", 3).orEmpty()
-                val newsLines = news.map { n -> "• ${n.title}${if (n.snippet.isNotBlank()) " — ${n.snippet.take(90)}" else ""}" }
+                newsLines.clear()
+                news.mapTo(newsLines) { n -> "• ${n.title}${if (n.snippet.isNotBlank()) " — ${n.snippet.take(90)}" else ""}" }
                 if (newsLines.isNotEmpty()) sections += "Yangiliklar:\n${newsLines.joinToString("\n")}"
             } catch (e: Exception) {
                 // ignore

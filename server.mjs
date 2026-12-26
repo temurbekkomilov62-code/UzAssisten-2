@@ -953,9 +953,7 @@ const DASHBOARD_HTML = `<!doctype html>
 </body>
 </html>`;
 
-if (fs.existsSync(distDir) && fs.existsSync(indexPath)) {
-  app.use(express.static(distDir));
-}
+app.use(express.static(distDir));
 
 app.use((_req, res) => {
   if (fs.existsSync(indexPath)) {

@@ -1,5 +1,6 @@
 package uz.assistent.domain.tools
 
+import uz.assistent.domain.ai.ScreenAgentBridge
 import uz.assistent.domain.ai.ToolCall
 
 data class FastCommandMatch(

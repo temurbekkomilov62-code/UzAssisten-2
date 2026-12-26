@@ -53,6 +53,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -151,18 +152,6 @@ fun ConnectorsScreen(onBack: () -> Unit) {
             }
         }
         Spacer(Modifier.height(14.dp))
-
-        @Composable
-        fun field(label: String, value: String, onChange: (String) -> Unit, secret: Boolean = true) {
-            OutlinedTextField(
-                value = value,
-                onValueChange = onChange,
-                label = { Text(label) },
-                visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
 
         if (showCatalogTab) {
             Row(
@@ -300,10 +289,10 @@ fun ConnectorsScreen(onBack: () -> Unit) {
         } else {
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            field(stringResource(CoreR.string.connectors_notion), notion, onChange = { notion = it })
-            field(stringResource(CoreR.string.connectors_slack), slack, onChange = { slack = it })
-            field(stringResource(CoreR.string.connectors_spotify), spotify, onChange = { spotify = it })
-            field(stringResource(CoreR.string.connectors_telegram), telegram, onChange = { telegram = it })
+            ConnectorTokenField(stringResource(CoreR.string.connectors_notion), notion, onChange = { notion = it })
+            ConnectorTokenField(stringResource(CoreR.string.connectors_slack), slack, onChange = { slack = it })
+            ConnectorTokenField(stringResource(CoreR.string.connectors_spotify), spotify, onChange = { spotify = it })
+            ConnectorTokenField(stringResource(CoreR.string.connectors_telegram), telegram, onChange = { telegram = it })
             OutlinedTextField(
                 value = telegramChat,
                 onValueChange = { telegramChat = it },
@@ -311,14 +300,14 @@ fun ConnectorsScreen(onBack: () -> Unit) {
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            field(stringResource(CoreR.string.connectors_instagram), instagram, onChange = { instagram = it })
-            field(stringResource(CoreR.string.connectors_google), google, onChange = { google = it })
-            field(stringResource(CoreR.string.connectors_todoist), todoist, onChange = { todoist = it })
-            field(stringResource(CoreR.string.connectors_trello_key), trelloKey, onChange = { trelloKey = it })
-            field(stringResource(CoreR.string.connectors_trello_token), trelloToken, onChange = { trelloToken = it })
-            field(stringResource(CoreR.string.connectors_dropbox), dropbox, onChange = { dropbox = it })
-            field(stringResource(CoreR.string.connectors_onedrive), onedrive, onChange = { onedrive = it })
-            field(stringResource(CoreR.string.connectors_whatsapp), whatsapp, onChange = { whatsapp = it })
+            ConnectorTokenField(stringResource(CoreR.string.connectors_instagram), instagram, onChange = { instagram = it })
+            ConnectorTokenField(stringResource(CoreR.string.connectors_google), google, onChange = { google = it })
+            ConnectorTokenField(stringResource(CoreR.string.connectors_todoist), todoist, onChange = { todoist = it })
+            ConnectorTokenField(stringResource(CoreR.string.connectors_trello_key), trelloKey, onChange = { trelloKey = it })
+            ConnectorTokenField(stringResource(CoreR.string.connectors_trello_token), trelloToken, onChange = { trelloToken = it })
+            ConnectorTokenField(stringResource(CoreR.string.connectors_dropbox), dropbox, onChange = { dropbox = it })
+            ConnectorTokenField(stringResource(CoreR.string.connectors_onedrive), onedrive, onChange = { onedrive = it })
+            ConnectorTokenField(stringResource(CoreR.string.connectors_whatsapp), whatsapp, onChange = { whatsapp = it })
             OutlinedTextField(
                 value = whatsappPhone,
                 onValueChange = { whatsappPhone = it },
@@ -427,10 +416,10 @@ fun ConnectorsScreen(onBack: () -> Unit) {
 
         Spacer(Modifier.height(10.dp))
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            field(stringResource(CoreR.string.connectors_custom_name), customName, onChange = { customName = it }, secret = false)
-            field(stringResource(CoreR.string.connectors_custom_url), customUrl, onChange = { customUrl = it }, secret = false)
-            field(stringResource(CoreR.string.connectors_custom_desc), customDesc, onChange = { customDesc = it }, secret = false)
-            field(stringResource(CoreR.string.connectors_custom_auth), customAuth, onChange = { customAuth = it })
+            ConnectorTokenField(stringResource(CoreR.string.connectors_custom_name), customName, onChange = { customName = it }, secret = false)
+            ConnectorTokenField(stringResource(CoreR.string.connectors_custom_url), customUrl, onChange = { customUrl = it }, secret = false)
+            ConnectorTokenField(stringResource(CoreR.string.connectors_custom_desc), customDesc, onChange = { customDesc = it }, secret = false)
+            ConnectorTokenField(stringResource(CoreR.string.connectors_custom_auth), customAuth, onChange = { customAuth = it })
         }
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -525,3 +514,21 @@ fun ConnectorsScreen(onBack: () -> Unit) {
         )
     }
 }
+
+@Composable
+private fun ConnectorTokenField(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
+    secret: Boolean = true,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
