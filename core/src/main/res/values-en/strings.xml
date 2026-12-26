@@ -297,6 +297,8 @@
     <string name="token_session_label">This chat</string>
     <string name="token_sheet_title">Token usage details</string>
     <string name="home_headline">How can I help?</string>
+    <string name="home_hero_subtitle">Search, code, analysis, images, files, and app actions — all in one place</string>
+    <string name="home_status_agent">Agent: %1$s</string>
     <string name="home_open_menu">Open menu</string>
     <string name="drawer_new_chat">New chat</string>
     <string name="drawer_recent_chats">Recent chats</string>

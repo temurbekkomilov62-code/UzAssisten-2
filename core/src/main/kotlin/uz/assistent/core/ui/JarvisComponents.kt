@@ -43,8 +43,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,6 +58,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -69,6 +72,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 import androidx.lifecycle.Lifecycle
@@ -143,76 +148,24 @@ fun JarvisOrb(
     onClick: (() -> Unit)? = null,
 ) {
     val motionAllowed = rememberMotionAllowed()
+    var frameTime by remember { mutableFloatStateOf(0f) }
 
-    val accentColor = when (state) {
-        JarvisOrbState.IDLE -> JarvisColors.Accent.copy(alpha = 0.55f)
-        JarvisOrbState.LISTENING -> JarvisColors.Accent
-        JarvisOrbState.THINKING -> JarvisColors.Accent
-        JarvisOrbState.SPEAKING -> JarvisColors.Success
-        JarvisOrbState.AWAITING_CONFIRMATION -> JarvisColors.Warning
-        JarvisOrbState.BLOCKED -> JarvisColors.Error
-        JarvisOrbState.ERROR -> JarvisColors.OrbErrorMuted
+    LaunchedEffect(motionAllowed) {
+        if (!motionAllowed) return@LaunchedEffect
+        var startNanos = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (startNanos == 0L) startNanos = now
+                frameTime = (now - startNanos) / 1_000_000_000f
+            }
+        }
     }
 
-    val breathe = if (motionAllowed && state == JarvisOrbState.IDLE) {
-        rememberInfiniteTransition(label = "jarvis_idle").animateFloat(
-            initialValue = 0.94f,
-            targetValue = 1.04f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 3000, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "idle_scale",
-        ).value
-    } else {
-        1f
-    }
-
-    val rotation = if (motionAllowed && state == JarvisOrbState.THINKING) {
-        rememberInfiniteTransition(label = "jarvis_think").animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1800, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "think_angle",
-        ).value
-    } else {
-        0f
-    }
-
-    val wavePhase = if (motionAllowed && state == JarvisOrbState.SPEAKING) {
-        rememberInfiniteTransition(label = "jarvis_speak").animateFloat(
-            initialValue = 0f,
-            targetValue = (2f * PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1200, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "speak_wave",
-        ).value
-    } else {
-        0f
-    }
-
-    val listeningPulse by animateFloatAsState(
-        targetValue = if (state == JarvisOrbState.LISTENING) {
-            1.02f + (audioLevel.coerceIn(0f, 1f) * 0.24f)
-        } else {
-            1f
-        },
-        animationSpec = tween(durationMillis = if (motionAllowed) 110 else 0),
-        label = "listen_pulse",
-    )
-
-    // Faqat bir marta qisqa silkinish (blocked)
     val shakeOffset = remember { Animatable(0f) }
     LaunchedEffect(state, motionAllowed) {
         if (state == JarvisOrbState.BLOCKED && motionAllowed) {
             shakeOffset.snapTo(0f)
-            val offsets = listOf(-12f, 12f, -8f, 8f, -4f, 0f)
-            for (x in offsets) {
+            listOf(-12f, 12f, -8f, 8f, -4f, 0f).forEach { x ->
                 shakeOffset.animateTo(x, animationSpec = tween(durationMillis = 48))
             }
         } else {
@@ -220,8 +173,11 @@ fun JarvisOrb(
         }
     }
 
+    val palette = orbPalette(state)
+    val c1 = palette.first
+    val c2 = palette.second
+    val c3 = palette.third
     val timerFraction = (remainingSeconds.toFloat() / totalSeconds.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
-    val waveStrength = ((replyLength.coerceIn(0, 600)) / 600f).coerceIn(0.25f, 1f)
 
     Column(
         modifier = modifier,
@@ -241,164 +197,125 @@ fun JarvisOrb(
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         ) {
             Canvas(Modifier.fillMaxSize()) {
-                val center = Offset(this.size.width / 2f, this.size.height / 2f)
-                val maxR = this.size.minDimension / 2f
-                val coreR = maxR * 0.42f * when (state) {
-                    JarvisOrbState.IDLE -> breathe
-                    JarvisOrbState.LISTENING -> listeningPulse
-                    else -> 1f
+                val t = frameTime
+                val side = this.size.minDimension
+                val cx = this.size.width / 2f
+                val cy = this.size.height / 2f
+                val center = Offset(cx, cy)
+                val baseR = side * 0.34f
+                val amp = audioLevel.coerceIn(0f, 1f)
+                val speed = when (state) {
+                    JarvisOrbState.THINKING -> 2.4f
+                    JarvisOrbState.LISTENING, JarvisOrbState.SPEAKING -> 1.8f
+                    else -> 0.8f
                 }
+                val pulse = 1f + sin(t * speed * 2f) * (if (state == JarvisOrbState.IDLE) 0.03f else 0.06f + amp * 0.08f)
 
-                // Yumshoq radial glow (blur 12-20dp hissi, qattiq neon emas)
-                val glowAlpha = when (state) {
-                    JarvisOrbState.IDLE -> JarvisDimens.SoftGlowAlphaIdle
-                    JarvisOrbState.ERROR -> 0.08f
-                    else -> JarvisDimens.SoftGlowAlphaActive
-                }
+                // 1. Yumshoq tashqi glow
+                val glowRadius = side * 0.49f
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(accentColor.copy(alpha = glowAlpha), Color.Transparent),
+                        colors = listOf(
+                            c1.copy(alpha = 0.27f),
+                            c2.copy(alpha = 0.13f),
+                            Color.Transparent,
+                        ),
                         center = center,
-                        radius = maxR * 0.98f,
+                        radius = glowRadius,
                     ),
-                    radius = maxR * 0.98f,
+                    radius = glowRadius,
                     center = center,
                 )
 
-                // Tashqi tinch halqa
+                // 2. Aylanadigan 3 bo'lakli tashqi halqa
+                val ringDegrees = (t * (if (state == JarvisOrbState.THINKING) 1.4f else 0.35f)) * 180f / PI.toFloat()
+                rotate(degrees = ringDegrees, pivot = center) {
+                    val ringR = baseR * 1.18f * pulse
+                    val topLeft = Offset(cx - ringR, cy - ringR)
+                    val ringSize = Size(ringR * 2f, ringR * 2f)
+                    val stroke = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                    for (i in 0 until 3) {
+                        drawArc(
+                            color = when (i) {
+                                0 -> c1.copy(alpha = 0.80f)
+                                1 -> c2.copy(alpha = 0.67f)
+                                else -> c3.copy(alpha = 0.67f)
+                            },
+                            startAngle = i * 120f + 8.6f,
+                            sweepAngle = 83.1f,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = ringSize,
+                            style = stroke,
+                        )
+                    }
+                }
+
+                // 3. Yadro shari
+                val coreR = baseR * 0.84f * pulse
+                drawCircle(color = Color(0xFF0E121B), radius = coreR, center = center)
                 drawCircle(
-                    color = accentColor.copy(alpha = if (state == JarvisOrbState.IDLE) 0.20f else 0.32f),
-                    radius = maxR * 0.72f,
+                    brush = Brush.linearGradient(
+                        colors = listOf(c3.copy(alpha = 0.9f), c2.copy(alpha = 0.9f), c1.copy(alpha = 0.9f)),
+                        start = Offset(cx - coreR, cy - coreR),
+                        end = Offset(cx + coreR, cy + coreR),
+                    ),
+                    radius = coreR,
                     center = center,
-                    style = Stroke(width = 1.5.dp.toPx()),
+                    style = Stroke(width = 2.dp.toPx()),
                 )
 
-                // Holatga xos elementlar
-                when (state) {
-                    JarvisOrbState.THINKING -> {
-                        drawArc(
-                            color = accentColor,
-                            startAngle = rotation,
-                            sweepAngle = 110f,
-                            useCenter = false,
-                            topLeft = Offset(center.x - maxR * 0.72f, center.y - maxR * 0.72f),
-                            size = Size(maxR * 1.44f, maxR * 1.44f),
-                            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
-                        )
-                        drawCircle(
-                            color = accentColor,
-                            radius = maxR * 0.08f,
-                            center = center,
-                        )
-                    }
+                // 4. Yadro ichidagi 24 ta to'lqin chizig'i
+                val bars = 24
+                val waveSpeed = if (state == JarvisOrbState.SPEAKING || state == JarvisOrbState.LISTENING) 8f else 3f
+                val rInner = baseR * 0.36f
+                val lengthBoost = (replyLength.coerceIn(0, 600) / 600f) * 4f
+                for (i in 0 until bars) {
+                    val angle = (i / bars.toFloat()) * (2f * PI.toFloat()) + t * 0.6f
+                    val wave = sin(i * 1.5f + t * waveSpeed) *
+                        (if (state == JarvisOrbState.IDLE) 3f else 7f + amp * 10f + lengthBoost)
+                    val rOuter = rInner + abs(wave) + 3f
+                    drawLine(
+                        color = if (i % 2 == 0) c1 else c2,
+                        start = Offset(cx + cos(angle) * rInner, cy + sin(angle) * rInner),
+                        end = Offset(cx + cos(angle) * rOuter, cy + sin(angle) * rOuter),
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
 
-                    JarvisOrbState.SPEAKING -> {
-                        val barCount = 5
-                        val spacing = maxR * 0.16f
-                        val startX = center.x - ((barCount - 1) * spacing) / 2f
-                        for (i in 0 until barCount) {
-                            val sinVal = sin(wavePhase + i * 0.9f)
-                            val normalized = (sinVal + 1f) / 2f
-                            val barH = maxR * (0.14f + normalized * 0.42f * waveStrength)
-                            val x = startX + i * spacing
-                            drawLine(
-                                color = accentColor,
-                                start = Offset(x, center.y - barH / 2f),
-                                end = Offset(x, center.y + barH / 2f),
-                                strokeWidth = 4.dp.toPx(),
-                                cap = StrokeCap.Round,
-                            )
-                        }
-                    }
+                // 5. Markaziy nuqta
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color.White, c1, c2.copy(alpha = 0f)),
+                        center = center,
+                        radius = baseR * 0.24f,
+                    ),
+                    radius = baseR * 0.24f,
+                    center = center,
+                )
 
-                    JarvisOrbState.AWAITING_CONFIRMATION -> {
-                        drawArc(
-                            color = JarvisColors.Warning.copy(alpha = 0.22f),
-                            startAngle = -90f,
-                            sweepAngle = 360f,
-                            useCenter = false,
-                            topLeft = Offset(center.x - maxR * 0.78f, center.y - maxR * 0.78f),
-                            size = Size(maxR * 1.56f, maxR * 1.56f),
-                            style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round),
-                        )
-                        drawArc(
-                            color = JarvisColors.Warning,
-                            startAngle = -90f,
-                            sweepAngle = 360f * timerFraction,
-                            useCenter = false,
-                            topLeft = Offset(center.x - maxR * 0.78f, center.y - maxR * 0.78f),
-                            size = Size(maxR * 1.56f, maxR * 1.56f),
-                            style = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round),
-                        )
-                        drawCircle(
-                            color = JarvisColors.Warning.copy(alpha = 0.18f),
-                            radius = coreR,
-                            center = center,
-                        )
-                        drawCircle(
-                            color = JarvisColors.Warning,
-                            radius = coreR * 0.55f,
-                            center = center,
-                        )
-                    }
-
-                    JarvisOrbState.BLOCKED -> {
-                        drawCircle(
-                            color = JarvisColors.Error,
-                            radius = maxR * 0.72f,
-                            center = center,
-                            style = Stroke(width = 3.dp.toPx()),
-                        )
-                        drawCircle(
-                            color = JarvisColors.Error.copy(alpha = 0.20f),
-                            radius = coreR * 1.12f,
-                            center = center,
-                        )
-                        drawCircle(
-                            color = JarvisColors.Error,
-                            radius = coreR * 0.65f,
-                            center = center,
-                        )
-                    }
-
-                    JarvisOrbState.ERROR -> {
-                        drawCircle(
-                            color = JarvisColors.OrbErrorMuted.copy(alpha = 0.18f),
-                            radius = coreR * 1.05f,
-                            center = center,
-                        )
-                        drawCircle(
-                            color = JarvisColors.OrbErrorMuted,
-                            radius = coreR * 0.55f,
-                            center = center,
-                        )
-                    }
-
-                    JarvisOrbState.LISTENING -> {
-                        drawCircle(
-                            color = accentColor.copy(alpha = 0.16f),
-                            radius = coreR * 1.32f,
-                            center = center,
-                        )
-                        drawCircle(
-                            color = accentColor.copy(alpha = 0.85f),
-                            radius = coreR * 0.92f,
-                            center = center,
-                        )
-                    }
-
-                    JarvisOrbState.IDLE -> {
-                        drawCircle(
-                            color = accentColor.copy(alpha = 0.16f),
-                            radius = coreR * 1.12f,
-                            center = center,
-                        )
-                        drawCircle(
-                            color = accentColor,
-                            radius = coreR * 0.78f,
-                            center = center,
-                        )
-                    }
+                // 6. Tasdiq kutilayotganda taymer halqasi
+                if (state == JarvisOrbState.AWAITING_CONFIRMATION) {
+                    val timerR = baseR * 1.55f
+                    drawArc(
+                        color = c1.copy(alpha = 0.25f),
+                        startAngle = -90f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        topLeft = Offset(cx - timerR, cy - timerR),
+                        size = Size(timerR * 2f, timerR * 2f),
+                        style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round),
+                    )
+                    drawArc(
+                        color = c1,
+                        startAngle = -90f,
+                        sweepAngle = 360f * timerFraction,
+                        useCenter = false,
+                        topLeft = Offset(cx - timerR, cy - timerR),
+                        size = Size(timerR * 2f, timerR * 2f),
+                        style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round),
+                    )
                 }
             }
         }
@@ -413,6 +330,16 @@ fun JarvisOrb(
             )
         }
     }
+}
+
+private fun orbPalette(state: JarvisOrbState): Triple<Color, Color, Color> = when (state) {
+    JarvisOrbState.IDLE -> Triple(Color(0xFF38D3D8), Color(0xFF8B7CFF), Color(0xFFE09153))
+    JarvisOrbState.LISTENING -> Triple(Color(0xFF2DD4BF), Color(0xFF38D3D8), Color(0xFF8B7CFF))
+    JarvisOrbState.THINKING -> Triple(Color(0xFF8B7CFF), Color(0xFFE09153), Color(0xFF38D3D8))
+    JarvisOrbState.SPEAKING -> Triple(Color(0xFFE09153), Color(0xFF8B7CFF), Color(0xFF38D3D8))
+    JarvisOrbState.AWAITING_CONFIRMATION -> Triple(Color(0xFFE09153), Color(0xFFF59E0B), Color(0xFFC87B46))
+    JarvisOrbState.BLOCKED -> Triple(Color(0xFFFF5A67), Color(0xFF991B1B), Color(0xFF7A2D36))
+    JarvisOrbState.ERROR -> Triple(Color(0xFFFF5A67), Color(0xFF7B879B), Color(0xFF4A232B))
 }
 
 /**

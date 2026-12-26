@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -92,8 +93,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -155,6 +158,7 @@ fun HomeScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val model by viewModel.providerModel.collectAsStateWithLifecycle()
+    val providerName by viewModel.providerName.collectAsStateWithLifecycle()
     val tokenUsage by viewModel.tokenUsage.collectAsStateWithLifecycle()
     val isScreenAgentEnabled by viewModel.isScreenAgentEnabled.collectAsStateWithLifecycle()
 
@@ -412,9 +416,16 @@ fun HomeScreen(
                     color = if (tokenUsage.isBudgetExceeded) {
                         MaterialTheme.colorScheme.errorContainer
                     } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
+                        UzAccents.Violet.copy(alpha = 0.15f)
                     },
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    border = BorderStroke(
+                        1.dp,
+                        if (tokenUsage.isBudgetExceeded) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            UzAccents.Violet.copy(alpha = 0.40f)
+                        },
+                    ),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .height(36.dp)
@@ -433,7 +444,7 @@ fun HomeScreen(
                             tint = if (tokenUsage.isBudgetExceeded) {
                                 MaterialTheme.colorScheme.onErrorContainer
                             } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+                                UzAccents.Violet
                             },
                             modifier = Modifier.size(14.dp),
                         )
@@ -443,7 +454,7 @@ fun HomeScreen(
                             color = if (tokenUsage.isBudgetExceeded) {
                                 MaterialTheme.colorScheme.onErrorContainer
                             } else {
-                                MaterialTheme.colorScheme.onBackground
+                                MaterialTheme.colorScheme.onSurfaceVariant
                             },
                             maxLines = 1,
                         )
@@ -484,30 +495,69 @@ fun HomeScreen(
                     },
                 )
 
+                // Mini app'dagi holat pillalari: tayyor / agent / rejim
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    JarvisStatusPill(
+                        label = orbStatusLabel,
+                        dotColor = JarvisColors.Success,
+                        modifier = Modifier.testTag("home_status_ready_pill"),
+                    )
+                    JarvisStatusPill(
+                        label = stringResource(
+                            CoreR.string.home_status_agent,
+                            stringResource(if (isScreenAgentEnabled) CoreR.string.status_active else CoreR.string.status_inactive),
+                        ),
+                        dotColor = if (isScreenAgentEnabled) JarvisColors.Accent else JarvisColors.TextSecondary,
+                        modifier = Modifier.testTag("home_status_agent_pill"),
+                    )
+                    JarvisStatusPill(
+                        label = stringResource(
+                            CoreR.string.home_mode_prefix,
+                            providerName.ifBlank { stringResource(CoreR.string.home_models_all) },
+                        ),
+                        dotColor = UzAccents.Violet,
+                        modifier = Modifier.testTag("home_status_mode_pill"),
+                    )
+                }
+
                 JarvisOrb(
                     state = homeOrbState,
-                    size = 164.dp,
+                    size = 184.dp,
                     contentDescriptionText = orbStatusLabel,
                     onClick = onOpenVoiceCall,
                     modifier = Modifier.testTag("home_jarvis_orb"),
                 )
 
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(16.dp))
 
                 Text(
-                    stringResource(CoreR.string.home_headline),
+                    if (homeOrbState == JarvisOrbState.LISTENING) orbStatusLabel else stringResource(CoreR.string.home_headline),
                     style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground,
                     textAlign = TextAlign.Center,
                 )
 
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    stringResource(CoreR.string.home_hero_subtitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+
                 if (model == null) {
-                    Spacer(Modifier.height(20.dp))
+                    Spacer(Modifier.height(16.dp))
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        border = BorderStroke(1.dp, UzAccents.softCardBorderBrush()),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
@@ -519,6 +569,21 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(UzAccents.Amber.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
+                                    .border(1.dp, UzAccents.Amber.copy(alpha = 0.40f), RoundedCornerShape(12.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Default.Key,
+                                    contentDescription = null,
+                                    tint = UzAccents.Amber,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     stringResource(CoreR.string.home_setup_banner_title),
@@ -529,19 +594,18 @@ fun HomeScreen(
                                     stringResource(CoreR.string.home_setup_banner_desc),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primary,
-                            ) {
-                                Text(
-                                    stringResource(CoreR.string.home_setup_banner_cta),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                                )
-                            }
+                            Icon(
+                                Icons.Default.ExpandMore,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .graphicsLayer { rotationZ = -90f },
+                            )
                         }
                     }
                 }
@@ -685,7 +749,7 @@ fun HomeScreen(
                                 }
                                 Surface(
                                     shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
@@ -703,7 +767,7 @@ fun HomeScreen(
                                         Icon(
                                             Icons.Default.Tune,
                                             contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onBackground,
+                                            tint = UzAccents.Violet,
                                             modifier = Modifier.size(13.dp),
                                         )
                                         Text(
@@ -742,32 +806,40 @@ fun HomeScreen(
                                     )
                                 }
 
-                                IconButton(
-                                    onClick = onOpenVoiceCall,
-                                    modifier = Modifier.testTag("home_live_voice_button"),
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(UzAccents.Amber.copy(alpha = 0.15f), CircleShape)
+                                        .border(1.dp, UzAccents.Amber.copy(alpha = 0.40f), CircleShape)
+                                        .clickable(onClick = onOpenVoiceCall)
+                                        .testTag("home_live_voice_button"),
+                                    contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
                                         Icons.Default.GraphicEq,
                                         contentDescription = stringResource(CoreR.string.voice_call_button),
-                                        tint = MaterialTheme.colorScheme.onBackground,
-                                        modifier = Modifier.size(20.dp),
+                                        tint = UzAccents.Amber,
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
+                                Spacer(Modifier.width(6.dp))
 
                                 val canSend = query.isNotBlank() || attachments.isNotEmpty()
-                                val sendShape = RoundedCornerShape(14.dp)
                                 Box(
                                     modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(sendShape)
+                                        .size(38.dp)
+                                        .clip(CircleShape)
                                         .then(
                                             if (canSend) {
-                                                Modifier.background(
-                                                    Brush.horizontalGradient(listOf(UzAccents.Amber, UzAccents.Violet)),
-                                                    sendShape,
-                                                )
+                                                Modifier
+                                                    .background(
+                                                        Brush.linearGradient(listOf(UzAccents.Copper, UzAccents.Violet)),
+                                                        CircleShape,
+                                                    )
+                                                    .border(1.dp, UzAccents.triBorderBrush(), CircleShape)
                                             } else {
-                                                Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, sendShape)
+                                                Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
                                             },
                                         ),
                                     contentAlignment = Alignment.Center,
@@ -775,13 +847,15 @@ fun HomeScreen(
                                     IconButton(
                                         onClick = { submit() },
                                         enabled = canSend,
-                                        modifier = Modifier.testTag("home_send_button"),
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .testTag("home_send_button"),
                                     ) {
                                         Icon(
                                             Icons.AutoMirrored.Filled.Send,
                                             contentDescription = stringResource(CoreR.string.home_send),
                                             tint = if (canSend) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp),
+                                            modifier = Modifier.size(16.dp),
                                         )
                                     }
                                 }

@@ -14,6 +14,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -81,6 +82,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -108,6 +111,7 @@ import uz.assistent.core.ui.copyToClipboard
 import uz.assistent.core.ui.shareText
 import uz.assistent.core.ui.theme.JarvisColors
 import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
+import uz.assistent.core.ui.theme.UzAccents
 import uz.assistent.domain.model.Attachment
 import uz.assistent.domain.model.Role
 import uz.assistent.domain.pipeline.PipelineEvent
@@ -790,10 +794,11 @@ fun ChatScreen(
             }
         }
 
+        // Mini app'dagi uch rangli (tri-border) kiritish kapsulasi
         Surface(
-            shape = RoundedCornerShape(28.dp),
+            shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            border = BorderStroke(1.25.dp, UzAccents.triBorderBrush()),
             shadowElevation = 6.dp,
             modifier = Modifier
                 .fillMaxWidth()
@@ -940,10 +945,23 @@ fun ChatScreen(
                             }
                         } else {
                             val canSend = input.isNotBlank() || attachments.isNotEmpty()
-                            Surface(
-                                shape = CircleShape,
-                                color = if (canSend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
-                                modifier = Modifier.size(48.dp),
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .then(
+                                        if (canSend) {
+                                            Modifier
+                                                .background(
+                                                    Brush.linearGradient(listOf(UzAccents.Copper, UzAccents.Violet)),
+                                                    CircleShape,
+                                                )
+                                                .border(1.dp, UzAccents.triBorderBrush(), CircleShape)
+                                        } else {
+                                            Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+                                        },
+                                    ),
+                                contentAlignment = Alignment.Center,
                             ) {
                                 IconButton(
                                     onClick = {
@@ -952,13 +970,13 @@ fun ChatScreen(
                                         attachments.clear()
                                     },
                                     enabled = canSend,
-                                    modifier = Modifier.size(48.dp).testTag("chat_send_button"),
+                                    modifier = Modifier.size(38.dp).testTag("chat_send_button"),
                                 ) {
                                     Icon(
                                         Icons.AutoMirrored.Filled.Send,
                                         contentDescription = stringResource(CoreR.string.home_send),
-                                        tint = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp),
+                                        tint = if (canSend) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp),
                                     )
                                 }
                             }

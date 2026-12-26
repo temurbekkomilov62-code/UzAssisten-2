@@ -297,6 +297,8 @@
     <string name="token_session_label">Joriy suhbat</string>
     <string name="token_sheet_title">Token sarfi tafsiloti</string>
     <string name="home_headline">Qanday yordam beray?</string>
+    <string name="home_hero_subtitle">Qidiruv, kod, tahlil, rasm, fayl va ilova amallari — barchasi bir joyda</string>
+    <string name="home_status_agent">Agent: %1$s</string>
     <string name="home_open_menu">Menyuni ochish</string>
     <string name="drawer_new_chat">Yangi suhbat</string>
     <string name="drawer_recent_chats">So\'nggi suhbatlar</string>

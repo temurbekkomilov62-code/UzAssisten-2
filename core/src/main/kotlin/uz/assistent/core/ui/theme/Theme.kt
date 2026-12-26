@@ -116,13 +116,14 @@ object JarvisDimens {
     val SoftGlowAlphaActive = 0.24f
 }
 
+// Mini app (telegram-web) dagi dizayn ranglari bilan bir xil: --primary = --accent = #38D3D8
 private val JarvisDark = darkColorScheme(
-    primary = UzAccents.Violet,
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFF242040),
-    onPrimaryContainer = Color(0xFFE3DFFF),
-    secondary = UzAccents.Cyan,
-    onSecondary = Color(0xFF04191C),
+    primary = JarvisColors.Accent,
+    onPrimary = Color(0xFF061317),
+    primaryContainer = Color(0xFF103238),
+    onPrimaryContainer = Color(0xFFCFFAFF),
+    secondary = UzAccents.Violet,
+    onSecondary = Color(0xFFFFFFFF),
     secondaryContainer = JarvisColors.SurfaceHigh,
     onSecondaryContainer = JarvisColors.TextPrimary,
     tertiary = UzAccents.Amber,
@@ -148,36 +149,87 @@ private val JarvisDark = darkColorScheme(
     onErrorContainer = JarvisColors.OnErrorContainer,
 )
 
+// Web'dagi .theme-light ranglari
 private val JarvisLight = lightColorScheme(
-    primary = Color(0xFF007EA1),
+    primary = Color(0xFF0E7490),
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFD6F4FF),
     onPrimaryContainer = Color(0xFF002430),
-    secondary = Color(0xFF2D657A),
+    secondary = Color(0xFF0891B2),
     onSecondary = Color(0xFFFFFFFF),
     secondaryContainer = Color(0xFFE0ECF5),
     onSecondaryContainer = Color(0xFF0F2633),
-    tertiary = Color(0xFF008A56),
+    tertiary = Color(0xFFD97706),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFCFFFE8),
-    onTertiaryContainer = Color(0xFF002616),
-    background = Color(0xFFF3F6FA),
-    onBackground = Color(0xFF0C1524),
+    tertiaryContainer = Color(0xFFFFE7C7),
+    onTertiaryContainer = Color(0xFF3A1D00),
+    background = Color(0xFFF5F7FB),
+    onBackground = Color(0xFF0F172A),
     surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF0C1524),
-    surfaceVariant = Color(0xFFE6ECF4),
-    onSurfaceVariant = Color(0xFF475B75),
-    surfaceContainerLowest = Color(0xFFEEF3F9),
-    surfaceContainerLow = Color(0xFFF8FAFD),
-    surfaceContainer = Color(0xFFEDF2F8),
-    surfaceContainerHigh = Color(0xFFE3EAF3),
-    surfaceContainerHighest = Color(0xFFD8E2EE),
-    outline = Color(0xFFB5C5DA),
-    outlineVariant = Color(0xFFD0DCEB),
-    error = Color(0xFFC6283B),
+    onSurface = Color(0xFF0F172A),
+    surfaceVariant = Color(0xFFE5EBF5),
+    onSurfaceVariant = Color(0xFF51607A),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFEEF2F9),
+    surfaceContainer = Color(0xFFE5EBF5),
+    surfaceContainerHigh = Color(0xFFD8E1EF),
+    surfaceContainerHighest = Color(0xFFCBD6E7),
+    outline = Color(0xFFCBD5E1),
+    outlineVariant = Color(0xFFE2E8F0),
+    error = Color(0xFFDC2626),
     onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFFDADE),
-    onErrorContainer = Color(0xFF3F060D),
+    errorContainer = Color(0xFFFEF2F2),
+    onErrorContainer = Color(0xFFB91C1C),
+)
+
+// Web'dagi .theme-teal (dark) to'liq palitrasi
+private val JarvisDarkTeal = JarvisDark.copy(
+    primary = Color(0xFF2DD4BF),
+    onPrimary = Color(0xFF042F2E),
+    primaryContainer = Color(0xFF0F3A36),
+    onPrimaryContainer = Color(0xFFCFFAF5),
+    secondary = Color(0xFF2DD4BF),
+    onSecondary = Color(0xFF042F2E),
+    secondaryContainer = Color(0xFF1E3843),
+    onSecondaryContainer = Color(0xFFECFDFD),
+    background = Color(0xFF071115),
+    onBackground = Color(0xFFECFDFD),
+    surface = Color(0xFF0D1B21),
+    onSurface = Color(0xFFECFDFD),
+    surfaceVariant = Color(0xFF162B34),
+    onSurfaceVariant = Color(0xFF89B3BD),
+    surfaceContainerLowest = Color(0xFF050D10),
+    surfaceContainerLow = Color(0xFF102128),
+    surfaceContainer = Color(0xFF162B34),
+    surfaceContainerHigh = Color(0xFF1E3843),
+    surfaceContainerHighest = Color(0xFF274754),
+    outline = Color(0xFF234652),
+    outlineVariant = Color(0xFF17313B),
+)
+
+// Web'dagi .theme-teal.theme-light palitrasi
+private val JarvisLightTeal = JarvisLight.copy(
+    primary = Color(0xFF0F766E),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFD3ECE9),
+    onPrimaryContainer = Color(0xFF042F2E),
+    secondary = Color(0xFF0D9488),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFD7EFEC),
+    onSecondaryContainer = Color(0xFF0B2528),
+    background = Color(0xFFF1FAF9),
+    onBackground = Color(0xFF0B2528),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF0B2528),
+    surfaceVariant = Color(0xFFD7EFEC),
+    onSurfaceVariant = Color(0xFF3E666B),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFE6F6F4),
+    surfaceContainer = Color(0xFFD7EFEC),
+    surfaceContainerHigh = Color(0xFFC5E6E2),
+    surfaceContainerHighest = Color(0xFFB0DCD7),
+    outline = Color(0xFFB7DCD7),
+    outlineVariant = Color(0xFFD3ECE9),
 )
 
 val UzTypography = Typography(
@@ -269,12 +321,6 @@ val UzShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp),
 )
 
-private val JarvisDarkTeal = JarvisDark.copy(
-    primary = UzAccents.Cyan,
-    onPrimary = JarvisColors.OnAccent,
-    primaryContainer = Color(0xFF103238),
-    onPrimaryContainer = Color(0xFFCFFAFF),
-)
 
 @Composable
 fun UzTheme(
@@ -292,9 +338,10 @@ fun UzTheme(
         style == ThemeStyle.DYNAMIC && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        !dark -> JarvisLight
-        style == ThemeStyle.TEAL -> JarvisDarkTeal
-        else -> JarvisDark
+        style == ThemeStyle.TEAL && dark -> JarvisDarkTeal
+        style == ThemeStyle.TEAL -> JarvisLightTeal
+        dark -> JarvisDark
+        else -> JarvisLight
     }
     MaterialTheme(
         colorScheme = scheme,

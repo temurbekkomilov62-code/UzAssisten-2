@@ -297,6 +297,8 @@
     <string name="token_session_label">Текущий чат</string>
     <string name="token_sheet_title">Расход токенов</string>
     <string name="home_headline">Чем помочь сегодня?</string>
+    <string name="home_hero_subtitle">Поиск, код, анализ, картинки, файлы и действия в приложениях — всё в одном месте</string>
+    <string name="home_status_agent">Агент: %1$s</string>
     <string name="home_open_menu">Открыть меню</string>
     <string name="drawer_new_chat">Новый чат</string>
     <string name="drawer_recent_chats">Недавние чаты</string>
