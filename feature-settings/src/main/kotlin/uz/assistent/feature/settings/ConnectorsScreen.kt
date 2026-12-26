@@ -52,6 +52,13 @@ fun ConnectorsScreen(onBack: () -> Unit) {
     var telegramChat by remember { mutableStateOf(initial.telegramDefaultChatId) }
     var instagram by remember { mutableStateOf(initial.instagramToken) }
     var google by remember { mutableStateOf(initial.googleToken) }
+    var todoist by remember { mutableStateOf(initial.todoistToken) }
+    var trelloKey by remember { mutableStateOf(initial.trelloKey) }
+    var trelloToken by remember { mutableStateOf(initial.trelloToken) }
+    var dropbox by remember { mutableStateOf(initial.dropboxToken) }
+    var onedrive by remember { mutableStateOf(initial.onedriveToken) }
+    var whatsapp by remember { mutableStateOf(initial.whatsappToken) }
+    var whatsappPhone by remember { mutableStateOf(initial.whatsappPhoneId) }
 
     Column(
         Modifier
@@ -112,6 +119,19 @@ fun ConnectorsScreen(onBack: () -> Unit) {
             )
             field(stringResource(CoreR.string.connectors_instagram), instagram, onChange = { instagram = it })
             field(stringResource(CoreR.string.connectors_google), google, onChange = { google = it })
+            field(stringResource(CoreR.string.connectors_todoist), todoist, onChange = { todoist = it })
+            field(stringResource(CoreR.string.connectors_trello_key), trelloKey, onChange = { trelloKey = it })
+            field(stringResource(CoreR.string.connectors_trello_token), trelloToken, onChange = { trelloToken = it })
+            field(stringResource(CoreR.string.connectors_dropbox), dropbox, onChange = { dropbox = it })
+            field(stringResource(CoreR.string.connectors_onedrive), onedrive, onChange = { onedrive = it })
+            field(stringResource(CoreR.string.connectors_whatsapp), whatsapp, onChange = { whatsapp = it })
+            OutlinedTextField(
+                value = whatsappPhone,
+                onValueChange = { whatsappPhone = it },
+                label = { Text(stringResource(CoreR.string.connectors_whatsapp_phone)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
 
         Spacer(Modifier.height(16.dp))
@@ -127,6 +147,13 @@ fun ConnectorsScreen(onBack: () -> Unit) {
                         telegramDefaultChatId = telegramChat.trim(),
                         instagramToken = instagram.trim(),
                         googleToken = google.trim(),
+                        todoistToken = todoist.trim(),
+                        trelloKey = trelloKey.trim(),
+                        trelloToken = trelloToken.trim(),
+                        dropboxToken = dropbox.trim(),
+                        onedriveToken = onedrive.trim(),
+                        whatsappToken = whatsapp.trim(),
+                        whatsappPhoneId = whatsappPhone.trim(),
                     ),
                 )
                 Toast.makeText(context, context.getString(CoreR.string.connectors_saved), Toast.LENGTH_SHORT).show()

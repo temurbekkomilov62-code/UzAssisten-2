@@ -602,4 +602,11 @@
     <string name="connectors_telegram_chat">Telegram chat ID</string>
     <string name="connectors_instagram">Instagram token</string>
     <string name="connectors_google">Google access token</string>
+    <string name="connectors_todoist">Todoist token</string>
+    <string name="connectors_trello_key">Trello API key</string>
+    <string name="connectors_trello_token">Trello token</string>
+    <string name="connectors_dropbox">Dropbox token</string>
+    <string name="connectors_onedrive">OneDrive (Microsoft) token</string>
+    <string name="connectors_whatsapp">WhatsApp Business token</string>
+    <string name="connectors_whatsapp_phone">WhatsApp Phone Number ID</string>
 </resources>
