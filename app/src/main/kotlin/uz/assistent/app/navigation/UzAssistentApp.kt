@@ -37,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DataUsage
@@ -132,6 +133,7 @@ import uz.assistent.feature.library.LibraryScreen
 import uz.assistent.feature.settings.AgentsScreen
 import uz.assistent.feature.settings.ConnectedAppsScreen
 import uz.assistent.feature.settings.ConnectorsScreen
+import uz.assistent.feature.settings.DeviceFilesScreen
 import uz.assistent.feature.settings.RemindersScreen
 import uz.assistent.feature.settings.SettingsScreen
 import uz.assistent.feature.settings.SettingsViewModel
@@ -153,6 +155,7 @@ object Routes {
     const val SETTINGS = "settings"
     const val REMINDERS = "reminders"
     const val CONNECTORS = "connectors"
+    const val DEVICE_FILES = "device_files"
     const val APPS = "connected_apps"
     const val AGENTS = "agents"
     const val VOICE_CALL = "voice_call"
@@ -258,6 +261,10 @@ fun UzAssistentApp(
                 onOpenConnectors = {
                     scope.launch { drawerState.close() }
                     navController.navigate(Routes.CONNECTORS)
+                },
+                onOpenDeviceFiles = {
+                    scope.launch { drawerState.close() }
+                    navController.navigate(Routes.DEVICE_FILES)
                 },
                 onOpenReminders = {
                     scope.launch { drawerState.close() }
@@ -372,6 +379,14 @@ fun UzAssistentApp(
                 composable(Routes.CONNECTORS) {
                     ConnectorsScreen(onBack = { navController.popBackStack() })
                 }
+                composable(Routes.DEVICE_FILES) {
+                    DeviceFilesScreen(
+                        onBack = { navController.popBackStack() },
+                        onRunWithAi = { prompt ->
+                            navController.navigate(Routes.chat(query = prompt, mode = SearchMode.QUICK))
+                        },
+                    )
+                }
                 composable(Routes.APPS) {
                     ConnectedAppsScreen(
                         onBack = { navController.popBackStack() },
@@ -409,6 +424,7 @@ private fun AppDrawerSheet(
     onOpenAgents: () -> Unit,
     onOpenReminders: () -> Unit,
     onOpenConnectors: () -> Unit,
+    onOpenDeviceFiles: () -> Unit,
     onOpenChat: (Long) -> Unit,
     onOpenSettings: () -> Unit,
     onRenameChat: (Long, String) -> Unit,
@@ -526,6 +542,13 @@ private fun AppDrawerSheet(
                 selected = currentRoute == Routes.CONNECTORS,
                 onClick = onOpenConnectors,
                 modifier = Modifier.testTag("drawer_connectors_button"),
+            )
+            DrawerNavItem(
+                icon = Icons.Default.AttachFile,
+                label = stringResource(CoreR.string.drawer_device_files),
+                selected = currentRoute == Routes.DEVICE_FILES,
+                onClick = onOpenDeviceFiles,
+                modifier = Modifier.testTag("drawer_device_files_button"),
             )
             DrawerNavItem(
                 icon = Icons.Default.NotificationsActive,

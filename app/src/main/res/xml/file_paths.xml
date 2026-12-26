@@ -2,5 +2,7 @@
 <paths>
     <files-path name="created_files" path="created_files/" />
     <files-path name="generated_images" path="generated_images/" />
+    <files-path name="generated_files" path="generated_files/" />
+    <files-path name="device_workspace" path="device_workspace/" />
     <cache-path name="shared_cache" path="." />
 </paths>

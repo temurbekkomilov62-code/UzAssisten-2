@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +42,30 @@ class AndroidFilesGateway @Inject constructor(
             val limit = maxResults.coerceIn(1, 50)
             val results = mutableListOf<FileMatch>()
             val seen = mutableSetOf<String>()
+            // Ilova ish maydonidagi fayllar (Qurilma fayllari ekranidan qo'shilgan yoki AI yaratgan)
+            listOf(
+                File(context.filesDir, "device_workspace"),
+                File(context.filesDir, "generated_files"),
+            ).forEach { dir ->
+                dir.listFiles()
+                    ?.filter { it.isFile && it.name.contains(clean, ignoreCase = true) }
+                    ?.sortedByDescending { it.lastModified() }
+                    ?.forEach { file ->
+                        if (results.size < limit) {
+                            val fileUri = Uri.fromFile(file).toString()
+                            if (seen.add(fileUri)) {
+                                results.add(
+                                    FileMatch(
+                                        name = file.name,
+                                        uri = fileUri,
+                                        sizeBytes = file.length(),
+                                        mimeType = guessMime(file.name),
+                                    ),
+                                )
+                            }
+                        }
+                    }
+            }
             try {
                 val collection = MediaStore.Files.getContentUri("external")
                 val projection = arrayOf(
@@ -114,4 +139,17 @@ class AndroidFilesGateway @Inject constructor(
                 FileReadResult.Error("Fayl o'qishda xato: ${e.message}")
             }
         }
+}
+
+private fun guessMime(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+    "jpg", "jpeg" -> "image/jpeg"
+    "png" -> "image/png"
+    "webp" -> "image/webp"
+    "gif" -> "image/gif"
+    "pdf" -> "application/pdf"
+    "json" -> "application/json"
+    "csv" -> "text/csv"
+    "md", "txt" -> "text/plain"
+    "html", "htm" -> "text/html"
+    else -> ""
 }
