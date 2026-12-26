@@ -701,7 +701,7 @@ export function buildConnectorsSummary(): string {
 
   if (gw.hasToken) {
     lines.push(
-      `Google Workspace ULANGAN (${gw.email}): Drive (google_drive_list/read/create), Gmail (gmail_list/read/send), Calendar (calendar_list_events/create_event), Docs (google_docs_read/create), Sheets (google_sheets_read/append).`,
+      `Google Workspace ULANGAN (${gw.email}): Drive (google_drive_list/read/create/delete/rename), Gmail (gmail_list/read/send/reply), Calendar (calendar_list_events/create_event/update_event/delete_event), Docs (google_docs_read/create/append), Sheets (google_sheets_read/append/update), Tasks (google_tasks_list/create), YouTube (youtube_search).`,
     );
   } else {
     lines.push('Google Workspace: hali ulanmagan (foydalanuvchi Connectors bo‘limida Google bilan kirishi mumkin).');
@@ -720,7 +720,7 @@ export function buildConnectorsSummary(): string {
     );
   }
   if (manual.instagramToken.trim()) {
-    lines.push('Instagram Graph API ULANGAN: instagram_profile asbobi mavjud.');
+    lines.push('Instagram Graph API ULANGAN: instagram_profile, instagram_comments_list, instagram_comment_add, instagram_post_insights, instagram_send_dm asboblari mavjud.');
   }
   if (cachedOAuthStatus.providers.notion.connected || manual.notionToken) {
     lines.push('Notion ULANGAN: notion_search asbobi mavjud.');
@@ -729,7 +729,22 @@ export function buildConnectorsSummary(): string {
     lines.push('Slack ULANGAN: slack_channels, slack_send_message asboblari mavjud.');
   }
   if (cachedOAuthStatus.providers.spotify.connected || manual.spotifyToken) {
-    lines.push('Spotify ULANGAN: spotify_status asbobi mavjud.');
+    lines.push('Spotify ULANGAN: spotify_status, spotify_search, spotify_play, spotify_control asboblari mavjud.');
+  }
+  if (manual.todoistToken.trim()) {
+    lines.push('Todoist ULANGAN: todoist_tasks_list, todoist_task_create, todoist_task_complete asboblari mavjud.');
+  }
+  if (manual.trelloKey.trim() && manual.trelloToken.trim()) {
+    lines.push('Trello ULANGAN: trello_boards_list, trello_cards_list, trello_card_create asboblari mavjud.');
+  }
+  if (manual.dropboxToken.trim()) {
+    lines.push('Dropbox ULANGAN: dropbox_list, dropbox_upload asboblari mavjud.');
+  }
+  if (manual.onedriveToken.trim()) {
+    lines.push('OneDrive ULANGAN: onedrive_list, onedrive_upload asboblari mavjud.');
+  }
+  if (manual.whatsappToken.trim() && manual.whatsappPhoneId.trim()) {
+    lines.push('WhatsApp Business ULANGAN: whatsapp_send_message asbobi mavjud.');
   }
   if (search.tavilyApiKey.trim()) {
     lines.push('Tavily Web Search ULANGAN.');

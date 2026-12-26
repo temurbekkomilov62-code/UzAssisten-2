@@ -183,6 +183,13 @@ export const ConnectorsScreen: React.FC = () => {
   const [tgLoading, setTgLoading] = useState(false);
 
   const [igToken, setIgToken] = useState(manualTokens.instagramToken);
+  const [todoistToken, setTodoistToken] = useState(manualTokens.todoistToken);
+  const [trelloKey, setTrelloKey] = useState(manualTokens.trelloKey);
+  const [trelloToken, setTrelloToken] = useState(manualTokens.trelloToken);
+  const [dropboxToken, setDropboxToken] = useState(manualTokens.dropboxToken);
+  const [onedriveToken, setOnedriveToken] = useState(manualTokens.onedriveToken);
+  const [whatsappToken, setWhatsappToken] = useState(manualTokens.whatsappToken);
+  const [whatsappPhoneId, setWhatsappPhoneId] = useState(manualTokens.whatsappPhoneId);
   const [igHandle, setIgHandle] = useState('');
   const [igProfile, setIgProfile] = useState<InstagramProfileData | null>(null);
   const [igLoading, setIgLoading] = useState(false);
@@ -362,6 +369,13 @@ export const ConnectorsScreen: React.FC = () => {
       telegramBotToken: tgBotToken.trim(),
       telegramDefaultChatId: tgChatId.trim(),
       instagramToken: igToken.trim(),
+      todoistToken: todoistToken.trim(),
+      trelloKey: trelloKey.trim(),
+      trelloToken: trelloToken.trim(),
+      dropboxToken: dropboxToken.trim(),
+      onedriveToken: onedriveToken.trim(),
+      whatsappToken: whatsappToken.trim(),
+      whatsappPhoneId: whatsappPhoneId.trim(),
     });
     StorageService.saveGitHubConfig({
       token: ghToken.trim(),
@@ -396,6 +410,7 @@ export const ConnectorsScreen: React.FC = () => {
     (oauthStatus.providers.spotify.connected || spotifyToken ? 1 : 0) +
     (tgBotToken ? 1 : 0) +
     (igToken ? 1 : 0) +
+    (todoistToken || trelloKey || dropboxToken || onedriveToken || whatsappToken ? 1 : 0) +
     (ApiConfigPolicy.isConfigUsable(aiConfig) ? 1 : 0) +
     (searchCfg.tavilyApiKey.trim() ? 1 : 0) +
     customConnectors.filter((c) => c.enabled).length;
@@ -1705,6 +1720,76 @@ export const ConnectorsScreen: React.FC = () => {
                       ))}
                     </div>
                   )}
+                </div>
+
+                {/* Extra connectors: Todoist, Trello, Dropbox, OneDrive, WhatsApp */}
+                <div className="rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)] p-4 space-y-3">
+                  <div className="flex items-center gap-2.5">
+                    <HardDrive className="w-5 h-5 text-[#38D3D8]" />
+                    <div>
+                      <div className="font-semibold text-sm">Todoist, Trello, Dropbox, OneDrive, WhatsApp</div>
+                      <div className="text-xs text-[var(--text-secondary)]">
+                        Qo‘shimcha ulagichlar tokenlari — vazifalar, doskalar, bulut va xabarlar
+                      </div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-2 border-t border-[var(--outline-variant)]">
+                    <input
+                      type="password"
+                      value={todoistToken}
+                      onChange={(e) => setTodoistToken(e.target.value)}
+                      placeholder="Todoist API token"
+                      className="h-9 px-3 rounded-xl bg-[var(--surface-low)] border border-[var(--outline-variant)] text-xs font-mono-code"
+                    />
+                    <input
+                      type="password"
+                      value={dropboxToken}
+                      onChange={(e) => setDropboxToken(e.target.value)}
+                      placeholder="Dropbox access token"
+                      className="h-9 px-3 rounded-xl bg-[var(--surface-low)] border border-[var(--outline-variant)] text-xs font-mono-code"
+                    />
+                    <input
+                      type="password"
+                      value={trelloKey}
+                      onChange={(e) => setTrelloKey(e.target.value)}
+                      placeholder="Trello API key"
+                      className="h-9 px-3 rounded-xl bg-[var(--surface-low)] border border-[var(--outline-variant)] text-xs font-mono-code"
+                    />
+                    <input
+                      type="password"
+                      value={trelloToken}
+                      onChange={(e) => setTrelloToken(e.target.value)}
+                      placeholder="Trello token"
+                      className="h-9 px-3 rounded-xl bg-[var(--surface-low)] border border-[var(--outline-variant)] text-xs font-mono-code"
+                    />
+                    <input
+                      type="password"
+                      value={onedriveToken}
+                      onChange={(e) => setOnedriveToken(e.target.value)}
+                      placeholder="OneDrive (Microsoft Graph) access token"
+                      className="h-9 px-3 rounded-xl bg-[var(--surface-low)] border border-[var(--outline-variant)] text-xs font-mono-code"
+                    />
+                    <input
+                      type="password"
+                      value={whatsappToken}
+                      onChange={(e) => setWhatsappToken(e.target.value)}
+                      placeholder="WhatsApp Business access token"
+                      className="h-9 px-3 rounded-xl bg-[var(--surface-low)] border border-[var(--outline-variant)] text-xs font-mono-code"
+                    />
+                    <input
+                      value={whatsappPhoneId}
+                      onChange={(e) => setWhatsappPhoneId(e.target.value)}
+                      placeholder="WhatsApp Phone Number ID"
+                      className="h-9 px-3 rounded-xl bg-[var(--surface-low)] border border-[var(--outline-variant)] text-xs font-mono-code"
+                    />
+                    <button
+                      type="button"
+                      onClick={saveManualTokens}
+                      className="h-9 px-3 rounded-xl uz-primary-cta text-xs font-semibold cursor-pointer"
+                    >
+                      Saqlash
+                    </button>
+                  </div>
                 </div>
               </div>
             </section>

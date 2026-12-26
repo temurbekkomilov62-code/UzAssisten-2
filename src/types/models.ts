@@ -311,6 +311,13 @@ export interface ManualConnectorTokens {
   telegramBotToken: string;
   telegramDefaultChatId: string;
   instagramToken: string;
+  todoistToken: string;
+  trelloKey: string;
+  trelloToken: string;
+  dropboxToken: string;
+  onedriveToken: string;
+  whatsappToken: string;
+  whatsappPhoneId: string;
 }
 
 export interface CloudSyncMeta {

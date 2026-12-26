@@ -53,12 +53,29 @@ import {
 } from '../services/connectorsService';
 import { DeviceWorkspaceService } from '../services/deviceWorkspace';
 import {
+  appendGoogleDoc,
   appendGoogleSheetRow,
   createCalendarEvent,
   createDriveFile,
   createGoogleDoc,
+  createGoogleTask,
+  deleteCalendarEvent,
+  deleteDriveFile,
+  renameDriveFile,
+  replyGmailMessage,
   sendGmailMessage,
+  updateCalendarEvent,
+  updateGoogleSheet,
 } from '../services/googleWorkspace';
+import {
+  addInstagramComment,
+  createTodoistTask,
+  createTrelloCard,
+  sendInstagramDm,
+  sendWhatsappMessage,
+  uploadDropbox,
+  uploadOneDrive,
+} from '../services/extraConnectorsService';
 import { executeWebAppAction } from '../services/phoneAppsCatalog';
 import {
   createStreamingSpeechQueue,
@@ -460,7 +477,22 @@ export const ChatScreen: React.FC = () => {
       step.actionType === 'SHEETS_APPEND' ||
       step.actionType === 'SLACK_SEND' ||
       step.actionType === 'TELEGRAM_SEND' ||
-      step.actionType === 'WEBHOOK_CALL'
+      step.actionType === 'WEBHOOK_CALL' ||
+      step.actionType === 'GMAIL_REPLY' ||
+      step.actionType === 'CALENDAR_UPDATE' ||
+      step.actionType === 'CALENDAR_DELETE' ||
+      step.actionType === 'DRIVE_DELETE' ||
+      step.actionType === 'DRIVE_RENAME' ||
+      step.actionType === 'DOCS_APPEND' ||
+      step.actionType === 'SHEETS_UPDATE' ||
+      step.actionType === 'TASKS_CREATE' ||
+      step.actionType === 'INSTAGRAM_COMMENT' ||
+      step.actionType === 'INSTAGRAM_DM' ||
+      step.actionType === 'TODOIST_CREATE' ||
+      step.actionType === 'TRELLO_CARD_CREATE' ||
+      step.actionType === 'DROPBOX_UPLOAD' ||
+      step.actionType === 'ONEDRIVE_UPLOAD' ||
+      step.actionType === 'WHATSAPP_SEND'
     ) {
       void (async () => {
         try {
@@ -498,6 +530,72 @@ export const ChatScreen: React.FC = () => {
           } else if (step.actionType === 'WEBHOOK_CALL') {
             const res = await runCustomWebhookConnector(String(data['name'] || ''), data['payload']);
             setActionNotice(`${res.name} bajarildi (HTTP ${res.status}).`);
+          } else if (step.actionType === 'GMAIL_REPLY') {
+            await replyGmailMessage(String(data['messageId'] || ''), String(data['body'] || ''));
+            setActionNotice('Gmail javobi yuborildi.');
+          } else if (step.actionType === 'CALENDAR_UPDATE') {
+            const ev = await updateCalendarEvent(String(data['eventId'] || ''), {
+              summary: String(data['summary'] || ''),
+              startIso: String(data['startIso'] || ''),
+              endIso: String(data['endIso'] || ''),
+              description: String(data['description'] || ''),
+            });
+            setActionNotice(`Calendar tadbiri yangilandi: ${ev.summary || ev.id}`);
+          } else if (step.actionType === 'CALENDAR_DELETE') {
+            await deleteCalendarEvent(String(data['eventId'] || ''));
+            setActionNotice('Calendar tadbiri o‘chirildi.');
+          } else if (step.actionType === 'DRIVE_DELETE') {
+            await deleteDriveFile(String(data['fileId'] || ''));
+            setActionNotice('Google Drive fayli o‘chirildi.');
+          } else if (step.actionType === 'DRIVE_RENAME') {
+            const renamed = await renameDriveFile(String(data['fileId'] || ''), String(data['name'] || ''));
+            setActionNotice(`Drive fayli qayta nomlandi: ${renamed.name}`);
+          } else if (step.actionType === 'DOCS_APPEND') {
+            await appendGoogleDoc(String(data['documentId'] || ''), String(data['text'] || ''));
+            setActionNotice('Google Docs hujjatiga matn qo‘shildi.');
+          } else if (step.actionType === 'SHEETS_UPDATE') {
+            await updateGoogleSheet(
+              String(data['spreadsheetId'] || ''),
+              String(data['range'] || ''),
+              Array.isArray(data['values']) ? (data['values'] as string[]) : [],
+            );
+            setActionNotice('Google Sheets yangilandi.');
+          } else if (step.actionType === 'TASKS_CREATE') {
+            const task = await createGoogleTask({
+              title: String(data['title'] || ''),
+              notes: String(data['notes'] || ''),
+              due: String(data['due'] || ''),
+            });
+            setActionNotice(`Google Tasks vazifasi qo‘shildi: ${task.title}`);
+          } else if (step.actionType === 'INSTAGRAM_COMMENT') {
+            await addInstagramComment(String(data['mediaId'] || ''), String(data['text'] || ''));
+            setActionNotice('Instagram postiga izoh yozildi.');
+          } else if (step.actionType === 'INSTAGRAM_DM') {
+            await sendInstagramDm(String(data['recipient'] || ''), String(data['text'] || ''));
+            setActionNotice('Instagram Direct xabari yuborildi.');
+          } else if (step.actionType === 'TODOIST_CREATE') {
+            const task = await createTodoistTask({
+              content: String(data['content'] || ''),
+              due: String(data['due'] || ''),
+              projectId: String(data['projectId'] || ''),
+            });
+            setActionNotice(`Todoist vazifasi qo‘shildi${task.id ? ` (${task.id})` : ''}.`);
+          } else if (step.actionType === 'TRELLO_CARD_CREATE') {
+            await createTrelloCard({
+              listId: String(data['listId'] || ''),
+              name: String(data['name'] || ''),
+              desc: String(data['desc'] || ''),
+            });
+            setActionNotice('Trello kartasi yaratildi.');
+          } else if (step.actionType === 'DROPBOX_UPLOAD') {
+            await uploadDropbox(String(data['name'] || ''), String(data['content'] || ''));
+            setActionNotice(`Dropbox’ga yuklandi: ${String(data['name'] || '')}`);
+          } else if (step.actionType === 'ONEDRIVE_UPLOAD') {
+            await uploadOneDrive(String(data['name'] || ''), String(data['content'] || ''));
+            setActionNotice(`OneDrive’ga yuklandi: ${String(data['name'] || '')}`);
+          } else if (step.actionType === 'WHATSAPP_SEND') {
+            await sendWhatsappMessage(String(data['to'] || ''), String(data['text'] || ''));
+            setActionNotice('WhatsApp xabari yuborildi.');
           }
           window.setTimeout(() => setActionNotice(null), 4000);
         } catch (err) {

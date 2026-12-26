@@ -21,6 +21,8 @@ export const WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/calendar.events',
   'https://www.googleapis.com/auth/documents',
   'https://www.googleapis.com/auth/spreadsheets',
+  'https://www.googleapis.com/auth/tasks',
+  'https://www.googleapis.com/auth/youtube.readonly',
 ] as const;
 
 const provider = new GoogleAuthProvider();
@@ -585,4 +587,183 @@ export async function appendGoogleSheetRow(
     },
   );
   return { updatedRows: resp.updates?.updatedRows ?? 1 };
+}
+
+// ---------- GOOGLE EXTRAS ----------
+export async function deleteDriveFile(fileId: string): Promise<void> {
+  await googleApiFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function renameDriveFile(fileId: string, name: string): Promise<{ id: string; name: string }> {
+  const data = await googleApiFetch<{ id?: string; name?: string }>(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=id,name`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    },
+  );
+  return { id: data.id || fileId, name: data.name || name };
+}
+
+export async function appendGoogleDoc(documentId: string, text: string): Promise<void> {
+  await googleApiFetch(`https://docs.googleapis.com/v1/documents/${encodeURIComponent(documentId)}:batchUpdate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      requests: [{ insertText: { endOfSegmentLocation: {}, text: `\n${text}` } }],
+    }),
+  });
+}
+
+export async function updateGoogleSheet(
+  spreadsheetId: string,
+  range: string,
+  values: string[],
+): Promise<void> {
+  await googleApiFetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(range)}?valueInputOption=USER_ENTERED`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ values: [values] }),
+    },
+  );
+}
+
+export async function updateCalendarEvent(
+  eventId: string,
+  patch: { summary?: string; startIso?: string; endIso?: string; description?: string },
+): Promise<{ id: string; summary: string }> {
+  const body: Record<string, unknown> = {};
+  if (patch.summary) body['summary'] = patch.summary;
+  if (patch.description) body['description'] = patch.description;
+  if (patch.startIso) body['start'] = { dateTime: new Date(patch.startIso).toISOString() };
+  if (patch.endIso) body['end'] = { dateTime: new Date(patch.endIso).toISOString() };
+  const data = await googleApiFetch<{ id?: string; summary?: string }>(
+    `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+  );
+  return { id: data.id || eventId, summary: data.summary || patch.summary || '' };
+}
+
+export async function deleteCalendarEvent(eventId: string): Promise<void> {
+  await googleApiFetch(
+    `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}`,
+    { method: 'DELETE' },
+  );
+}
+
+export async function replyGmailMessage(messageId: string, body: string): Promise<{ id: string }> {
+  const meta = await googleApiFetch<{
+    threadId?: string;
+    payload?: { headers?: Array<{ name: string; value: string }> };
+  }>(
+    `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(messageId)}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Message-ID`,
+  );
+  const headers = meta.payload?.headers || [];
+  const h = (name: string) => headers.find((x) => x.name.toLowerCase() === name)?.value || '';
+  const to = h('from');
+  const rawSubject = h('subject') || 'Xabar';
+  const subject = /^re:/i.test(rawSubject) ? rawSubject : `Re: ${rawSubject}`;
+  const origId = h('message-id');
+  const utf8Mime = [
+    `To: ${to}`,
+    `Subject: =?UTF-8?B?${btoa(unescape(encodeURIComponent(subject)))}?=`,
+    ...(origId ? [`In-Reply-To: ${origId}`, `References: ${origId}`] : []),
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset=UTF-8',
+    '',
+    body,
+  ].join('\r\n');
+  const bytes = new TextEncoder().encode(utf8Mime);
+  let bin = '';
+  bytes.forEach((b) => {
+    bin += String.fromCharCode(b);
+  });
+  const raw = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return googleApiFetch<{ id: string }>('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ raw, ...(meta.threadId ? { threadId: meta.threadId } : {}) }),
+  });
+}
+
+export interface GoogleTaskItem {
+  id: string;
+  title: string;
+  due?: string;
+  notes?: string;
+}
+
+export async function listGoogleTasks(maxResults = 20): Promise<GoogleTaskItem[]> {
+  const data = await googleApiFetch<{
+    items?: Array<{ id?: string; title?: string; due?: string; notes?: string }>;
+  }>(
+    `https://tasks.googleapis.com/v1/lists/@default/tasks?showCompleted=false&maxResults=${maxResults}`,
+  );
+  return (data.items || []).map((t) => ({
+    id: String(t.id || ''),
+    title: String(t.title || '(Nomsiz)'),
+    due: t.due,
+    notes: t.notes,
+  }));
+}
+
+export async function createGoogleTask(input: {
+  title: string;
+  notes?: string;
+  due?: string;
+}): Promise<GoogleTaskItem> {
+  const body: Record<string, unknown> = { title: input.title };
+  if (input.notes) body['notes'] = input.notes;
+  if (input.due) {
+    const due = input.due.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(due)) body['due'] = `${due}T00:00:00.000Z`;
+    else if (due.endsWith('Z')) body['due'] = due;
+    else if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(due)) body['due'] = `${due.slice(0, 16)}:00.000Z`;
+    else body['due'] = due;
+  }
+  const data = await googleApiFetch<{ id?: string; title?: string; due?: string }>(
+    'https://tasks.googleapis.com/v1/lists/@default/tasks',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+  );
+  return {
+    id: String(data.id || ''),
+    title: data.title || input.title,
+    due: data.due,
+  };
+}
+
+export async function searchYouTube(
+  query: string,
+  maxResults = 5,
+): Promise<Array<{ videoId: string; title: string; channel: string }>> {
+  const params = new URLSearchParams({
+    part: 'snippet',
+    type: 'video',
+    maxResults: String(maxResults),
+    q: query,
+  });
+  const data = await googleApiFetch<{
+    items?: Array<{
+      id?: { videoId?: string };
+      snippet?: { title?: string; channelTitle?: string };
+    }>;
+  }>(`https://www.googleapis.com/youtube/v3/search?${params.toString()}`);
+  return (data.items || []).map((it) => ({
+    videoId: String(it.id?.videoId || ''),
+    title: String(it.snippet?.title || ''),
+    channel: String(it.snippet?.channelTitle || ''),
+  }));
 }

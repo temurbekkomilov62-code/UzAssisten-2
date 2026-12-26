@@ -624,6 +624,13 @@ ${discoverLines}
     telegramBotToken: '',
     telegramDefaultChatId: '',
     instagramToken: '',
+    todoistToken: '',
+    trelloKey: '',
+    trelloToken: '',
+    dropboxToken: '',
+    onedriveToken: '',
+    whatsappToken: '',
+    whatsappPhoneId: '',
     ...readJson<Partial<ManualConnectorTokens>>(KEYS.MANUAL_CONNECTOR_TOKENS, {}),
   }),
   saveManualConnectorTokens(tokens: ManualConnectorTokens) {

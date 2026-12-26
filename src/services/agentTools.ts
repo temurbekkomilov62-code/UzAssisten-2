@@ -12,14 +12,48 @@ import {
 } from './connectorsService';
 import { DeviceWorkspaceService } from './deviceWorkspace';
 import {
+  appendGoogleDoc,
+  createGoogleTask,
+  deleteCalendarEvent,
+  deleteDriveFile,
   listCalendarEvents,
   listDriveFiles,
   listGmailMessages,
+  listGoogleTasks,
   readDriveFileText,
   readGmailMessage,
   readGoogleDoc,
   readGoogleSheet,
+  renameDriveFile,
+  replyGmailMessage,
+  searchYouTube,
+  updateCalendarEvent,
+  updateGoogleSheet,
 } from './googleWorkspace';
+import {
+  addInstagramComment,
+  completeTodoistTask,
+  createTodoistTask,
+  createTrelloCard,
+  fetchCurrencyRates,
+  fetchInstagramComments,
+  fetchInstagramInsights,
+  fetchWeather,
+  listDropbox,
+  listOneDrive,
+  listTodoistTasks,
+  listTrelloBoards,
+  listTrelloCards,
+  readDocumentText,
+  searchSpotify,
+  sendInstagramDm,
+  sendWhatsappMessage,
+  spotifyControl,
+  spotifyPlay,
+  translateText,
+  uploadDropbox,
+  uploadOneDrive,
+} from './extraConnectorsService';
 import { scheduleAppReminder } from './nativeBridge';
 import { getAllPhoneApps, resolveCatalogApp } from './phoneAppsCatalog';
 import {
@@ -1498,6 +1532,585 @@ export function getAgentTools(): WebAgentTool[] {
           displayInput: 'Tarix',
           displayOutput: `${logs.length} ta`,
         };
+      },
+    },
+    {
+      name: 'google_docs_append',
+      description: 'Google Docs hujjatining oxiriga matn qo‘shish',
+      parametersHint: '{"documentId": "doc_id", "text": "Qo‘shiladigan matn"}',
+      async execute(args) {
+        const id = (args.documentId || args.id || '').trim();
+        const text = (args.text || args.content || '').trim();
+        if (!id || !text) return { output: 'documentId va text kerak', displayInput: '', displayOutput: 'Xato' };
+        return {
+          output: `Google Docs hujjatiga matn qo‘shish tayyorlandi (${text.length} belgi).`,
+          displayInput: id,
+          displayOutput: 'Tasdiq kerak',
+          actionType: 'DOCS_APPEND',
+          actionPayload: JSON.stringify({ documentId: id, text }),
+        };
+      },
+    },
+    {
+      name: 'google_sheets_update',
+      description: 'Google Sheets jadvalida ma’lum kataklarni yangilash',
+      parametersHint: '{"spreadsheetId": "sheet_id", "range": "Sheet1!A1:B1", "values": "Qiymat1, Qiymat2"}',
+      async execute(args) {
+        const id = (args.spreadsheetId || args.id || '').trim();
+        const range = (args.range || '').trim();
+        const rawVals = (args.values || '').trim();
+        if (!id || !range || !rawVals) return { output: 'spreadsheetId, range va values kerak', displayInput: id, displayOutput: 'Xato' };
+        const values = rawVals.split(',').map((s) => s.trim());
+        return {
+          output: `Google Sheets yangilash tayyorlandi (${range}): ${values.join(' | ')}`,
+          displayInput: range,
+          displayOutput: 'Tasdiq kerak',
+          actionType: 'SHEETS_UPDATE',
+          actionPayload: JSON.stringify({ spreadsheetId: id, range, values }),
+        };
+      },
+    },
+    {
+      name: 'google_drive_delete',
+      description: 'Google Drive faylini id bo‘yicha o‘chirish',
+      parametersHint: '{"fileId": "drive_file_id"}',
+      async execute(args) {
+        const fileId = (args.fileId || args.id || '').trim();
+        if (!fileId) return { output: 'fileId kerak', displayInput: '', displayOutput: 'Xato' };
+        return {
+          output: `Google Drive faylini o‘chirish tayyorlandi: ${fileId}`,
+          displayInput: fileId,
+          displayOutput: 'Tasdiq kerak',
+          actionType: 'DRIVE_DELETE',
+          actionPayload: JSON.stringify({ fileId }),
+        };
+      },
+    },
+    {
+      name: 'google_drive_rename',
+      description: 'Google Drive faylini qayta nomlash',
+      parametersHint: '{"fileId": "drive_file_id", "name": "yangi_nom.txt"}',
+      async execute(args) {
+        const fileId = (args.fileId || args.id || '').trim();
+        const name = (args.name || args.newName || '').trim();
+        if (!fileId || !name) return { output: 'fileId va name kerak', displayInput: '', displayOutput: 'Xato' };
+        return {
+          output: `Google Drive faylini qayta nomlash tayyorlandi: ${name}`,
+          displayInput: name,
+          displayOutput: 'Tasdiq kerak',
+          actionType: 'DRIVE_RENAME',
+          actionPayload: JSON.stringify({ fileId, name }),
+        };
+      },
+    },
+    {
+      name: 'calendar_update_event',
+      description: 'Google Calendar tadbirini tahrirlash: nom, vaqt yoki izohini o‘zgartirish',
+      parametersHint: '{"eventId": "event_id", "summary": "Yangi nom", "startIso": "2026-12-25T10:00:00+05:00", "description": "Izoh"}',
+      async execute(args) {
+        const eventId = (args.eventId || args.id || '').trim();
+        if (!eventId) return { output: 'eventId kerak', displayInput: '', displayOutput: 'Xato' };
+        const payload = {
+          eventId,
+          summary: (args.summary || args.title || '').trim(),
+          startIso: (args.startIso || args.start || '').trim(),
+          endIso: (args.endIso || args.end || '').trim(),
+          description: (args.description || args.notes || '').trim(),
+        };
+        if (!payload.summary && !payload.startIso && !payload.description) {
+          return { output: 'summary, startIso yoki description kerak', displayInput: eventId, displayOutput: 'Xato' };
+        }
+        return {
+          output: `Calendar tadbirini tahrirlash tayyorlandi: ${eventId}`,
+          displayInput: payload.summary || eventId,
+          displayOutput: 'Tasdiq kerak',
+          actionType: 'CALENDAR_UPDATE',
+          actionPayload: JSON.stringify(payload),
+        };
+      },
+    },
+    {
+      name: 'calendar_delete_event',
+      description: 'Google Calendar tadbirini o‘chirish',
+      parametersHint: '{"eventId": "event_id"}',
+      async execute(args) {
+        const eventId = (args.eventId || args.id || '').trim();
+        if (!eventId) return { output: 'eventId kerak', displayInput: '', displayOutput: 'Xato' };
+        return {
+          output: `Calendar tadbirini o‘chirish tayyorlandi: ${eventId}`,
+          displayInput: eventId,
+          displayOutput: 'Tasdiq kerak',
+          actionType: 'CALENDAR_DELETE',
+          actionPayload: JSON.stringify({ eventId }),
+        };
+      },
+    },
+    {
+      name: 'gmail_reply',
+      description: 'Gmail xatiga javob yuborish (messageId bo‘yicha)',
+      parametersHint: '{"messageId": "gmail_message_id", "body": "Javob matni"}',
+      async execute(args) {
+        const messageId = (args.messageId || args.id || '').trim();
+        const body = (args.body || args.text || '').trim();
+        if (!messageId || !body) return { output: 'messageId va body kerak', displayInput: '', displayOutput: 'Xato' };
+        return {
+          output: `Gmail javobi tayyorlandi (${messageId}).`,
+          displayInput: messageId,
+          displayOutput: 'Tasdiq kerak',
+          actionType: 'GMAIL_REPLY',
+          actionPayload: JSON.stringify({ messageId, body }),
+        };
+      },
+    },
+    {
+      name: 'google_tasks_list',
+      description: 'Google Tasks vazifalari ro‘yxatini ko‘rish',
+      parametersHint: '{}',
+      async execute() {
+        try {
+          const items = await listGoogleTasks();
+          if (!items.length) return { output: "Google Tasks'da faol vazifalar yo'q.", displayInput: 'Google Tasks', displayOutput: "Bo'sh" };
+          return {
+            output: items.map((t) => `- ${t.title} [id: ${t.id}]${t.due ? ` (muddat: ${t.due.slice(0, 10)})` : ''}`).join('\n'),
+            displayInput: 'Google Tasks',
+            displayOutput: `${items.length} ta`,
+          };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'Tasks xatosi', displayInput: 'Google Tasks', displayOutput: 'Xato' };
+        }
+      },
+    },
+    {
+      name: 'google_tasks_create',
+      description: 'Google Tasks’ga yangi vazifa qo‘shish',
+      parametersHint: '{"title": "Hisobot tayyorlash", "notes": "Izoh", "due": "2026-12-30"}',
+      async execute(args) {
+        const title = (args.title || args.text || args.task || '').trim();
+        if (!title) return { output: 'title kerak', displayInput: '', displayOutput: 'Xato' };
+        return {
+          output: `Google Tasks vazifasi yaratish tayyorlandi: ${title}`,
+          displayInput: title,
+          displayOutput: 'Tasdiq kerak',
+          actionType: 'TASKS_CREATE',
+          actionPayload: JSON.stringify({
+            title,
+            notes: (args.notes || args.description || '').trim(),
+            due: (args.due || args.dueDate || '').trim(),
+          }),
+        };
+      },
+    },
+    {
+      name: 'youtube_search',
+      description: 'YouTube’dan video qidirish',
+      parametersHint: '{"query": "o‘zbek qo‘shiqlari", "limit": "5"}',
+      async execute(args) {
+        const query = (args.query || args.q || Object.values(args)[0] || '').trim();
+        if (!query) return { output: 'Qidiruv matni kerak', displayInput: '', displayOutput: 'Xato' };
+        try {
+          const items = await searchYouTube(query, Math.min(10, Math.max(1, Number(args.limit || 5))));
+          if (!items.length) return { output: 'YouTube’da natija topilmadi.', displayInput: query, displayOutput: "Bo'sh" };
+          return {
+            output: items.map((v) => `- ${v.title} (${v.channel}) https://youtu.be/${v.videoId}`).join('\n'),
+            displayInput: query,
+            displayOutput: `${items.length} ta video`,
+          };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'YouTube xatosi', displayInput: query, displayOutput: 'Xato' };
+        }
+      },
+    },
+    {
+      name: 'instagram_comments_list',
+      description: 'Instagram postining izohlarini ko‘rish',
+      parametersHint: '{"mediaId": "post_id"}',
+      async execute(args) {
+        const mediaId = (args.mediaId || args.id || '').trim();
+        if (!mediaId) return { output: 'mediaId kerak (post id)', displayInput: '', displayOutput: 'Xato' };
+        try {
+          const comments = await fetchInstagramComments(mediaId);
+          if (!comments.length) return { output: "Postda izohlar yo'q.", displayInput: mediaId, displayOutput: "Bo'sh" };
+          return {
+            output: comments.map((c) => `- @${c.username}: ${c.text} [id: ${c.id}]`).join('\n'),
+            displayInput: mediaId,
+            displayOutput: `${comments.length} ta izoh`,
+          };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'Instagram xatosi', displayInput: mediaId, displayOutput: 'Xato' };
+        }
+      },
+    },
+    {
+      name: 'instagram_comment_add',
+      description: 'Instagram postiga izoh yozish',
+      parametersHint: '{"mediaId": "post_id", "text": "Ajoyib post!"}',
+      async execute(args) {
+        const mediaId = (args.mediaId || args.id || '').trim();
+        const text = (args.text || args.message || args.comment || '').trim();
+        if (!mediaId || !text) return { output: 'mediaId va text kerak', displayInput: '', displayOutput: 'Xato' };
+        return {
+          output: `Instagram postiga izoh yozish tayyorlandi: "${text}"`,
+          displayInput: mediaId,
+          displayOutput: 'Tasdiq kerak',
+          actionType: 'INSTAGRAM_COMMENT',
+          actionPayload: JSON.stringify({ mediaId, text }),
+        };
+      },
+    },
+    {
+      name: 'instagram_post_insights',
+      description: 'Instagram posti statistikasini ko‘rish: ko‘rishlar, qamrov, layklar, izohlar',
+      parametersHint: '{"mediaId": "post_id", "metric": "impressions,reach,likes,comments,shares"}',
+      async execute(args) {
+        const mediaId = (args.mediaId || args.id || '').trim();
+        if (!mediaId) return { output: 'mediaId kerak (post id)', displayInput: '', displayOutput: 'Xato' };
+        try {
+          const items = await fetchInstagramInsights(mediaId, (args.metric || 'impressions,reach,likes,comments,shares').trim());
+          if (!items.length) return { output: 'Statistika topilmadi.', displayInput: mediaId, displayOutput: "Bo'sh" };
+          return {
+            output: `Instagram post statistikasi:\n${items.map((i) => `- ${i.name}: ${i.value}`).join('\n')}`,
+            displayInput: mediaId,
+            displayOutput: `${items.length} ko‘rsatkich`,
+          };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'Instagram xatosi', displayInput: mediaId, displayOutput: 'Xato' };
+        }
+      },
+    },
+    {
+      name: 'instagram_send_dm',
+      description: 'Instagram Direct orqali xabar yuborish (foydalanuvchi Instagram ID si kerak)',
+      parametersHint: '{"recipient": "instagram_user_id", "text": "Salom!"}',
+      async execute(args) {
+        const recipient = (args.recipient || args.recipientId || args.to || '').trim();
+        const text = (args.text || args.message || '').trim();
+        if (!recipient || !text) return { output: 'recipient va text kerak', displayInput: recipient, displayOutput: 'Xato' };
+        return {
+          output: `Instagram Direct xabari tayyorlandi (${recipient}).`,
+          displayInput: recipient,
+          displayOutput: 'Tasdiq kerak',
+          actionType: 'INSTAGRAM_DM',
+          actionPayload: JSON.stringify({ recipient, text }),
+        };
+      },
+    },
+    {
+      name: 'spotify_search',
+      description: 'Spotify’dan qo‘shiq qidirish',
+      parametersHint: '{"query": "qo‘shiq nomi", "limit": "5"}',
+      async execute(args) {
+        const query = (args.query || args.q || Object.values(args)[0] || '').trim();
+        if (!query) return { output: 'Qidiruv matni kerak', displayInput: '', displayOutput: 'Xato' };
+        try {
+          const items = await searchSpotify(query, Math.min(10, Math.max(1, Number(args.limit || 5))));
+          if (!items.length) return { output: 'Spotify’da qo‘shiq topilmadi.', displayInput: query, displayOutput: "Bo'sh" };
+          return {
+            output: items.map((t) => `- ${t.name} — ${t.artists} [uri: ${t.uri}]`).join('\n'),
+            displayInput: query,
+            displayOutput: `${items.length} ta qo‘shiq`,
+          };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'Spotify xatosi', displayInput: query, displayOutput: 'Xato' };
+        }
+      },
+    },
+    {
+      name: 'spotify_play',
+      description: 'Spotify’da qo‘shiq yoki pleylistni ijro etishni boshlash',
+      parametersHint: '{"uri": "spotify:track:4uLU6hMCjMI75M1A2tKUQC"}',
+      async execute(args) {
+        const uri = (args.uri || args.url || '').trim();
+        try {
+          await spotifyPlay(uri);
+          return {
+            output: uri ? `Spotify ijro etilmoqda: ${uri}` : 'Spotify ijro etish davom ettirildi.',
+            displayInput: uri || 'Play',
+            displayOutput: 'Ijro etilmoqda',
+          };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'Spotify xatosi', displayInput: 'Spotify', displayOutput: 'Xato' };
+        }
+      },
+    },
+    {
+      name: 'spotify_control',
+      description: 'Spotify pleyerini boshqarish: play, pause, next (keyingi), previous (oldingi)',
+      parametersHint: '{"action": "play|pause|next|previous"}',
+      async execute(args) {
+        const action = (args.action || args.command || 'pause').trim().toLowerCase();
+        try {
+          await spotifyControl(action);
+          return { output: `Spotify: ${action} bajarildi.`, displayInput: action, displayOutput: 'Bajarildi' };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'Spotify xatosi', displayInput: action, displayOutput: 'Xato' };
+        }
+      },
+    },
+    {
+      name: 'todoist_tasks_list',
+      description: 'Todoist vazifalari ro‘yxatini ko‘rish',
+      parametersHint: '{}',
+      async execute() {
+        try {
+          const items = await listTodoistTasks();
+          if (!items.length) return { output: "Todoist'da faol vazifalar yo'q.", displayInput: 'Todoist', displayOutput: "Bo'sh" };
+          return {
+            output: items.map((t) => `- ${t.content} [id: ${t.id}]${t.due ? ` (muddat: ${t.due})` : ''}`).join('\n'),
+            displayInput: 'Todoist',
+            displayOutput: `${items.length} ta`,
+          };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'Todoist xatosi', displayInput: 'Todoist', displayOutput: 'Xato' };
+        }
+      },
+    },
+    {
+      name: 'todoist_task_create',
+      description: 'Todoist’ga yangi vazifa qo‘shish',
+      parametersHint: '{"content": "Hisobot tayyorlash", "due": "ertaga"}',
+      async execute(args) {
+        const content = (args.content || args.text || args.title || '').trim();
+        if (!content) return { output: 'content kerak', displayInput: '', displayOutput: 'Xato' };
+        return {
+          output: `Todoist vazifasi yaratish tayyorlandi: ${content}`,
+          displayInput: content,
+          displayOutput: 'Tasdiq kerak',
+          actionType: 'TODOIST_CREATE',
+          actionPayload: JSON.stringify({
+            content,
+            due: (args.due || args.due_string || args.dueString || '').trim(),
+            projectId: (args.projectId || args.project_id || '').trim(),
+          }),
+        };
+      },
+    },
+    {
+      name: 'todoist_task_complete',
+      description: 'Todoist vazifasini bajarilgan deb belgilash',
+      parametersHint: '{"taskId": "todoist_task_id"}',
+      async execute(args) {
+        const taskId = (args.taskId || args.id || '').trim();
+        if (!taskId) return { output: 'taskId kerak', displayInput: '', displayOutput: 'Xato' };
+        try {
+          await completeTodoistTask(taskId);
+          return { output: `Todoist vazifasi bajarildi: ${taskId}`, displayInput: taskId, displayOutput: 'Bajarildi' };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'Todoist xatosi', displayInput: taskId, displayOutput: 'Xato' };
+        }
+      },
+    },
+    {
+      name: 'trello_boards_list',
+      description: 'Trello doskalari ro‘yxatini ko‘rish',
+      parametersHint: '{}',
+      async execute() {
+        try {
+          const boards = await listTrelloBoards();
+          if (!boards.length) return { output: 'Trello doskalari topilmadi.', displayInput: 'Trello', displayOutput: "Bo'sh" };
+          return {
+            output: boards.map((b) => `- ${b.name} [id: ${b.id}]`).join('\n'),
+            displayInput: 'Trello',
+            displayOutput: `${boards.length} ta`,
+          };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'Trello xatosi', displayInput: 'Trello', displayOutput: 'Xato' };
+        }
+      },
+    },
+    {
+      name: 'trello_cards_list',
+      description: 'Trello doskasidagi kartalar (vazifalar) ro‘yxatini ko‘rish',
+      parametersHint: '{"boardId": "board_id"}',
+      async execute(args) {
+        const boardId = (args.boardId || args.board || args.id || '').trim();
+        if (!boardId) return { output: 'boardId kerak', displayInput: '', displayOutput: 'Xato' };
+        try {
+          const cards = await listTrelloCards(boardId);
+          if (!cards.length) return { output: "Doskada kartalar yo'q.", displayInput: boardId, displayOutput: "Bo'sh" };
+          return {
+            output: cards.map((c) => `- ${c.name} [id: ${c.id}]`).join('\n'),
+            displayInput: boardId,
+            displayOutput: `${cards.length} ta`,
+          };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'Trello xatosi', displayInput: boardId, displayOutput: 'Xato' };
+        }
+      },
+    },
+    {
+      name: 'trello_card_create',
+      description: 'Trello ro‘yxatiga yangi karta qo‘shish (listId kerak)',
+      parametersHint: '{"listId": "list_id", "name": "Yangi vazifa", "desc": "Tavsif"}',
+      async execute(args) {
+        const listId = (args.listId || args.list || '').trim();
+        const name = (args.name || args.title || '').trim();
+        if (!listId || !name) return { output: 'listId va name kerak', displayInput: '', displayOutput: 'Xato' };
+        return {
+          output: `Trello kartasi yaratish tayyorlandi: ${name}`,
+          displayInput: name,
+          displayOutput: 'Tasdiq kerak',
+          actionType: 'TRELLO_CARD_CREATE',
+          actionPayload: JSON.stringify({ listId, name, desc: (args.desc || args.description || '').trim() }),
+        };
+      },
+    },
+    {
+      name: 'dropbox_list',
+      description: 'Dropbox papkasidagi fayllar ro‘yxatini ko‘rish',
+      parametersHint: '{"path": ""}',
+      async execute(args) {
+        try {
+          const entries = await listDropbox((args.path || '').trim());
+          if (!entries.length) return { output: "Dropbox papkasi bo'sh.", displayInput: args.path || 'Dropbox', displayOutput: "Bo'sh" };
+          return {
+            output: entries.map((e) => `- ${e.name}${e.tag === 'folder' ? ' (papka)' : ` (${e.size} bayt)`}`).join('\n'),
+            displayInput: args.path || 'Dropbox',
+            displayOutput: `${entries.length} ta`,
+          };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'Dropbox xatosi', displayInput: 'Dropbox', displayOutput: 'Xato' };
+        }
+      },
+    },
+    {
+      name: 'dropbox_upload',
+      description: 'Dropbox’ga matnli fayl yuklash',
+      parametersHint: '{"name": "eslatma.txt", "content": "Matn"}',
+      async execute(args) {
+        const name = (args.name || args.filename || 'eslatma.txt').trim();
+        const content = (args.content || args.text || '').trim();
+        if (!content) return { output: 'content bo‘sh', displayInput: name, displayOutput: 'Xato' };
+        return {
+          output: `Dropbox’ga "${name}" faylini yuklash tayyorlandi.`,
+          displayInput: name,
+          displayOutput: 'Tasdiq kerak',
+          actionType: 'DROPBOX_UPLOAD',
+          actionPayload: JSON.stringify({ name, content }),
+        };
+      },
+    },
+    {
+      name: 'onedrive_list',
+      description: 'OneDrive (Microsoft) fayllari ro‘yxatini ko‘rish',
+      parametersHint: '{}',
+      async execute() {
+        try {
+          const entries = await listOneDrive();
+          if (!entries.length) return { output: "OneDrive bo'sh.", displayInput: 'OneDrive', displayOutput: "Bo'sh" };
+          return {
+            output: entries.map((e) => `- ${e.name}${e.folder ? ' (papka)' : ` (${e.size} bayt)`}`).join('\n'),
+            displayInput: 'OneDrive',
+            displayOutput: `${entries.length} ta`,
+          };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'OneDrive xatosi', displayInput: 'OneDrive', displayOutput: 'Xato' };
+        }
+      },
+    },
+    {
+      name: 'onedrive_upload',
+      description: 'OneDrive’ga matnli fayl yuklash',
+      parametersHint: '{"name": "eslatma.txt", "content": "Matn"}',
+      async execute(args) {
+        const name = (args.name || args.filename || 'eslatma.txt').trim();
+        const content = (args.content || args.text || '').trim();
+        if (!content) return { output: 'content bo‘sh', displayInput: name, displayOutput: 'Xato' };
+        return {
+          output: `OneDrive’ga "${name}" faylini yuklash tayyorlandi.`,
+          displayInput: name,
+          displayOutput: 'Tasdiq kerak',
+          actionType: 'ONEDRIVE_UPLOAD',
+          actionPayload: JSON.stringify({ name, content }),
+        };
+      },
+    },
+    {
+      name: 'whatsapp_send_message',
+      description: 'WhatsApp Business API orqali xabar yuborish',
+      parametersHint: '{"to": "998901234567", "text": "Salom!"}',
+      async execute(args) {
+        const to = (args.to || args.phone || args.recipient || '').trim();
+        const text = (args.text || args.message || args.body || '').trim();
+        if (!to || !text) return { output: 'to va text kerak', displayInput: to, displayOutput: 'Xato' };
+        return {
+          output: `WhatsApp xabari tayyorlandi (+${to}).`,
+          displayInput: to,
+          displayOutput: 'Tasdiq kerak',
+          actionType: 'WHATSAPP_SEND',
+          actionPayload: JSON.stringify({ to, text }),
+        };
+      },
+    },
+    {
+      name: 'get_weather',
+      description: 'Ob-havo ma’lumotini olish: harorat, namlik, shamol va 3 kunlik prognoz',
+      parametersHint: '{"city": "Toshkent"}',
+      async execute(args) {
+        const city = (args.city || args.place || args.query || '').trim();
+        try {
+          const w = await fetchWeather(city, Number(args.lat) || undefined, Number(args.lon) || undefined);
+          const lines = [
+            `${w.place}: ${w.desc}, ${w.temp}°C (his: ${w.feels}°C), namlik ${w.humidity}%, shamol ${w.wind} km/soat`,
+            ...(w.forecast.length ? ['3 kunlik prognoz:', ...w.forecast.map((f) => `- ${f.date}: ${f.min}..${f.max}°C`)] : []),
+          ];
+          return { output: lines.join('\n'), displayInput: w.place, displayOutput: `${w.temp}°C` };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'Ob-havo xatosi', displayInput: city || 'Ob-havo', displayOutput: 'Xato' };
+        }
+      },
+    },
+    {
+      name: 'get_currency_rate',
+      description: 'Valyuta kurslarini olish: so‘m, rubl, dollar, yevro va boshqalar',
+      parametersHint: '{"from": "USD", "to": "UZS,RUB,EUR"}',
+      async execute(args) {
+        const from = (args.from || args.base || 'USD').trim();
+        const targets = (args.to || 'UZS,RUB,EUR').split(',').map((s) => s.trim()).filter(Boolean);
+        try {
+          const res = await fetchCurrencyRates(from, targets);
+          return {
+            output: [`Valyuta kursi${res.updated ? ` (${res.updated})` : ''}:`, ...res.rates.map((r) => `- 1 ${res.from} = ${r.value} ${r.code}`)].join('\n'),
+            displayInput: res.from,
+            displayOutput: `${res.rates.length} kurs`,
+          };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'Kurs xatosi', displayInput: from, displayOutput: 'Xato' };
+        }
+      },
+    },
+    {
+      name: 'translate_text',
+      description: 'Matnni bir tildan boshqa tilga tarjima qilish (masalan en -> uz, uz -> ru)',
+      parametersHint: '{"text": "Hello world", "from": "en", "to": "uz"}',
+      async execute(args) {
+        const text = (args.text || args.q || args.message || '').trim();
+        if (!text) return { output: 'Tarjima uchun matn kerak', displayInput: '', displayOutput: 'Xato' };
+        const from = (args.from || args.source || 'en').trim().toLowerCase();
+        const to = (args.to || args.target || 'uz').trim().toLowerCase();
+        try {
+          const translated = await translateText(text, from, to);
+          if (!translated) return { output: 'Tarjima natijasi bo‘sh.', displayInput: `${from}→${to}`, displayOutput: 'Xato' };
+          return { output: `Tarjima (${from} → ${to}):\n${translated}`, displayInput: `${from}→${to}`, displayOutput: `${translated.length} belgi` };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'Tarjima xatosi', displayInput: `${from}→${to}`, displayOutput: 'Xato' };
+        }
+      },
+    },
+    {
+      name: 'read_document',
+      description: 'Hujjat yoki PDF havolasini o‘qib matnini qaytarish (URL; matnli, HTML va PDF fayllar)',
+      parametersHint: '{"url": "https://example.com/hujjat.pdf"}',
+      async execute(args) {
+        const raw = (args.url || args.link || '').trim();
+        if (!raw) return { output: 'Hujjat URL manzili kerak', displayInput: '', displayOutput: 'Xato' };
+        const url = raw.startsWith('http') ? raw : `https://${raw}`;
+        try {
+          const text = await readDocumentText(url);
+          if (!text) return { output: 'Hujjat matni topilmadi (skanerlangan PDF bo‘lishi mumkin).', displayInput: url, displayOutput: "Bo'sh" };
+          return { output: text, displayInput: url, displayOutput: `${text.length} belgi` };
+        } catch (err) {
+          return { output: err instanceof Error ? err.message : 'Hujjat o‘qish xatosi', displayInput: url, displayOutput: 'Xato' };
+        }
       },
     },
   ];

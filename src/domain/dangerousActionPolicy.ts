@@ -18,6 +18,21 @@ export const DangerousActionPolicy = {
     'SLACK_SEND',
     'TELEGRAM_SEND',
     'WEBHOOK_CALL',
+    'GMAIL_REPLY',
+    'CALENDAR_UPDATE',
+    'CALENDAR_DELETE',
+    'DRIVE_DELETE',
+    'DRIVE_RENAME',
+    'DOCS_APPEND',
+    'SHEETS_UPDATE',
+    'TASKS_CREATE',
+    'INSTAGRAM_COMMENT',
+    'INSTAGRAM_DM',
+    'TODOIST_CREATE',
+    'TRELLO_CARD_CREATE',
+    'DROPBOX_UPLOAD',
+    'ONEDRIVE_UPLOAD',
+    'WHATSAPP_SEND',
   ]),
 
   DANGEROUS_APP_ACTIONS: new Set(['message', 'sms', 'call', 'email', 'share']),
@@ -47,6 +62,21 @@ export const DangerousActionPolicy = {
     if (step.actionType === 'SLACK_SEND') return 'Slack kanaliga xabarni yuboraymi?';
     if (step.actionType === 'TELEGRAM_SEND') return 'Telegram orqali xabarni yuboraymi?';
     if (step.actionType === 'WEBHOOK_CALL') return 'Tashqi Webhook ulagichiga so‘rov yuboraymi?';
+    if (step.actionType === 'GMAIL_REPLY') return 'Gmail javobini yuboraymi, janob?';
+    if (step.actionType === 'CALENDAR_UPDATE') return 'Calendar tadbirini tahrirlaymi?';
+    if (step.actionType === 'CALENDAR_DELETE') return 'Calendar tadbirini o‘chiraymi?';
+    if (step.actionType === 'DRIVE_DELETE') return 'Google Drive faylini o‘chiraymi?';
+    if (step.actionType === 'DRIVE_RENAME') return 'Google Drive faylini qayta nomlaymi?';
+    if (step.actionType === 'DOCS_APPEND') return 'Google Docs hujjatiga matn qo‘shaymi?';
+    if (step.actionType === 'SHEETS_UPDATE') return 'Google Sheets kataklarini yangilaymi?';
+    if (step.actionType === 'TASKS_CREATE') return 'Google Tasks’ga vazifa qo‘shaymi?';
+    if (step.actionType === 'INSTAGRAM_COMMENT') return 'Instagram postiga izoh yozaymi?';
+    if (step.actionType === 'INSTAGRAM_DM') return 'Instagram Direct xabarini yuboraymi?';
+    if (step.actionType === 'TODOIST_CREATE') return 'Todoist’ga vazifa qo‘shaymi?';
+    if (step.actionType === 'TRELLO_CARD_CREATE') return 'Trello’ga karta qo‘shaymi?';
+    if (step.actionType === 'DROPBOX_UPLOAD') return 'Dropbox’ga fayl yuklaymi?';
+    if (step.actionType === 'ONEDRIVE_UPLOAD') return 'OneDrive’ga fayl yuklaymi?';
+    if (step.actionType === 'WHATSAPP_SEND') return 'WhatsApp orqali xabar yuboraymi?';
     if (step.actionType === 'APP_ACTION' && step.actionPayload) {
       try {
         const parsed = JSON.parse(step.actionPayload);
