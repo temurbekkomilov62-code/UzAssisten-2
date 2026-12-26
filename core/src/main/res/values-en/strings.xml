@@ -71,6 +71,12 @@
     <string name="toggle_agent_tools">Agent tools (math, URL reader, alarm, memory)</string>
     <string name="toggle_web_fallback">Keyless web search (Wikipedia &amp; DuckDuckGo)</string>
     <string name="settings_memory">AI Memory</string>
+    <string name="settings_theme_mode">Mode</string>
+    <string name="settings_theme_style">Style</string>
+    <string name="settings_search_github_title">Tavily Search &amp; GitHub</string>
+    <string name="settings_tavily_hint">Tavily API key (optional)</string>
+    <string name="settings_github_token_hint">GitHub token (optional)</string>
+    <string name="settings_github_user_hint">GitHub username</string>
     <string name="memory_empty">No saved facts yet. Say "remember" in chat or add one here.</string>
     <string name="memory_hint">New fact (e.g. I am a Kotlin developer)</string>
     <string name="memory_add">Add</string>

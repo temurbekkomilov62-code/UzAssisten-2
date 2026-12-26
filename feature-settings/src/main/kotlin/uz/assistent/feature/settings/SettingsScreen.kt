@@ -57,6 +57,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -99,6 +100,7 @@ import kotlinx.coroutines.withContext
 import uz.assistent.core.R as CoreR
 import uz.assistent.core.ui.AvatarStorage
 import uz.assistent.core.ui.components.ObsidianGradientCard
+import uz.assistent.core.ui.components.UzPrimaryCta
 import uz.assistent.core.ui.components.UserInitialsAvatar
 import uz.assistent.core.ui.theme.JarvisColors
 import uz.assistent.core.ui.theme.JetBrainsMonoFontFamily
@@ -107,7 +109,9 @@ import uz.assistent.domain.auth.AuthValidation
 import uz.assistent.domain.auth.UserAccount
 import uz.assistent.domain.model.AppLanguage
 import uz.assistent.domain.model.ModelProfile
+import uz.assistent.domain.model.DarkMode
 import uz.assistent.domain.model.SttMode
+import uz.assistent.domain.model.ThemeStyle
 import uz.assistent.domain.model.TokenUsageStats
 import uz.assistent.domain.model.TtsProviderType
 import uz.assistent.domain.model.VoiceConfig
@@ -150,6 +154,8 @@ fun SettingsScreen(
     val modelProfiles by viewModel.modelProfiles.collectAsStateWithLifecycle()
     val tokenUsage by viewModel.tokenUsage.collectAsStateWithLifecycle()
     val memories by viewModel.memoryFacts.collectAsStateWithLifecycle()
+    val searchConfig by viewModel.search.collectAsStateWithLifecycle()
+    val githubConfig by viewModel.github.collectAsStateWithLifecycle()
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -171,6 +177,9 @@ fun SettingsScreen(
     var showAddModelDialog by remember { mutableStateOf(false) }
     var showModelPickerDialog by remember { mutableStateOf(false) }
     var newMemory by remember { mutableStateOf("") }
+    var tavilyDraft by remember { mutableStateOf("") }
+    var ghTokenDraft by remember { mutableStateOf("") }
+    var ghUsername by remember(githubConfig.defaultUsername) { mutableStateOf(githubConfig.defaultUsername) }
     var savedToast by remember { mutableStateOf(false) }
     var showEditNameDialog by remember { mutableStateOf(false) }
     var editedName by remember(currentUser?.name) { mutableStateOf(currentUser?.name.orEmpty()) }
@@ -580,6 +589,34 @@ fun SettingsScreen(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
+                        stringResource(CoreR.string.settings_theme_mode),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DarkMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = s.darkMode == mode,
+                                onClick = { viewModel.setDarkMode(mode) },
+                                label = { Text(mode.name) },
+                            )
+                        }
+                    }
+                    Text(
+                        stringResource(CoreR.string.settings_theme_style),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(ThemeStyle.MONO to "Obsidian", ThemeStyle.TEAL to "Teal").forEach { (style, label) ->
+                            FilterChip(
+                                selected = s.themeStyle == style,
+                                onClick = { viewModel.setThemeStyle(style) },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                    Text(
                         stringResource(CoreR.string.response_language_title),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -622,6 +659,139 @@ fun SettingsScreen(
                 onRemoveBlockedApp = { viewModel.setBlockedApp(it, false) },
                 onResetBlockedApps = viewModel::resetBlockedApps,
             )
+
+            SectionCard(
+                title = stringResource(CoreR.string.settings_memory) + " (${memories.size})",
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = newMemory,
+                            onValueChange = { newMemory = it },
+                            placeholder = { Text(stringResource(CoreR.string.memory_hint), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f),
+                        )
+                        UzPrimaryCta(
+                            text = stringResource(CoreR.string.memory_add),
+                            onClick = {
+                                if (newMemory.isNotBlank()) {
+                                    viewModel.addMemory(newMemory.trim())
+                                    newMemory = ""
+                                }
+                            },
+                            enabled = newMemory.isNotBlank(),
+                        )
+                    }
+                    if (memories.isEmpty()) {
+                        Text(
+                            stringResource(CoreR.string.memory_empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        memories.forEach { fact ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    fact.fact,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    onClick = { viewModel.deleteMemory(fact.id) },
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = stringResource(CoreR.string.delete),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            SectionCard(
+                title = stringResource(CoreR.string.settings_search_github_title),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = tavilyDraft,
+                        onValueChange = { tavilyDraft = it },
+                        placeholder = {
+                            Text(
+                                if (searchConfig.tavilyKey.isNotBlank()) {
+                                    ApiConfigPolicy.maskApiKey(searchConfig.tavilyKey)
+                                } else {
+                                    stringResource(CoreR.string.settings_tavily_hint)
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = ghTokenDraft,
+                        onValueChange = { ghTokenDraft = it },
+                        placeholder = {
+                            Text(
+                                if (githubConfig.token.isNotBlank()) {
+                                    ApiConfigPolicy.maskApiKey(githubConfig.token)
+                                } else {
+                                    stringResource(CoreR.string.settings_github_token_hint)
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = ghUsername,
+                        onValueChange = { ghUsername = it },
+                        placeholder = { Text(stringResource(CoreR.string.settings_github_user_hint)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    UzPrimaryCta(
+                        text = stringResource(CoreR.string.save),
+                        onClick = {
+                            viewModel.saveSearchKey(tavilyDraft)
+                            viewModel.saveGitHub(ghTokenDraft, ghUsername)
+                            tavilyDraft = ""
+                            ghTokenDraft = ""
+                            Toast.makeText(context, context.getString(CoreR.string.saved), Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                }
+            }
 
             SettingsGroupHeader(stringResource(CoreR.string.settings_group_system))
 

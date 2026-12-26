@@ -71,6 +71,12 @@
     <string name="toggle_agent_tools">Инструменты агента (калькулятор, URL, будильник, память)</string>
     <string name="toggle_web_fallback">Веб-поиск без ключа (Wikipedia &amp; DuckDuckGo)</string>
     <string name="settings_memory">Память ИИ</string>
+    <string name="settings_theme_mode">Тема</string>
+    <string name="settings_theme_style">Стиль</string>
+    <string name="settings_search_github_title">Tavily Search и GitHub</string>
+    <string name="settings_tavily_hint">Ключ Tavily API (необязательно)</string>
+    <string name="settings_github_token_hint">Токен GitHub (необязательно)</string>
+    <string name="settings_github_user_hint">Имя пользователя GitHub</string>
     <string name="memory_empty">Сохранённых фактов пока нет. Скажите «запомни» в чате или добавьте здесь.</string>
     <string name="memory_hint">Новый факт (например: Я разработчик Kotlin)</string>
     <string name="memory_add">Добавить</string>

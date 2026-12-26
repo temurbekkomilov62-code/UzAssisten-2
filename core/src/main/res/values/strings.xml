@@ -71,6 +71,12 @@
     <string name="toggle_agent_tools">Agent asboblari (hisob, URL, budilnik, xotira)</string>
     <string name="toggle_web_fallback">Kalitsiz veb-qidiruv (Wikipedia &amp; DuckDuckGo)</string>
     <string name="settings_memory">AI Xotirasi</string>
+    <string name="settings_theme_mode">Rejim</string>
+    <string name="settings_theme_style">Uslub</string>
+    <string name="settings_search_github_title">Tavily Search &amp; GitHub</string>
+    <string name="settings_tavily_hint">Tavily API kaliti (ixtiyoriy)</string>
+    <string name="settings_github_token_hint">GitHub tokeni (ixtiyoriy)</string>
+    <string name="settings_github_user_hint">GitHub foydalanuvchisi</string>
     <string name="memory_empty">Hali saqlangan faktlar yo\'q. Chatda "eslab qol" deng yoki shu yerdan qo\'shing.</string>
     <string name="memory_hint">Yangi fakt (masalan: Men Kotlin dasturchisiman)</string>
     <string name="memory_add">Qo\'shish</string>

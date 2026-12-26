@@ -22,7 +22,11 @@ import uz.assistent.domain.ai.WakeWordController
 import uz.assistent.domain.model.AiConfig
 import uz.assistent.domain.model.AppLanguage
 import uz.assistent.domain.model.AppSettings
+import uz.assistent.domain.model.DarkMode
 import uz.assistent.domain.model.DetectedProvider
+import uz.assistent.domain.model.GitHubConfig
+import uz.assistent.domain.model.SearchConfig
+import uz.assistent.domain.model.ThemeStyle
 import uz.assistent.domain.model.ImageGenConfig
 import uz.assistent.domain.model.MemoryFact
 import uz.assistent.domain.model.ModelProfile
@@ -76,6 +80,8 @@ class SettingsViewModel @Inject constructor(
     val wakeWordError: StateFlow<String?> = wakeWordController.lastError
     val capabilities: StateFlow<ProviderCapabilities> = inspector.capabilities
     val modelProfiles: StateFlow<List<ModelProfile>> = config.modelProfiles
+    val search: StateFlow<SearchConfig> = config.search
+    val github: StateFlow<GitHubConfig> = config.github
 
     private val _wakeWordAssetPresent = MutableStateFlow(wakeWordController.isKeywordAssetPresent())
     val wakeWordAssetPresent: StateFlow<Boolean> = _wakeWordAssetPresent
@@ -259,6 +265,29 @@ class SettingsViewModel @Inject constructor(
 
     fun setScreenIndicatorEnabled(enabled: Boolean) {
         viewModelScope.launch { repository.setScreenIndicatorEnabled(enabled) }
+    }
+
+    fun setDarkMode(value: DarkMode) {
+        viewModelScope.launch { repository.setDarkMode(value) }
+    }
+
+    fun setThemeStyle(value: ThemeStyle) {
+        viewModelScope.launch { repository.setThemeStyle(value) }
+    }
+
+    fun saveSearchKey(tavilyKey: String) {
+        val current = config.search.value
+        config.saveSearch(SearchConfig(tavilyKey = tavilyKey.trim().ifBlank { current.tavilyKey }))
+    }
+
+    fun saveGitHub(token: String, username: String) {
+        val current = config.github.value
+        config.saveGitHub(
+            GitHubConfig(
+                token = token.trim().ifBlank { current.token },
+                defaultUsername = username.trim(),
+            ),
+        )
     }
 
     fun addMemory(fact: String) {
